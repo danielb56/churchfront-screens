@@ -12,6 +12,9 @@ All notable changes to Churchfront Screens are recorded here. The format follows
   or leave credits out; a screen with the words as a lower third puts a bottom credit at the top.
 - The song editor's Credits button edits a song's writers, copyright owner, year and CCLI song number.
 
+### Fixed
+- Two stage screens with the same name no longer crash the app when the assistant reads what's live.
+
 ## 0.2.0 - 2026-12-01
 
 ### Added
