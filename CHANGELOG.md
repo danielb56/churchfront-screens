@@ -13,6 +13,7 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 - The song editor's Credits button edits a song's writers, copyright owner, year and CCLI song number.
 
 ### Fixed
+- A countdown timer set to a huge number of minutes no longer crashes the app when its time is shown.
 - Two stage screens with the same name no longer crash the app when the assistant reads what's live.
 
 ## 0.2.0 - 2026-12-01
