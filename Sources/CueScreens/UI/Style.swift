@@ -77,13 +77,21 @@ enum Brand {
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font { Signal.mono(size, weight) }
 }
 
+extension View {
+    /// Centres text or an SF Symbol on its cap height. SwiftUI centres the line box, which keeps room
+    /// for descenders: in a bar, capitals then sit a point high and symbols a point low.
+    func centeredOnCaps(_ size: CGFloat) -> some View {
+        alignmentGuide(VerticalAlignment.center) { $0[.firstTextBaseline] - size * 0.35 }
+    }
+}
+
 /// Eyebrow: 11px, bold, ALL CAPS, tracked 0.14em. Accent by default.
 struct Caps: View {
     var text: String
     var color: Color = Signal.inkSubtle
     init(_ text: String, color: Color = Signal.inkSubtle) { self.text = text; self.color = color }
     var body: some View {
-        Text(text.uppercased()).font(Signal.eyebrow).tracking(11 * 0.14).foregroundStyle(color)
+        Text(text.uppercased()).font(Signal.eyebrow).tracking(11 * 0.14).foregroundStyle(color).centeredOnCaps(11)
     }
 }
 
@@ -93,7 +101,7 @@ struct LabelText: View {
     var size: CGFloat = 12
     init(_ text: String, size: CGFloat = 12) { self.text = text; self.size = size }
     var body: some View {
-        Text(text.uppercased()).font(Signal.sans(size, .bold)).tracking(size * 0.09).lineLimit(1)
+        Text(text.uppercased()).font(Signal.sans(size, .bold)).tracking(size * 0.09).lineLimit(1).centeredOnCaps(size)
     }
 }
 
@@ -469,6 +477,7 @@ struct PrimaryButton: View {
                 LabelText(title, size: height <= Signal.controlSM ? 11 : 12)
                 if let icon { Image(systemName: icon).font(.system(size: 10, weight: .semibold)) }
             }
+            .centeredOnCaps(height <= Signal.controlSM ? 11 : 12)   // on the stack: the frame below centres its box
             .foregroundStyle(Signal.onAction)
             .padding(.leading, height * 0.5)
             .padding(.trailing, height * 0.211 + 16)

@@ -136,7 +136,7 @@ struct Toolbar: View {
                     HStack(spacing: 7) {
                         CueScreensLogo().frame(width: 18, height: 19)
                         if fit.name {
-                            Text("SCREENS").font(Signal.sans(13, .bold)).tracking(13 * 0.09)   // the logo says Churchfront
+                            Text("SCREENS").font(Signal.sans(13, .bold)).tracking(13 * 0.09).centeredOnCaps(13)   // the logo says Churchfront
                         }
                     }
                     .padding(.leading, 76)          // clear of the window buttons
@@ -174,11 +174,13 @@ struct Toolbar: View {
         } label: {
             HStack(spacing: 5) {
                 if caption { Caps("Look") }
-                Text(store.currentLook.name).font(Signal.sans(13, .semibold))
+                Text(store.currentLook.name).font(Signal.sans(13, .semibold)).centeredOnCaps(13)
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Brand.dim)
             }
         }
         .menuStyle(.button).buttonStyle(.plain).fixedSize()
+        // The menu takes its baseline from the caption or, when hidden, the look name.
+        .centeredOnCaps(caption ? 11 : 13)
         .help("Look")
     }
 
@@ -199,7 +201,7 @@ struct Toolbar: View {
 
     private func paneButton(_ icon: String, on: Bool, help: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 12))
+            Image(systemName: icon).font(.system(size: 12)).centeredOnCaps(12)
                 .foregroundStyle(on ? Signal.accent : Signal.inkSubtle)
                 .frame(width: 28, height: 24)
                 .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(on ? Signal.accentSoft : .clear))
@@ -212,7 +214,7 @@ struct Toolbar: View {
     private var monitorsButton: some View {
         Button { ui.monitorsOff.toggle() } label: {
             Image(systemName: ui.monitorsOff ? "rectangle.split.2x1.slash" : "rectangle.split.2x1")
-                .font(.system(size: 12))
+                .font(.system(size: 12)).centeredOnCaps(12)
                 .foregroundStyle(ui.monitorsOff ? Signal.inkSubtle : Signal.inkMuted)
                 .frame(width: 24, height: 24).contentShape(Rectangle())
         }
@@ -224,7 +226,7 @@ struct Toolbar: View {
     private func screensButton(word: Bool) -> some View {
         Button { openWindow(id: "screens") } label: {
             HStack(spacing: 6) {
-                Image(systemName: "display.2").font(.system(size: 12))
+                Image(systemName: "display.2").font(.system(size: 12)).centeredOnCaps(12)
                 // The word goes when four modes need the room; the icon and its help stay.
                 if word, UIState.Mode.visible.count < 4 { LabelText("Screens", size: 11) }
                 if !hasPresentationScreen || DisplayCheck.needsLook { Circle().fill(Signal.warning).frame(width: 6, height: 6) }
@@ -257,7 +259,7 @@ struct Toolbar: View {
 
     private func transportButton(_ icon: String, _ help: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 10)).foregroundStyle(Signal.inkMuted)
+            Image(systemName: icon).font(.system(size: 10)).centeredOnCaps(10).foregroundStyle(Signal.inkMuted)
                 .frame(width: 28, height: 28).contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(help).accessibilityLabel(help)
@@ -681,7 +683,7 @@ struct ClearBar: View {
             // Clear all glows red while anything is up.
             Button { live.perform(.clearAll) } label: {
                 Text("Clear all").font(Signal.sans(11, .bold)).textCase(.uppercase).tracking(0.6)
-                    .lineLimit(1).fixedSize()
+                    .lineLimit(1).fixedSize().centeredOnCaps(11)
                     .foregroundStyle(anythingLive ? Signal.ink : Signal.inkMuted)
                     .padding(.horizontal, 12).frame(height: 28)
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(anythingLive ? Signal.program.opacity(0.2) : .clear))
@@ -707,9 +709,10 @@ struct ClearBar: View {
                     if item.action == .clearToLogo, Store.shared.show.logo == nil { noLogo = true }
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: item.icon).font(.system(size: 10))
-                        if labels { Text(item.title).font(Signal.sans(11, .semibold)).lineLimit(1).fixedSize() }
+                        Image(systemName: item.icon).font(.system(size: 10)).centeredOnCaps(10)
+                        if labels { Text(item.title).font(Signal.sans(11, .semibold)).lineLimit(1).fixedSize().centeredOnCaps(11) }
                     }
+                    .centeredOnCaps(10)     // the stack too: it passes its baseline up, not its centre
                     // A layer that's showing glows red; click it to clear it. To logo isn't a layer, so it keeps the accent underline.
                     .foregroundStyle(item.on ? Signal.ink : Signal.inkSubtle)
                     .padding(.horizontal, labels ? 8 : 7).frame(height: 26)
