@@ -13,6 +13,7 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 - The song editor's Credits button edits a song's writers, copyright owner, year and CCLI song number.
 
 ### Fixed
+- Prevent a crash when deleting an item from the stage layout editor.
 - The web remote's refusals of cross-site requests answer "403 Forbidden" instead of "403 Error".
 - The assistant can add a macro, overlay or other object with its own id written in lower case. It was refused with
   "it doesn't fit the stored shape", and an id already taken got that message instead of saying the id exists.
