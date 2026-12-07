@@ -41,7 +41,7 @@ enum AppTools {
                 "note": ["type": "string", "description": "For back_up"],
                 "screen": ["type": "string", "description": "For test_pattern: a screen's name; omit for every screen"],
                 "pattern": ["type": "string", "enum": TestPatterns.Kind.allCases.map(\.rawValue) + ["off"], "description": "For test_pattern"],
-                "set": ["type": "object", "description": "For preferences: bible_translation (a short name from the bible tool's translations), slides_import_as (pictures or text), show_program_and_next, show_playlists, show_service_panel (true or false)"],
+                "set": ["type": "object", "description": "For preferences: bible_translation (a short name from the bible tool's translations), slides_import_as (pictures or text), import_lines_per_slide (0 keeps an imported song's stanzas as written, 1 to 6 splits them), show_program_and_next, show_playlists, show_service_panel (true or false)"],
             ] as [String: Any],
             "required": ["action"],
         ] as [String: Any],
@@ -248,6 +248,7 @@ enum AppTools {
     static func currentPreferences() -> [String: Any] {
         let ui = UIState.shared
         return ["bible_translation": Bible.chosen, "slides_import_as": SlideDeckImport.mode.rawValue,
+                "import_lines_per_slide": LyricParser.importLinesPerSlide,
                 "show_program_and_next": !ui.monitorsOff, "show_playlists": ui.playlistBinOpen, "show_service_panel": !ui.serviceOff]
     }
 
@@ -269,6 +270,11 @@ enum AppTools {
             case "slides_import_as":
                 guard let mode = SlideDeckImport.Mode(rawValue: value as? String ?? "") else { throw ToolError(message: "slides_import_as is pictures or text.") }
                 apply.append { SlideDeckImport.mode = mode }
+            case "import_lines_per_slide":
+                guard let lines = value as? Int, (0...6).contains(lines) else {
+                    throw ToolError(message: "import_lines_per_slide is 0 (as written) to 6.")
+                }
+                apply.append { LyricParser.importLinesPerSlide = lines }
             case "show_program_and_next", "show_playlists", "show_service_panel":
                 guard let on = value as? Bool else { throw ToolError(message: "\(key) is true or false.") }
                 switch key {

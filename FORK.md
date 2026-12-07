@@ -89,8 +89,13 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
 - The connector reaches what the menus do. The `app` tool covers redo, save, backups (make, list, restore),
   exporting to a file, duplicating a presentation, playlist, service item or slide, selecting a slide or
   service item in the operator's window, reopening the outputs, identifying displays, test patterns, and
-  this Mac's preferences (default translation, how slide decks come in, which panels show). Restoring a
+  this Mac's preferences (default translation, how slide decks come in, lines per slide for imported songs,
+  which panels show). Restoring a
   backup and saving a file outside the usual folders ask first, and `delete_object` now asks before a
   presentation goes to the Trash, as `delete_presentation` does. Left to a person on purpose: moving or
   switching the library, relaunching, a capture card's keying profile, API keys and the unattended switch.
   `Sources/CueScreens/Assistant/AppTools.swift`.
+- Lines per slide for imported songs. A setting in Settings, General (As written, or 1 to 6, kept on this Mac)
+  sets how plain text, ChordPro and Planning Center song imports split stanzas into slides, and sets the
+  starting choice in the paste-lyrics sheet. The connector reads and sets it with the `app` tool's
+  preferences (`import_lines_per_slide`).

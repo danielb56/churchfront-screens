@@ -46,6 +46,7 @@ enum BugfixSelfTest {
             serviceItems(check)
             await agentSight(check)
             await appTool(check)
+            await importLinesPerSlide(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1380,6 +1381,70 @@ enum BugfixSelfTest {
         store.editShow { $0.playlists = keepPlaylists }
         (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex, ui.sidebar) = keepUI
         TestPatterns.shared.clear()
+    }
+
+    // Lines per slide for imported songs: kept in UserDefaults on this Mac, used by plain text, ChordPro
+    // and Planning Center imports, and read as the starting choice in the paste-lyrics sheet.
+    private static func importLinesPerSlide(_ check: (String, Bool) -> Void) async {
+        let defaults = UserDefaults.standard
+        let key = LyricParser.importLinesPerSlideKey
+        let keep = defaults.object(forKey: key)
+        defer {
+            if let keep { defaults.set(keep, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+
+        // Public-domain hymn stanza.
+        let plain = """
+        [Verse 1]
+        Praise God from whom all blessings flow
+        Praise Him all creatures here below
+        Praise Him above ye heavenly host
+        Praise Father, Son and Holy Ghost
+        """
+        let chordPro = """
+        {title: Doxology}
+        {start_of_verse}
+        [G]Praise God from [D]whom all blessings flow
+        [Em]Praise Him all [C]creatures here below
+        [G]Praise Him a[D]bove ye heavenly host
+        [C]Praise Father, [D]Son and Holy [G]Ghost
+        {end_of_verse}
+        """
+        func lineCounts(_ p: Presentation?) -> [Int] {
+            p?.groups.first?.slides.map { $0.plainText.components(separatedBy: "\n").count } ?? []
+        }
+
+        defaults.removeObject(forKey: key)
+        check("importLines.defaultAsWritten", LyricParser.importLinesPerSlide == 0 && LyricPasteSheet.defaultLines == 0)
+        check("importLines.plain.asWritten", lineCounts(TextImport.plain(plain, title: "Doxology")) == [4])
+        check("importLines.chordPro.asWritten", lineCounts(TextImport.chordPro(chordPro, fallbackTitle: "Doxology")) == [4])
+        let pcoWritten = PlanningCenter.songPresentation(name: "Import Lines Test Written", song: [:], arrangement: ["lyrics": plain], key: nil).0
+        check("importLines.pco.asWritten", lineCounts(pcoWritten) == [4])
+
+        LyricParser.importLinesPerSlide = 2
+        check("importLines.saved", LyricParser.importLinesPerSlide == 2 && defaults.integer(forKey: key) == 2 && LyricPasteSheet.defaultLines == 2)
+        check("importLines.plain.two", lineCounts(TextImport.plain(plain, title: "Doxology")) == [2, 2])
+        check("importLines.chordPro.two", lineCounts(TextImport.chordPro(chordPro, fallbackTitle: "Doxology")) == [2, 2])
+        let pcoTwo = PlanningCenter.songPresentation(name: "Import Lines Test Two", song: [:], arrangement: ["lyrics": plain], key: nil).0
+        check("importLines.pco.two", lineCounts(pcoTwo) == [2, 2])
+
+        LyricParser.importLinesPerSlide = 3
+        check("importLines.plain.three", lineCounts(TextImport.plain(plain, title: "Doxology")) == [3, 1])
+
+        defaults.set(9, forKey: key)
+        let tooHigh = LyricParser.importLinesPerSlide
+        defaults.set(-2, forKey: key)
+        let tooLow = LyricParser.importLinesPerSlide
+        check("importLines.outOfRangeFallsBack", tooHigh == 0 && tooLow == 0)
+
+        // The connector reads and sets it with the app tool's preferences, and a number out of range is refused.
+        defaults.removeObject(forKey: key)
+        let read = await AssistantTools.run("app", ["action": "preferences"]) { _ in true }
+        check("importLines.app.read", !read.isError && read.text.contains("\"import_lines_per_slide\":0"))
+        let put = await AssistantTools.run("app", ["action": "preferences", "set": ["import_lines_per_slide": 4]] as [String: Any]) { _ in true }
+        check("importLines.app.set", !put.isError && LyricParser.importLinesPerSlide == 4)
+        let refused = await AssistantTools.run("app", ["action": "preferences", "set": ["import_lines_per_slide": 9]] as [String: Any]) { _ in true }
+        check("importLines.app.refused", refused.isError && LyricParser.importLinesPerSlide == 4)
     }
 
 }

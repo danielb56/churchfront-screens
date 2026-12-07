@@ -89,7 +89,7 @@ enum TextImport {
                 lines.removeSubrange(0...first)
             }
         }
-        var p = Presentation(name: name, kind: .song, groups: LyricParser.parse(lines.joined(separator: "\n")))
+        var p = Presentation(name: name, kind: .song, groups: LyricParser.parse(lines.joined(separator: "\n"), linesPerSlide: LyricParser.importLinesPerSlide))
         p.ccli = ccli
         p.themeID = nil   // follows its type's theme
         return p
@@ -175,7 +175,7 @@ enum TextImport {
             out.append(words)
         }
         let name = title.isEmpty ? fallbackTitle : title
-        var p = Presentation(name: name, kind: .song, groups: LyricParser.parse(out.joined(separator: "\n")))
+        var p = Presentation(name: name, kind: .song, groups: LyricParser.parse(out.joined(separator: "\n"), linesPerSlide: LyricParser.importLinesPerSlide))
         p.ccli = ccli
         p.themeID = nil   // follows its type's theme
         return p
