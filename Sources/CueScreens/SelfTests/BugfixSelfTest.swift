@@ -41,6 +41,7 @@ enum BugfixSelfTest {
             editModeChanges(check)
             await securityGuards(check)
             await compatibility(check)
+            bibleTranslations(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -998,6 +999,48 @@ enum BugfixSelfTest {
 
         store.delete(song.id)
         store.editShow { s in s.control = keep; s.macros = keepMacros; s.macroCollections = keepCollections; s.playlists = keepPlaylists }
+    }
+
+    // Translations: the built in ones load, a verse a translation leaves out is passed over, and the church's own
+    // file in the library's Bibles folder is found by its short name.
+    private static func bibleTranslations(_ check: (String, Bool) -> Void) {
+        let onHand = Bible.available().map { $0.uppercased() }
+        check("bible.builtIn", ["KJV", "BSB", "WEB"].allSatisfy { onHand.contains($0) })
+        for short in ["KJV", "BSB", "WEB"] {
+            let b = Bible.named(short)
+            check("bible.\(short).books", b?.books.count == 66)
+            let john = try? b?.passages("John 3:16")
+            check("bible.\(short).lookup", john?.first?.verses.count == 1 && john?.first?.reference == "John 3:16")
+        }
+        // Acts 8:37 is in the King James Version and left out of the Berean Standard Bible.
+        let bsb = Bible.named("BSB")
+        let alone = try? bsb?.passages("Acts 8:37")
+        check("bible.leftOut.alone", bsb != nil && alone == nil)
+        let around = try? bsb?.passages("Acts 8:36-38")
+        check("bible.leftOut.passedOver", around?.first?.verses.map(\.verse) == [36, 38])
+        let psalm = try? bsb?.passages("Psalm 23")
+        check("bible.wholeChapter", psalm?.first?.reference == "Psalm 23")
+
+        // The church's own file, holding only its books.
+        let fm = FileManager.default
+        let folder = Bible.libraryFolder
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("TST.json")
+        let text = #"{"books":[{"name":"Genesis","chapters":[["In the beginning.","","And there was light."],["Thus the heavens."]]}]}"#
+        try? Data(text.utf8).write(to: file)
+        check("bible.library.listed", Bible.available().contains("TST"))
+        let own = Bible.named("tst")
+        check("bible.library.loads", own?.abbreviation == "TST" && own?.books.count == 1)
+        let genesis = try? own?.passages("Genesis 1:1-3")
+        check("bible.library.lookup", genesis?.first?.verses.map(\.verse) == [1, 3])
+
+        // The choice is used while its translation is on hand, and falls back to the King James Version after.
+        let keep = UserDefaults.standard.string(forKey: Bible.choiceKey)
+        Bible.choose("TST")
+        check("bible.choice", Bible.chosen == "TST" && Bible.current.abbreviation == "TST")
+        try? fm.removeItem(at: file)
+        check("bible.choice.gone", Bible.chosen.uppercased() == "KJV" && Bible.current.abbreviation == "KJV")
+        if let keep { Bible.choose(keep) } else { UserDefaults.standard.removeObject(forKey: Bible.choiceKey) }
     }
 
 }

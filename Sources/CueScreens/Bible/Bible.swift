@@ -1,7 +1,7 @@
 import Foundation
 
 /// Scripture built in: the King James Version, public
-/// domain, bundled with the app. Look up any reference people actually type
+/// domain, bundled with the app, and the other translations on hand (Translations.swift). Look up any reference people actually type
 /// ("John 3:16", "jn 3:16-18", "1 Cor 13:4–7", "Psalm 23", "Luke 10:38-42;
 /// Matthew 11:28-30") and turn it into slides.
 final class Bible: @unchecked Sendable {
@@ -36,6 +36,18 @@ final class Bible: @unchecked Sendable {
             }
         } else {
             translation = "King James Version"; abbreviation = "KJV"; books = []
+        }
+    }
+
+    /// A translation from a file laid out like the built in ones, such as one the church put in its library's
+    /// Bibles folder. A file with only its books still loads: the names fall back to the file's own name.
+    init(file url: URL) {
+        struct Loose: Decodable { var translation: String?; var abbreviation: String?; var books: [Book] }
+        let name = url.deletingPathExtension().lastPathComponent
+        if let data = try? Data(contentsOf: url), let f = try? JSONDecoder().decode(Loose.self, from: data) {
+            translation = f.translation ?? name; abbreviation = f.abbreviation ?? name; books = f.books
+        } else {
+            translation = name; abbreviation = name; books = []
         }
     }
 
@@ -141,9 +153,11 @@ final class Bible: @unchecked Sendable {
                 guard start >= 1, start <= ch.count else {
                     throw Problem(message: "\(bk.name) \(c) has \(ch.count) verses.")
                 }
-                for v in start...max(start, end) { verses.append(Verse(book: b, chapter: c, verse: v, text: ch[v - 1])) }
+                // A verse this translation leaves out is empty in its file, and is passed over.
+                for v in start...max(start, end) where !ch[v - 1].isEmpty { verses.append(Verse(book: b, chapter: c, verse: v, text: ch[v - 1])) }
             }
-            out.append(Passage(reference: Self.reference(bk.name, verses), verses: verses))
+            guard !verses.isEmpty else { throw Problem(message: "The \(abbreviation) leaves that verse out.") }
+            out.append(Passage(reference: reference(bk.name, verses), verses: verses))
             lastBook = b
             lastChapter = verses.last?.chapter
         }
@@ -152,11 +166,13 @@ final class Bible: @unchecked Sendable {
     }
 
     /// "John 3:16", "John 3:16–18", "Psalm 23", "Psalm 23:1–24:2".
-    static func reference(_ book: String, _ verses: [Verse]) -> String {
+    func reference(_ book: String, _ verses: [Verse]) -> String {
         guard let a = verses.first, let z = verses.last else { return book }
         let name = book == "Psalms" && a.chapter == z.chapter ? "Psalm" : book
         if a.chapter == z.chapter {
-            let whole = a.verse == 1 && z.verse == Bible.kjv.books[a.book].chapters[a.chapter - 1].count
+            // The chapter's last verse with words: some translations leave its final verse out.
+            let chapter = books[a.book].chapters[a.chapter - 1]
+            let whole = a.verse == 1 && z.verse == (chapter.lastIndex(where: { !$0.isEmpty }) ?? chapter.count - 1) + 1
             if whole { return "\(name) \(a.chapter)" }
             return a.verse == z.verse ? "\(name) \(a.chapter):\(a.verse)" : "\(name) \(a.chapter):\(a.verse)–\(z.verse)"
         }
@@ -173,14 +189,14 @@ final class Bible: @unchecked Sendable {
         var cur: [String] = [], curVerses: [Verse] = []
         func flush() {
             guard !cur.isEmpty else { return }
-            out.append((cur.joined(separator: " "), Self.reference(books[curVerses[0].book].name, curVerses)))
+            out.append((cur.joined(separator: " "), reference(books[curVerses[0].book].name, curVerses)))
             cur = []; curVerses = []
         }
         for v in p.verses {
             let shown = verseNumbers ? "\(v.verse) \(v.text)" : v.text
             if shown.count > maxChars {
                 flush()
-                for piece in Self.split(shown, maxChars) { out.append((piece, Self.reference(books[v.book].name, [v]))) }
+                for piece in Self.split(shown, maxChars) { out.append((piece, reference(books[v.book].name, [v]))) }
                 continue
             }
             if cur.joined(separator: " ").count + shown.count + 1 > maxChars { flush() }

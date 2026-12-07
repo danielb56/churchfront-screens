@@ -56,3 +56,9 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
 ## What is different from upstream
 
 - Its own name, app ID, folders, connector name and icon, as above.
+- Bible translations. The Berean Standard Bible and World English Bible are built in beside the King James
+  Version, and the Bible window has a picker; the pick is the default for typed commands and the connector.
+  A church adds its own by putting a file in its library's `Bibles` folder, named for its short name
+  (`NIV.json`) and laid out like `Resources/Bibles/KJV.json`: `translation`, `abbreviation`, and `books`, each
+  with a `name` and its `chapters` as lists of verses (a verse the translation leaves out is `""`). Add only
+  text your church has the right to show. `Tools/fork/make_bibles.py` makes the built in files.

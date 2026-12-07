@@ -35,3 +35,8 @@ endorsed by Churchfront LLC. The files changed and added are recorded in this re
 history (https://github.com/danielb56/churchfront-screens) and summarised in FORK.md. Builds
 also have the app's name, app ID, folders, connector name and icon changed by
 Tools/fork/apply_name.py.
+
+Builds of HSHWVersion also include the Berean Standard Bible (Resources/Bibles/BSB.json, from
+bereanbible.com, bsb.txt) and the World English Bible (Resources/Bibles/WEB.json, from
+ebible.org, engwebp_vpl.txt). Their publishers have dedicated both texts to the public domain.
+"World English Bible" is a trademark of eBible.org.
