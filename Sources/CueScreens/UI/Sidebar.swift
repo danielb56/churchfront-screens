@@ -1131,9 +1131,22 @@ enum NewItems {
     static var ui: UIState { UIState.shared }
     static var store: Store { Store.shared }
 
-    /// A new presentation of a type, started the way that type is made:
-    /// a song from its lyrics, scripture from the Bible, the rest with the
-    /// groups they usually have.
+    /// A new message, announcement or set of slides: one blank slide in a plain group, so its slides are
+    /// Slide 1, Slide 2 and on, with no title or point sections to fill in. An announcement loops and moves on
+    /// by itself.
+    static func blank(_ kind: PresentationKind) -> Presentation {
+        var p = Presentation(name: "New \(kind.title)", kind: kind)
+        var first = Slide.text("")
+        if kind == .announcement {
+            first.autoAdvance = 8
+            p.loops = true
+        }
+        p.groups = [SlideGroup.plain([first])]
+        return p
+    }
+
+    /// A new presentation of a type, started the way that type is made: a song from its lyrics, scripture
+    /// from the Bible, the rest blank.
     static func presentation(_ kind: PresentationKind) {
         guard ui.allows(.editLibrary) else { return }
         switch kind {
@@ -1141,18 +1154,7 @@ enum NewItems {
         case .scripture: ui.showBible = true; return
         default: break
         }
-        var p = Presentation(name: "New \(kind.title)", kind: kind)
-        switch kind {
-        case .message:
-            p.groups = [SlideGroup(name: "Title", color: SlideGroup.defaultColor(for: "Title"), slides: [.text("Message title")]),
-                        SlideGroup(name: "Points", color: SlideGroup.defaultColor(for: "Points"), slides: [.text("")])]
-        case .announcement:
-            var s = Slide.text(""); s.autoAdvance = 8
-            p.groups = [SlideGroup(name: "Announcements", color: SlideGroup.defaultColor(for: "Announcements"), slides: [s])]
-            p.loops = true
-        default:
-            p.groups = [SlideGroup(name: "Group", color: SlideGroup.defaultColor(for: ""), slides: [.text("")])]
-        }
+        let p = blank(kind)
         store.update(p)
         if p.id != ui.presentationID { ui.editing = false }
         ui.presentationID = p.id; ui.itemIndex = nil

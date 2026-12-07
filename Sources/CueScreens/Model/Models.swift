@@ -550,6 +550,23 @@ struct PlaySlide: Hashable, Identifiable {
     var group: SlideGroup
     var slide: Slide
     var id: String { "\(index)-\(slide.id)" }
+
+    /// What the slide is called under its picture: its own label, else its group's name. In a plain group
+    /// (what a new message, announcement or set of slides starts with) it is just "Slide" and its number.
+    var caption: String {
+        if !slide.label.isEmpty { return slide.label }
+        return SlideGroup.isPlain(group.name) ? "Slide \(index + 1)" : group.name
+    }
+}
+
+extension SlideGroup {
+    /// The group a new message, announcement or set of slides starts with, and imported decks arrive in.
+    /// It isn't a section of anything, so its slides are named by number.
+    static let plainName = "Slides"
+    static func isPlain(_ name: String) -> Bool { name == plainName || name == "Group" }
+    static func plain(_ slides: [Slide]) -> SlideGroup {
+        SlideGroup(name: plainName, color: SlideGroup.defaultColor(for: plainName), slides: slides)
+    }
 }
 
 // MARK: - Themes

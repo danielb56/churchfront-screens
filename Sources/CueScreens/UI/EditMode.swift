@@ -84,7 +84,7 @@ struct SlidePanel: View {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("SLIDE \(ps.index + 1) · \(ps.group.name.uppercased())").font(Signal.eyebrow).tracking(1.4).foregroundStyle(Signal.accent)
+                        Text(SlideGroup.isPlain(ps.group.name) ? "SLIDE \(ps.index + 1)" : "SLIDE \(ps.index + 1) · \(ps.group.name.uppercased())").font(Signal.eyebrow).tracking(1.4).foregroundStyle(Signal.accent)
                         Text(p.name).font(Signal.sans(13)).foregroundStyle(Signal.inkMuted).lineLimit(1)
                     }
                     Spacer()
@@ -107,8 +107,6 @@ struct SlidePanel: View {
                 timed(p, ps)
             }
             .id(sid)
-            // The panel moving to another slide (the live one moved on, say) lets this one's unsaved changes go.
-            .onDisappear { if !ui.editing { store.dropHeldSlide(unless: target?.1.slide.id) } }
         } else {
             Text("Open a song or presentation and click a slide to see what it does.")
                 .font(Signal.sans(13)).foregroundStyle(Signal.inkSubtle)

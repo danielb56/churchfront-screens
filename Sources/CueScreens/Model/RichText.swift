@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 // Words formatted one by one: bold, italic, underline, strikethrough, a color, a highlight, a size and a font on
 // any run of words, over the text box's own style. The words stay plain in `SlideElement.text` (stage displays, sync,
@@ -145,5 +146,46 @@ enum RichText {
             if l.font != c.font { c.font = nil }
         }
         return c
+    }
+}
+
+/// The words selected while typing on a slide, so the bar above the slide can change only them.
+@MainActor @Observable
+final class WordPick {
+    static let shared = WordPick()
+    /// The text box being typed in, and what is selected in it (UTF-16, as NSTextView counts).
+    var element: UUID?
+    var range = NSRange(location: 0, length: 0)
+
+    func set(_ element: UUID?, _ range: NSRange) {
+        if self.element != element { self.element = element }
+        if self.range != range { self.range = range }
+    }
+
+    /// The part of `text` the bar should change by itself: some of the words, not none and not all of
+    /// them. With nothing selected, or everything (as when typing starts), the bar changes the whole box.
+    static func part(_ range: NSRange, of text: String) -> NSRange? {
+        let length = (text as NSString).length
+        guard range.length > 0, range.location >= 0, range.location + range.length <= length, range.length < length else { return nil }
+        return range
+    }
+
+    /// The selected words of this slide's box, when only they should change.
+    func words(in slide: Slide) -> (index: Int, range: NSRange)? {
+        guard let id = element, let i = slide.elements.firstIndex(where: { $0.id == id }), slide.elements[i].kind == .text,
+              let part = Self.part(range, of: slide.elements[i].text) else { return nil }
+        return (i, part)
+    }
+}
+
+extension RichText {
+    /// Bold on a run of words, against the box they are in: nil when it is what the box does anyway.
+    static func bold(_ on: Bool, boxWeight: Int) -> Bool? { on == (boxWeight >= 600) ? nil : on }
+
+    /// A size in points for a run of words, as a share of the box's size: nil when it is the box's own.
+    static func scale(points: Double, boxSize: Double) -> Double? {
+        guard boxSize > 0 else { return nil }
+        let share = max(8, points) / boxSize
+        return abs(share - 1) < 0.001 ? nil : share
     }
 }

@@ -78,13 +78,8 @@ struct EditorView: View {
             }
         }
         .onChange(of: slideID) { _, id in
+            // Moving to another slide leaves unsaved changes waiting: Save keeps them all.
             if let id { EditorMemory.slide[presentationID] = id }
-            // Clicking off a slide with unsaved changes puts it back as it was, and the steps that led there go too.
-            if let h = store.heldSlide, h.slide.id != id {
-                store.heldSlide = nil
-                undoStack = []; redoStack = []
-                restoring = true
-            }
         }
         .onChange(of: store.shown(presentationID)) { old, _ in record(old) }
         .onChange(of: slideID) { _, _ in selection = soleBuiltBox(); previewStart = nil }
@@ -361,18 +356,24 @@ struct EditorView: View {
 
     /// Done, or while a slide has changes that aren't saved: Revert, Save and Close without saving.
     @ViewBuilder private var headerClose: some View {
-        if store.heldSlide?.presentation == presentationID {
+        let waiting = store.heldCount(in: presentationID)
+        if waiting > 0 {
             HStack(spacing: 5) {
                 Circle().fill(Signal.warning).frame(width: 7, height: 7)
-                Text("Not saved").font(Signal.sans(12, .semibold)).foregroundStyle(Signal.ink).lineLimit(1).fixedSize()
+                Text(HeldSlides.label(waiting)).font(Signal.sans(12, .semibold)).foregroundStyle(Signal.ink).lineLimit(1).fixedSize()
             }
-            .help("This slide has changes the screens don't show yet. Clicking another slide without saving puts it back as it was.")
-            PillButton(title: "Revert") { store.dropHeldSlide() }
-                .help("Put the slide back as it was")
-            PillButton(title: "Save", prominent: true) { store.saveHeldSlide() }
-                .help("Keep this slide's changes (Command-S). The screens show them once they are saved.")
+            .help("These changes aren't on the screens yet. They stay while you move between slides and add new ones; closing the editor without saving puts the slides back as they were.")
+            PillButton(title: "Revert") {
+                // The steps that led here go too: an Undo after it would otherwise save them unasked.
+                store.dropHeldSlides()
+                undoStack = []; redoStack = []
+                restoring = true
+            }
+            .help("Put every changed slide back as it was")
+            PillButton(title: "Save", prominent: true) { store.saveHeldSlides() }
+                .help("Keep every change (Command-S). The screens show them once they are saved.")
             PillButton(title: "Close without saving") { ui.editing = false }
-                .help("Close the editor and put the slide back as it was")
+                .help("Close the editor and put the changed slides back as they were")
         } else {
             PillButton(title: "Done", prominent: true) { ui.editing = false }
                 .help("Close the editor and go back to the slides")

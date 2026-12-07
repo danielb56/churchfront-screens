@@ -230,7 +230,7 @@ enum ScriptureItem {
         if others.contains(name) { made.name = Versions.numbered(name, among: others) }
         let live = Live.shared
         let onScreen = live.slide?.presentationID == oldID || live.announcement?.presentationID == oldID
-        store.dropHeldSlide()
+        store.dropHeldSlides()
         if uses(of: oldID) == 1, !onScreen {
             var p = old
             p.name = made.name
@@ -566,7 +566,7 @@ struct SlidesItemPanel: View {
     }
 
     private func slide(_ ps: PlaySlide, theme: Theme) -> some View {
-        let label: String = ps.slide.label.isEmpty ? ps.group.name : ps.slide.label
+        let label: String = ps.caption
         return VStack(alignment: .leading, spacing: 4) {
             CanvasFit(transparent: true) { SlideCanvas(slide: ps.slide, theme: theme, showsSlideMedia: true) }
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)

@@ -159,7 +159,7 @@ final class UIState {
     var presentationID: UUID? {
         didSet {
             // Leaving a presentation lets its unsaved slide go.
-            if let h = Store.shared.heldSlide, h.presentation != presentationID { Store.shared.heldSlide = nil }
+            if let h = Store.shared.heldSlides, h.presentation != presentationID { Store.shared.heldSlides = nil }
             // A panel open on a service item closes when the window moves to another presentation.
             if let open = itemPanel, let item = Store.shared.playlist(playlistID)?.items.first(where: { $0.id == open }),
                case .presentation(let shown) = item.kind, shown != presentationID {
@@ -181,7 +181,7 @@ final class UIState {
     }
     var itemIndex: Int? { didSet { Live.shared.focusItemIndex = itemIndex } }
     /// The slide editor is open. Closing it lets an unsaved slide go. Opening it closes a service item's panel.
-    var editing = false { didSet { if editing { itemPanel = nil } else { Store.shared.dropHeldSlide() } } }
+    var editing = false { didSet { if editing { itemPanel = nil } else { Store.shared.dropHeldSlides() } } }
     /// The service item whose panel is open in the middle of the window, from its pencil: swap it for
     /// another, or go on to edit it (`ItemPanel`).
     var itemPanel: UUID?
@@ -243,7 +243,7 @@ final class UIState {
             if mode != .operate { customizingShow = false }
             // Show mode leaves editing behind: the editor closes, on what is on air, and nothing is left half changed.
             if mode == .operate {
-                Store.shared.dropHeldSlide()
+                Store.shared.dropHeldSlides()
                 itemPanel = nil
                 if editing {
                     editing = false
@@ -334,8 +334,8 @@ final class UIState {
     }
     var playlistScrollTick = 0
     /// The slide last clicked in the grid: what Copy, Paste and New slide work from. Clicking another slide
-    /// lets an unsaved one go; inside the editor, the editor's own slide decides that.
-    var selectedSlideID: UUID? { didSet { if !editing { Store.shared.dropHeldSlide(unless: selectedSlideID) } } }
+    /// of the same presentation leaves unsaved changes waiting.
+    var selectedSlideID: UUID?
     /// Set to show the New slide sheet, after this slide (nil: at the end).
     var newSlideAfter: NewSlideRequest?
     var search = ""

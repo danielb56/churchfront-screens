@@ -667,7 +667,7 @@ struct SlideThumb: View {
             HStack(spacing: 6) {
                 Text("\(ps.index + 1)").font(Signal.mono(11, .medium)).foregroundStyle(isLive ? Signal.program : Signal.inkSubtle)
                 Circle().fill(ps.group.color.color).frame(width: 6, height: 6)
-                Text(ps.slide.label.isEmpty ? ps.group.name : ps.slide.label).font(Signal.sans(12, .semibold))
+                Text(ps.caption).font(Signal.sans(12, .semibold))
                     .foregroundStyle(isLive ? Signal.ink : Signal.inkMuted).lineLimit(1)
                 Spacer(minLength: 0)
                 if let t = cueTime, !isLive, !isNext {

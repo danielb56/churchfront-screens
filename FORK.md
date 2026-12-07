@@ -94,14 +94,23 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   `Sources/CueScreens/UI/Versions.swift`.
 - Slides are saved with Save. A change to what is in a slide (its words, its boxes, how they look, what goes
   with it), made in the editor or the slide panel, is held until Save is pressed (or Command-S). Until then
-  the library keeps the slide as it was, so the screens and the stream do too, and clicking another slide,
-  closing the editor or switching to Show mode puts it back. A slide added, moved or removed, the name and
-  the look are saved as they are made. A duplicate in a service becomes a version of its own when its slide
+  the library keeps the slide as it was, so the screens and the stream do too. Changes wait across the slides
+  of one presentation: moving to another slide, or adding one, leaves them waiting, and Save keeps them all
+  at once ("3 slides not saved"). Closing the editor, opening another presentation or switching to Show mode
+  without Save puts them back. A slide added, moved or removed, the name and the look are saved as they are
+  made. A duplicate in a service becomes a version of its own when its slide
   is saved, and the words box says so, with the name it will take, before Save is pressed. In the editor's
   header Revert, Save and Close without saving go to a second row when the window is too narrow for them,
   and in a small window the header folds to three short rows; it takes the width it is given and no more,
   so it no longer pushes its column wider and shifts what is under it. The top bar does the same in a small
   window: the app's name goes first, then the clock, then the words beside icons (`Toolbar.Fit`). `Sources/CueScreens/UI/SlideDraft.swift`.
+- A new message, announcement or set of slides starts as one blank slide in a plain group, and its slides are
+  named Slide 1, Slide 2 and on (`PlaySlide.caption`), with no Title and Points sections to fill in. Imported
+  decks, which arrive in the same plain group, are named the same way.
+- The bar over the slide in the simple editor changes only the selected words when some of a box's words are
+  selected while typing on the slide: font, size, bold, italic and colour go on those words (`WordPick`,
+  over the per-word looks the full editor already had). With nothing selected, or all of it, the bar changes
+  the whole box as before.
 - Show mode closes the slide editor, on the item that is on air.
 - A service item under the pointer shows a pencil at its right, in Show mode as in Edit. It opens the
   item's panel where the slides are (also "Swap or edit…" in its right-click menu). From the panel the item

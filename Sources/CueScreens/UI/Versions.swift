@@ -85,7 +85,7 @@ enum Versions {
         }
         split = (p.id, own.id, Date())
         // A slide of it with unsaved changes goes with the new version.
-        if store.heldSlide?.presentation == p.id { store.heldSlide?.presentation = own.id }
+        if store.heldSlides?.presentation == p.id { store.heldSlides?.presentation = own.id }
         ui.presentationID = own.id
         return own
     }

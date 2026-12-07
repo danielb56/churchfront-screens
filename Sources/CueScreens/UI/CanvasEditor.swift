@@ -273,6 +273,9 @@ struct SlideCanvasEditor: View {
         .aspectRatio(16 / 9, contentMode: .fit)
         .onChange(of: slide.id) { _, _ in editingText = nil }
         .onChange(of: selection) { _, sel in if let id = editingText, !sel.contains(id) { editingText = nil } }
+        // The bar above the slide changes only the selected words while some are selected.
+        .onChange(of: editingText) { _, id in WordPick.shared.set(id, id == nil ? NSRange(location: 0, length: 0) : inlineSelection) }
+        .onChange(of: inlineSelection) { _, picked in WordPick.shared.set(editingText, picked) }
         .background { let _ = (keys.handler = handleKey); Color.clear }
     }
 

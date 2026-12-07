@@ -1,25 +1,34 @@
 import SwiftUI
 
-/// A slide being changed and not yet saved. What is in a slide (its words, its boxes, how they look, what
+/// Slides being changed and not yet saved. What is in a slide (its words, its boxes, how they look, what
 /// goes with it) is changed in the editor or the slide panel and then kept with Save. Until then the library
-/// holds the slide as it was, so the screens, the stream and everything else that reads the library show
-/// the saved slide, and clicking off the slide puts it back as it was: the held slide is let go.
+/// holds each slide as it was, so the screens, the stream and everything else that reads the library show
+/// the saved slides.
 ///
-/// Only one slide is held at a time. A change to anything else (a slide added or moved, the name, the look)
-/// is saved as it is made.
-struct HeldSlide: Equatable {
+/// Changes wait across the slides of one presentation: moving to another slide, or adding one, leaves what
+/// is waiting where it is, and Save keeps all of it at once. Leaving the presentation (closing its editor,
+/// opening another, switching to Show mode) without Save lets it all go. A change to anything else (a slide
+/// added or moved, the name, the look) is saved as it is made.
+struct HeldSlides: Equatable {
     var presentation: UUID
-    var slide: Slide
+    var slides: [UUID: Slide]
+
+    /// What the Save bar says for this many waiting slides.
+    static func label(_ count: Int) -> String { count > 1 ? "\(count) slides not saved" : "Not saved" }
 }
 
 extension Store {
     // MARK: What the editor shows
 
-    /// A presentation as its editor shows it: with the held slide as it stands.
+    /// A presentation as its editor shows it: with the slides that wait as they stand.
     func shown(_ p: Presentation) -> Presentation {
-        guard let h = heldSlide, h.presentation == p.id, let at = Self.place(of: h.slide.id, in: p) else { return p }
+        guard let h = heldSlides, h.presentation == p.id, !h.slides.isEmpty else { return p }
         var q = p
-        q.groups[at.group].slides[at.slide] = h.slide
+        for gi in q.groups.indices {
+            for si in q.groups[gi].slides.indices {
+                if let waiting = h.slides[q.groups[gi].slides[si].id] { q.groups[gi].slides[si] = waiting }
+            }
+        }
         return q
     }
 
@@ -27,53 +36,72 @@ extension Store {
 
     /// True while this slide has changes that Save would keep.
     func holds(_ slide: UUID, in presentation: UUID) -> Bool {
-        heldSlide?.presentation == presentation && heldSlide?.slide.id == slide
+        guard let h = heldSlides, h.presentation == presentation else { return false }
+        return h.slides[slide] != nil
+    }
+
+    /// How many slides of this presentation have changes that Save would keep.
+    func heldCount(in presentation: UUID) -> Int {
+        guard let h = heldSlides, h.presentation == presentation else { return 0 }
+        return h.slides.count
     }
 
     // MARK: Changing
 
     /// Takes a change from the editor or the slide panel. `new` is the presentation as they showed it, with
-    /// the change made; `focus` is the slide they are working on. A change to what is in that one slide is
-    /// held for Save. Anything else is saved now, leaving a held slide held unless the change was made from
-    /// it (a slide split in two, say), in which case it is saved along with it.
+    /// the change made; `focus` is the slide they are working on. A change to what is in that one slide waits
+    /// for Save, beside any others already waiting. Anything else is saved now: the slides that wait stay
+    /// waiting, unless the change was made from one of them (a slide split in two, say), which is saved
+    /// along with it.
     func edit(_ new: Presentation, slide focus: UUID?) {
         guard let saved = presentation(new.id) else { return }
         let before = shown(saved)
         guard new != before else { return }
-        if let s = Self.oneSlideChanged(from: before, to: new), s.id == focus || holds(s.id, in: new.id) {
+        let waiting: [UUID: Slide] = heldSlides?.presentation == new.id ? (heldSlides?.slides ?? [:]) : [:]
+        if let s = Self.oneSlideChanged(from: before, to: new), s.id == focus || waiting[s.id] != nil {
             let was = Self.place(of: s.id, in: saved).map { saved.groups[$0.group].slides[$0.slide] }
-            heldSlide = was == s ? nil : HeldSlide(presentation: new.id, slide: s)
+            var next = waiting
+            // Typed back to what was saved, it no longer waits.
+            if was == s { next.removeValue(forKey: s.id) } else { next[s.id] = s }
+            heldSlides = next.isEmpty ? nil : HeldSlides(presentation: new.id, slides: next)
             return
         }
         var out = new
-        if let h = heldSlide, h.presentation == new.id {
-            if let at = Self.place(of: h.slide.id, in: new), new.groups[at.group].slides[at.slide] == h.slide,
-               let old = Self.place(of: h.slide.id, in: saved) {
+        if !waiting.isEmpty {
+            var still: [UUID: Slide] = [:]
+            for (id, slide) in waiting {
+                guard let at = Self.place(of: id, in: new), new.groups[at.group].slides[at.slide] == slide,
+                      let old = Self.place(of: id, in: saved) else { continue }
                 out.groups[at.group].slides[at.slide] = saved.groups[old.group].slides[old.slide]
-            } else {
-                heldSlide = nil
+                still[id] = slide
             }
+            heldSlides = still.isEmpty ? nil : HeldSlides(presentation: new.id, slides: still)
         }
         update(out)
     }
 
-    /// Save: the held slide goes into the library. False when nothing was held.
+    /// Save: every waiting slide goes into the library. False when nothing was waiting.
     @discardableResult
-    func saveHeldSlide() -> Bool {
-        guard let h = heldSlide else { return false }
-        heldSlide = nil
-        guard var p = presentation(h.presentation), let at = Self.place(of: h.slide.id, in: p) else { return false }
-        p.groups[at.group].slides[at.slide] = h.slide
+    func saveHeldSlides() -> Bool {
+        guard let h = heldSlides else { return false }
+        heldSlides = nil
+        guard var p = presentation(h.presentation) else { return false }
+        var any = false
+        for gi in p.groups.indices {
+            for si in p.groups[gi].slides.indices {
+                if let waiting = h.slides[p.groups[gi].slides[si].id] {
+                    p.groups[gi].slides[si] = waiting
+                    any = true
+                }
+            }
+        }
+        guard any else { return false }
         update(p)
         return true
     }
 
-    /// Lets the held slide go, so it is as it was saved. With `unless`, a slide with that id stays held.
-    func dropHeldSlide(unless slide: UUID? = nil) {
-        guard let h = heldSlide else { return }
-        if let slide, h.slide.id == slide { return }
-        heldSlide = nil
-    }
+    /// Lets every waiting slide go, so each is as it was saved.
+    func dropHeldSlides() { heldSlides = nil }
 
     // MARK: Telling what changed
 
@@ -104,25 +132,26 @@ extension Store {
     }
 }
 
-/// Save and Revert for the slide being changed, shown while it has changes that aren't saved.
+/// Save and Revert for the open presentation, shown while any of its slides has changes that aren't saved.
 struct HeldSlideBar: View {
     var slide: UUID
     var presentation: UUID
     var store = Store.shared
 
     var body: some View {
-        if store.holds(slide, in: presentation) {
+        let count = store.heldCount(in: presentation)
+        if count > 0 {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Circle().fill(Signal.warning).frame(width: 7, height: 7)
-                    Text("Not saved").font(Signal.sans(12, .semibold)).foregroundStyle(Signal.ink)
+                    Text(HeldSlides.label(count)).font(Signal.sans(12, .semibold)).foregroundStyle(Signal.ink)
                     Spacer()
-                    PillButton(title: "Revert") { store.dropHeldSlide() }
-                        .help("Put the slide back as it was")
-                    PillButton(title: "Save", prominent: true) { store.saveHeldSlide() }
+                    PillButton(title: "Revert") { store.dropHeldSlides() }
+                        .help(count > 1 ? "Put every changed slide back as it was" : "Put the slide back as it was")
+                    PillButton(title: "Save", prominent: true) { store.saveHeldSlides() }
                         .help("Keep these changes (Command-S). The screens show them once they are saved.")
                 }
-                Text("The screens still show the slide as it was. Clicking another slide without saving puts it back.")
+                Text(Self.note(thisSlide: store.holds(slide, in: presentation)))
                     .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -130,5 +159,11 @@ struct HeldSlideBar: View {
             .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised))
             .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.warning.opacity(0.6)))
         }
+    }
+
+    /// What waiting means, said under the buttons.
+    static func note(thisSlide: Bool) -> String {
+        let first: String = thisSlide ? "The screens still show the slides as they were." : "Changes to other slides here are waiting; the screens still show them as they were."
+        return first + " They stay while you move between slides. Leaving this presentation without saving puts them back."
     }
 }

@@ -15,7 +15,7 @@ final class Store {
     var presentations: [Presentation] = []
     /// The slide being changed in the editor and not yet saved (`SlideDraft`). It is not in `presentations`
     /// until Save, so nothing but the editor shows it.
-    var heldSlide: HeldSlide?
+    var heldSlides: HeldSlides?
     var show = ShowConfig()
 
     let root: URL
