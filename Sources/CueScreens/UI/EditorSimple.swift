@@ -119,7 +119,7 @@ struct FormatBar: View {
                 Spacer(minLength: 8)
                 if let note { Text(note).font(Signal.sans(10)).foregroundStyle(Signal.inkSubtle).lineLimit(1) }
                 if !selection.isEmpty { group {
-                    iconButton("trash", on: false, help: "Delete what is picked (Delete key)") {
+                    iconButton("trash", on: false, help: "Delete (Delete key)") {
                         slide.elements.removeAll { selection.contains($0.id) && !$0.locked }
                         selection = selection.filter { id in slide.elements.contains { $0.id == id } }
                     }
@@ -153,7 +153,7 @@ struct FormatBar: View {
         let colorNow: RGBA = partial ? (run.color ?? box.color) : st.color
         if partial {
             Text("Selected words").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.accent).fixedSize()
-                .help("Font, size, bold, italic and colour change only the words you have selected. Click away from them to change the whole box.")
+                .help("Changes only the selected words")
         }
         group {
             Menu {
@@ -199,7 +199,7 @@ struct FormatBar: View {
                 }
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(Signal.inkMuted).padding(.horizontal, 6).frame(height: 24)
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Alignment, line spacing and caps")
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Alignment, spacing and caps")
         }
         // Readability, for words over bright pictures on a weak projector.
         let any = st.outline > 0 || st.lineBox != nil || picked.first?.fill != nil || st.shadow
@@ -228,7 +228,7 @@ struct FormatBar: View {
                 .padding(.horizontal, 6).frame(height: 24)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Outline, a bar behind the words, or a shadow, for words over bright pictures")
+            .help("Outline, bar or shadow")
         }
     }
 
@@ -238,13 +238,13 @@ struct FormatBar: View {
         Caps("Outline")
         Text("Thickness")
         Slider(value: Binding(get: { st.outline }, set: { v in edit { $0.outline = v } }), in: 0...16).frame(width: 140)
-            .help("How thick the outline around the words is")
+            .help("Outline width")
         Text("\(Int(st.outline))").monospacedDigit().frame(width: 20)
         Text("Colour")
         ColorPicker("", selection: Binding(get: { st.outlineColor.color }, set: { c in edit { $0.outlineColor = RGBA(c) } })).labelsHidden()
             .help("Outline colour")
         Button("Off") { edit { $0.outline = 0 }; panel = .none }.buttonStyle(.link)
-            .help("Take the outline off and close these options")
+            .help("Remove the outline")
     }
 
     @ViewBuilder private func barRow(_ st: TextStyle) -> some View {
@@ -262,7 +262,7 @@ struct FormatBar: View {
             Text("Each line").tag(1)
             Text("Whole box").tag(2)
         }.pickerStyle(.segmented).labelsHidden().fixedSize()
-        .help("No bar, a bar behind each line of words, or one bar filling the whole text box")
+        .help("Bar behind the words")
         ColorPicker("", selection: Binding(get: { box.color.color }, set: { c in
             let col = RGBA(c)
             edit { if let a = $0.lineBox?.color.a { $0.lineBox?.color = RGBA(r: col.r, g: col.g, b: col.b, a: a) } }
@@ -273,14 +273,14 @@ struct FormatBar: View {
             edit { $0.lineBox?.color.a = a }
             if wholeBox, let f = picked.first?.fill { setBoxFill(RGBA(r: f.r, g: f.g, b: f.b, a: a)) }
         }), in: 0.1...1).frame(width: 90)
-        .help("How solid the bar is")
+        .help("Bar opacity")
         if st.lineBox != nil {
             Text("Padding")
             Slider(value: Binding(get: { box.padding }, set: { v in edit { $0.lineBox?.padding = v } }), in: 0...60).frame(width: 80)
-                .help("Space between the words and the edge of the bar")
+                .help("Bar padding")
             Text("Corners")
             Slider(value: Binding(get: { box.radius }, set: { v in edit { $0.lineBox?.radius = v } }), in: 0...30).frame(width: 70)
-                .help("How rounded the bar's corners are")
+                .help("Bar corners")
         }
     }
 
@@ -521,7 +521,7 @@ struct LayersPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             Caps("Layers").padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
             if slide.elements.isEmpty && slide.media == nil {
-                Text("Nothing on this slide yet. Add text, a shape or media from the top.")
+                Text("Nothing on this slide yet")
                     .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).padding(.horizontal, 12)
                 Spacer()
             } else {
@@ -558,7 +558,7 @@ struct LayersPanel: View {
             }.buttonStyle(.plain).foregroundStyle(hidden ? Signal.warning : Signal.inkSubtle).help(hidden ? "Show" : "Hide")
             Button { edit(e.id) { $0.locked.toggle() } } label: {
                 Image(systemName: e.locked ? "lock.fill" : "lock.open").font(.system(size: 10))
-            }.buttonStyle(.plain).foregroundStyle(e.locked ? Signal.warning : Signal.inkSubtle).help(e.locked ? "Unlock" : "Lock in place")
+            }.buttonStyle(.plain).foregroundStyle(e.locked ? Signal.warning : Signal.inkSubtle).help(e.locked ? "Unlock" : "Lock")
         }
         .contextMenu {
             Button("Duplicate") {

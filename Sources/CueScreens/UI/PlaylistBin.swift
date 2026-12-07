@@ -45,7 +45,7 @@ struct PlaylistBin: View {
                     Button("Add placeholder to this playlist", action: addPlaceholder)
                 } label: { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).foregroundStyle(Signal.inkMuted).fixedSize()
-                    .help("New playlist or folder, or add to this playlist")
+                    .help("New playlist or folder")
             }
             .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 2)
             // Native selection, not tap handlers: in a reorderable list a tap can be taken for a drag.

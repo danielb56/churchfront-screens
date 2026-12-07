@@ -11,11 +11,11 @@ struct TextEffectsInspector: View {
                 ForEach(Capitalization.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .disabled(style.uppercase)
-            .help(style.uppercase ? "All caps is on" : "Title Case, Sentence case or lowercase, whatever was typed")
+            .help(style.uppercase ? "All caps on" : "Capitals")
             Picker("List", selection: $style.list) {
                 ForEach(ListStyle.allCases, id: \.self) { Text($0.title).tag($0) }
             }
-            .help("A bullet or number before each paragraph")
+            .help("Bullets or numbers")
             row("Letter spacing") {
                 Slider(value: $style.tracking, in: -10...40)
                 Text("\(Int(style.tracking))").font(Signal.mono(11)).frame(width: 28, alignment: .trailing)
@@ -68,7 +68,7 @@ struct TextEffectsInspector: View {
             // Scrolling
             Toggle("Scrolling", isOn: Binding(get: { style.scroll != nil }, set: { style.scroll = $0 ? TextScroll() : nil }))
                 .toggleStyle(.checkbox)
-                .help("The words run through the box: a ticker across, or credits up")
+                .help("Scrolling words")
             if let sc = style.scroll {
                 VStack(alignment: .leading, spacing: 6) {
                     Picker("Direction", selection: Binding(get: { sc.direction }, set: { style.scroll?.direction = $0 })) {
@@ -83,7 +83,7 @@ struct TextEffectsInspector: View {
             // Box behind each line
             Toggle("Box behind each line", isOn: Binding(get: { style.lineBox != nil }, set: { style.lineBox = $0 ? LineBox() : nil }))
                 .toggleStyle(.checkbox)
-                .help("A box sized to each line of words, as captions and lower thirds use")
+                .help("A box per line")
             if let b = style.lineBox {
                 VStack(alignment: .leading, spacing: 6) {
                     ColorPicker("Color", selection: Binding(get: { b.color.color }, set: { style.lineBox?.color = RGBA($0) }))
@@ -128,7 +128,7 @@ struct TextBuildInspector: View {
                     ForEach(TextAnimation.presets, id: \.0) { name, a in Button(name) { animation = a; preview?() } }
                 } label: { Text(title) }
                 .fixedSize()
-                .help("Ready-made builds. Pick one, then change anything below.")
+                .help("Ready-made builds")
                 Spacer()
                 if embedded { previewButton }
             }
@@ -141,7 +141,7 @@ struct TextBuildInspector: View {
                 row("When") {
                     Picker("", selection: b.start) { ForEach(TextAnimation.Start.allCases, id: \.self) { Text($0.title).tag($0) } }
                         .pickerStyle(.segmented).labelsHidden()
-                        .help("With the slide: it plays by itself. Each Next: every press of Next brings in the next piece before the slide moves on.")
+                        .help("When the build plays")
                 }
                 row("Comes in") {
                     Picker("", selection: b.unit) { ForEach(TextAnimation.Unit.allCases, id: \.self) { Text($0.title).tag($0) } }.labelsHidden()
@@ -172,9 +172,7 @@ struct TextBuildInspector: View {
                     }
                 }
                 Toggle("Builds out as the slide leaves", isOn: b.buildOut).toggleStyle(.checkbox)
-                    .help("The same build, backwards, while the next slide comes in")
-                Text("Plays on every screen and output. Slide thumbnails show the words finished.")
-                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
+                    .help("Build out")
             }
         }
     }
@@ -182,7 +180,7 @@ struct TextBuildInspector: View {
     @ViewBuilder private var previewButton: some View {
         if animation != nil, let preview {
             Button { preview() } label: { Label("Preview", systemImage: "play.fill") }.font(Signal.sans(11))
-                .help("Plays the build on the slide above")
+                .help("Play the build")
         }
     }
 

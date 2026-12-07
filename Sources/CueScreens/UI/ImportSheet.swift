@@ -146,7 +146,7 @@ struct ImportSheet: View {
                         working = false
                     }
                 }
-                .help("Reads the ProPresenter open on this Mac through its network API. Nothing in ProPresenter changes.")
+                .help("Read from ProPresenter")
             }
             .disabled(working)
             VStack(alignment: .leading, spacing: 6) {

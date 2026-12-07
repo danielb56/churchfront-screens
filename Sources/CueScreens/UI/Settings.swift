@@ -371,7 +371,7 @@ struct MasterDetail<Item: Identifiable & Hashable, Detail: View>: View {
                         .onMove { items.move(fromOffsets: $0, toOffset: $1) }
                 }
                 HStack {
-                    Button { let n = make(); items.append(n); selection = n.id } label: { Image(systemName: "plus") }
+                    Button { let n = make(); items.append(n); selection = n.id } label: { Image(systemName: "plus") }.help("New")
                     Button {
                         items.removeAll { $0.id == selection }
                         selection = items.first?.id
@@ -603,7 +603,7 @@ struct MacrosSettings: View {
                         for i in s.macroCollections.indices { s.macroCollections[i].items.removeAll { $0 == id } }
                     }
                     selectedKey = store.show.macros.first?.id.uuidString ?? ""
-                } label: { Image(systemName: "minus") }.disabled(selected == nil).help("Delete this macro")
+                } label: { Image(systemName: "minus") }.disabled(selected == nil).help("Delete macro")
                 Button {
                     guard let m = store.show.macros.first(where: { $0.id == selected }) else { return }
                     var c = m; c.id = UUID(); c.name = m.name + " copy"
@@ -636,9 +636,9 @@ struct MacrosSettings: View {
                     Label("Icon", systemImage: m.wrappedValue.icon ?? "bolt.fill")
                 }
                 .fixedSize()
-                .help("The icon on its button in Show mode")
+                .help("Button icon")
                 Toggle("A moment of the service", isOn: m.moment).toggleStyle(.checkbox)
-                    .help("Worship, Sermon, Walk-out: its button stays lit in Show mode until another moment runs.")
+                    .help("Stays lit in Show mode")
             }
             .font(Signal.sans(12))
         }
@@ -779,7 +779,7 @@ struct ItemsSettings: View {
                                     Text("At \(Live.format(seconds: cue.at))\(t.kind == .elapsed ? "" : " left")").bold()
                                     Text(cue.actions.map(\.named).joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(2)
                                     Spacer()
-                                    Button(role: .destructive) { t.cues.remove(at: i) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                                    Button(role: .destructive) { t.cues.remove(at: i) } label: { Image(systemName: "minus.circle") }.help("Remove").buttonStyle(.borderless)
                                 }
                             }
                         }
@@ -917,7 +917,7 @@ struct ServiceTimesEditor: View {
                     edit(t.id) { $0.hour = c.hour ?? 10; $0.minute = c.minute ?? 30 }
                 }), displayedComponents: .hourAndMinute).labelsHidden()
                 Spacer()
-                Button(role: .destructive) { store.editShow { $0.serviceTimes.removeAll { $0.id == t.id } } } label: { Image(systemName: "minus.circle") }
+                Button(role: .destructive) { store.editShow { $0.serviceTimes.removeAll { $0.id == t.id } } } label: { Image(systemName: "minus.circle") }.help("Remove")
                     .buttonStyle(.borderless)
             }
         }

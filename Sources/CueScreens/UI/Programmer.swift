@@ -64,7 +64,6 @@ struct MacroDrawer: View {
                 chip("All", id: "")
                 ForEach(store.show.macroCollections) { c in chip(c.name, id: c.id.uuidString) }
                 Spacer(minLength: 12)
-                Text("Drag onto a slide. Click to edit.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).lineLimit(1)
                 TextField("Find a macro", text: $search).textFieldStyle(.roundedBorder).frame(width: 170)
                 Button { newMacro() } label: { Label("New macro", systemImage: "plus") }
                     .buttonStyle(.borderless).font(Signal.sans(12, .semibold))
@@ -418,8 +417,6 @@ struct LookCellInspector: View {
                     Button("Open in Design") { DesignWindow.open(.look(look.id)) }.buttonStyle(.borderless)
                 }
                 .font(Signal.sans(12))
-                Text("A look never changes which port a screen goes out on. That's patched in Setup.")
-                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
             } else {
                 EmptyNote(text: "Pick a cell in the grid to change one screen in one look.")
             }
@@ -534,8 +531,6 @@ struct CanvasPage: View {
         let own = live.canvasMedia[c.id]
         return KitPanel(title: "Plays on this canvas", note: own.map { "Now: \($0.name)" } ?? "Now: the main media layer") {
             VStack(alignment: .leading, spacing: 12) {
-                Text("With nothing of its own, \(c.name) stretches whatever is on the main media layer over every screen on it. Pick media here to play it across the canvas, or fire it from a slide with the Canvas step.")
-                    .font(Signal.sans(12)).foregroundStyle(Signal.inkMuted).fixedSize(horizontal: false, vertical: true)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         mediaTile(nil, title: "Main media layer", on: own == nil) { live.perform(.canvasMedia(canvas: c.id, media: nil)) }
@@ -686,8 +681,6 @@ struct CanvasScreenInspector: View {
                 }
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: Signal.rMD).fill(Signal.surfaceRaised))
-                Text("Edit says what a screen is. Setup says which port it goes out on.")
-                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
             } else {
                 EmptyNote(text: "Pick a screen on the canvas or in the sidebar.")
             }

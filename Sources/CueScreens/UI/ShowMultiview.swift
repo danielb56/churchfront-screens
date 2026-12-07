@@ -128,7 +128,7 @@ struct ShowMultiview: View {
             Image(systemName: "rectangle.stack").font(.system(size: 11, weight: .semibold)).foregroundStyle(Signal.inkMuted)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .help("Which screens show here. Their order follows the screen order (drag them in the all-screens view or use a screen's menu).")
+        .help("Screens shown here")
     }
 
     private func toggle(_ s: ScreenConfig) {
@@ -158,7 +158,7 @@ struct ShowMultiview: View {
         return HStack(spacing: 8) {
             Text("Out").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.inkSubtle)
             HMeter(levels: lv)
-                .help("Sound going out, left and right: music, slide audio and videos")
+                .help("Sound going out")
             Button { withAnimation(.easeOut(duration: 0.15)) { mixerOpen.toggle() } } label: {
                 Image(systemName: "slider.vertical.3").font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(mixerOpen ? Signal.accent : Signal.inkMuted).frame(width: 22, height: 22).contentShape(Rectangle())
@@ -167,7 +167,7 @@ struct ShowMultiview: View {
         }
         .padding(.horizontal, 14).frame(height: 34)
         .onAppear { deck.startMeter() }
-        .help("Sound going out: music, slide audio and videos")
+        .help("Sound going out")
     }
 
     private var drawerHeader: some View {
@@ -187,6 +187,6 @@ struct ShowMultiview: View {
         }
         .buttonStyle(.plain)
         .background(Signal.surfaceHeader)
-        .help("Macros. Number keys 1 to 9 fire them with the drawer open or closed.")
+        .help("Macros (keys 1 to 9)")
     }
 }

@@ -52,7 +52,7 @@ struct SyncTool: View {
             Toggle("Services follow Churchfront Tracks' setlists", isOn: Binding(get: { store.show.control.syncServicesWithDirector },
                                                                       set: { v in store.editShow { $0.control.syncServicesWithDirector = v } }))
                 .toggleStyle(.switch).controlSize(.small).font(Signal.bodySm)
-                .help("Churchfront Tracks owns the set. Each Churchfront Tracks setlist is a service here: its songs fill the service's Worship section, in Churchfront Tracks' order, matched by Churchfront Tracks' link, then CCLI number, then title. Changes there come back from Churchfront Tracks; everything else in the service stays yours.")
+                .help("Churchfront Tracks setlists")
             // Services whose Director setlist was deleted ("(not in Director)"): tidied away on request, after a
             // confirmation (A2: they piled up).
             let orphans = store.show.playlists.filter { $0.directorSetlistID == nil && $0.name.hasSuffix(ServiceSync.orphanSuffix) }
@@ -78,7 +78,7 @@ struct SyncTool: View {
                         in: 0...3, step: 0.1) {
                     Text(String(format: "%.1f s early", store.show.control.slideLead)).font(Signal.mono(11))
                 }
-                .help("How far ahead of the singing every timed slide comes up. Raise it if words appear late, lower it if they come up too soon. Applies to every song.")
+                .help("Slide lead time")
             }
             Toggle("Follow the guide track", isOn: Binding(get: { store.show.control.guideEnabled },
                                                            set: { v in store.editShow { $0.control.guideEnabled = v }; GuideInput.shared.apply() }))
@@ -98,7 +98,7 @@ struct SyncTool: View {
                     .disabled(sync.presentationID == nil)
                 PillButton(title: listening == nil ? "Time \(songID.flatMap { store.presentation($0)?.name } ?? "the song") from audio…" : "Listening…", quiet: true) { chooseAudio() }
                     .disabled(songID == nil || listening != nil || sync.recording)
-                    .help("Listen to the song's vocal stems or recording once, and time every slide to where it's sung")
+                    .help("Time slides by listening")
                 if songID != nil {
                     PillButton(title: "Adjust timing…", quiet: true) { adjusting = true }
                         .sheet(isPresented: $adjusting) { if let id = songID { TimingEditor(presentationID: id) } }
@@ -175,7 +175,7 @@ struct GuideSection: View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Follow the guide track", isOn: Binding(get: { c.guideEnabled }, set: { v in edit { $0.guideEnabled = v } }))
                 .toggleStyle(.switch).controlSize(.small).font(Signal.bodySm)
-                .help("For MultiTracks Playback, Prime, Ableton or any track app: route its guide (cue) output into this Mac. Churchfront Screens hears the section calls (\"Verse 2\", \"Chorus, two, three, four\") on this Mac and puts up each section of the open song.")
+                .help("Follow the guide track")
             if c.guideEnabled {
                 // The input is set in Settings, Audio; here it's shown, with the way there.
                 HStack(spacing: 6) {
@@ -202,13 +202,13 @@ struct GuideSection: View {
                         Stepper(value: Binding(get: { c.guideSeconds }, set: { v in edit { $0.guideSeconds = (v * 10).rounded() / 10 } }), in: 0...8, step: 0.25) {
                             Text(String(format: "%.2f s", c.guideSeconds)).font(Signal.mono(11))
                         }
-                        .help(c.guideTiming == "count" ? "For a guide that names the section without counting: this long after the call (or a bar, when the tempo is known)." : "")
+                        .help(c.guideTiming == "count" ? "Delay after the call" : "")
                     }
                 }
-                .help("The guide speaks a bar or so before the section. After the count: on the beat after \"two, three, four\" (MultiTracks), or for a guide that doesn't count, a bar after the call at the song's tempo, else the seconds set here.")
+                .help("When the section goes up")
                 Toggle("A count with no name moves to the next section", isOn: Binding(get: { c.guideCountAdvances }, set: { v in edit { $0.guideCountAdvances = v } }))
                     .toggleStyle(.switch).controlSize(.mini).font(Signal.sans(11))
-                    .help("When the section's name isn't heard but the count is, the next section of the song goes up.")
+                    .help("Go on the count alone")
                 Text(guide.status).font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
                 ForEach(Array(guide.calls.enumerated()), id: \.offset) { _, line in
                     Text(line).font(Signal.mono(10)).foregroundStyle(Signal.inkMuted).lineLimit(1)
@@ -231,7 +231,7 @@ struct MIDISectionsSection: View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Sections from MIDI", isOn: Binding(get: { c.midiSectionsEnabled }, set: { v in edit { $0.midiSectionsEnabled = v } }))
                 .toggleStyle(.switch).controlSize(.small).font(Signal.bodySm)
-                .help("A note or program change from the track app (MultiTracks Playback, Prime, Ableton) at each section puts up that section of the open song. Any MIDI source Churchfront Screens listens to; the IAC bus works on one Mac.")
+                .help("Follow MIDI from the track app")
             if c.midiSectionsEnabled {
                 HStack(spacing: 6) {
                     Text("Channel").font(Signal.sans(11)).foregroundStyle(Signal.inkMuted)
@@ -290,13 +290,13 @@ struct ProPresenterFollowSection: View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("Follow ProPresenter", isOn: Binding(get: { c.proPresenterFollow }, set: { v in edit { $0.proPresenterFollow = v } }))
                 .toggleStyle(.switch).controlSize(.small).font(Signal.bodySm)
-                .help(Self.about + " Needs Network enabled in ProPresenter's settings.")
+                .help("Follow ProPresenter")
             if c.proPresenterFollow {
                 HStack(spacing: 6) {
                     Text("ProPresenter").font(Signal.sans(11)).foregroundStyle(Signal.inkMuted)
                     TextField("On this Mac", text: Binding(get: { c.proPresenterFollowAddress }, set: { v in edit { $0.proPresenterFollowAddress = v } }))
                         .textFieldStyle(.roundedBorder).font(Signal.sans(11))
-                        .help("Blank for ProPresenter on this Mac (its port is found). On another Mac: its address and port from ProPresenter's Network settings, such as 192.168.1.15:49464.")
+                        .help("ProPresenter address")
                 }
                 Text(follow.status).font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
                 if let f = follow.following { Text(f).font(Signal.mono(10)).foregroundStyle(Signal.inkMuted).lineLimit(1) }

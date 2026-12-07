@@ -76,7 +76,7 @@ struct ScreenTransitionsBar: View {
                 Label("Transitions", systemImage: "rectangle.righthalf.inset.filled.arrow.right").font(Signal.sans(11))
             }
             .buttonStyle(.plain).foregroundStyle(table ? Signal.accent : Signal.inkMuted)
-            .help("Words and media fades for every screen")
+            .help("Fades")
             .popover(isPresented: $table, arrowEdge: .top) { ScreenTransitionsTable().padding(14) }
 
             Menu {
@@ -85,7 +85,7 @@ struct ScreenTransitionsBar: View {
                 ForEach(screens) { s in Button(s.name) { screenKey = s.id.uuidString } }
             } label: { Text(screen?.name ?? "All screens").font(Signal.sans(11)) }
             .menuStyle(.borderlessButton).fixedSize()
-            .help("Which screen the Words and Media fades change")
+            .help("Screen")
 
             chip("Words", .slide)
             chip("Media", .media)
@@ -109,7 +109,7 @@ struct ScreenTransitionsBar: View {
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(own != nil ? Signal.accentSoft : Signal.surfaceRaised))
             }
             .buttonStyle(.plain)
-            .help(own != nil ? "\(screen?.name ?? "") has its own \(title.lowercased()) fade" : "The show's \(title.lowercased()) fade")
+            .help(own != nil ? "\(screen?.name ?? "") \(title.lowercased()) fade" : "\(title) fade")
             .popover(isPresented: Binding(get: { editing == layer }, set: { if !$0 { editing = nil } }), arrowEdge: .top) {
                 Group {
                     if let s = screen {
@@ -119,8 +119,6 @@ struct ScreenTransitionsBar: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Every screen: \(title.lowercased())").font(Signal.sans(12, .semibold))
                             TransitionEditor(transition: ScreenTransitions.showBinding(layer), opaque: layer == .media)
-                            Text("Songs and slides can set their own. A screen's own fade wins over all of them.")
-                                .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                         }
                     }
                 }
@@ -157,8 +155,6 @@ struct ScreenTransitionsTable: View {
                     }
                 }
             }
-            Text("A screen's own fade wins over the show's, the song's and the slide's. Stage screens always cut.")
-                .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
         }
         .frame(width: 800)
     }
@@ -176,17 +172,17 @@ struct CompactScreenTransition: View {
         HStack(spacing: 6) {
             Toggle("Own", isOn: Binding(get: { b.wrappedValue != nil }, set: { b.wrappedValue = $0 ? inherited : nil }))
                 .toggleStyle(.checkbox).font(Signal.sans(11))
-                .help("Give this screen its own fade instead of the show's")
+                .help("Its own fade")
             if let t = b.wrappedValue {
                 Picker("", selection: Binding(get: { t.kind }, set: { var n = t; n.kind = $0; b.wrappedValue = n })) {
                     ForEach(Transition.Kind.allCases) { Text($0.title).tag($0) }
                 }
                 .labelsHidden().fixedSize().controlSize(.small)
-                .help("How the change looks: Cut is instant, the others blend or move")
+                .help("Fade style")
                 if t.kind != .cut {
                     Slider(value: Binding(get: { t.duration }, set: { var n = t; n.duration = ($0 * 10).rounded() / 10; b.wrappedValue = n }), in: 0.1...3)
                         .frame(width: 70).controlSize(.mini)
-                        .help("How long the fade takes, in seconds")
+                        .help("Fade length (seconds)")
                     Text(String(format: "%.1f s", t.duration)).font(Signal.mono(11)).foregroundStyle(Signal.accent)
                 }
             } else {
@@ -468,7 +464,7 @@ struct SlideGrid: View {
             .foregroundStyle(has ? Signal.accent : Signal.inkMuted)
         }
         .menuStyle(.button).buttonStyle(.plain).fixedSize()
-        .help("Chord charts show on the stage display")
+        .help("Chord charts on stage")
     }
 
     private var stageNumbers: Bool {
@@ -521,7 +517,7 @@ struct SlideGrid: View {
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(open ? Signal.accent.opacity(0.12) : Signal.surfaceRaised.opacity(0.6)))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(open ? "Hide the settings" : "Show the settings: arrangement, theme, chords, intro, timing")
+                .buttonStyle(.plain).help(open ? "Hide settings" : "Show settings")
                 if !ui.showMode, ui.gate(.editSlides) == .open {
                     // A new slide at the end (the grid's big New slide tile took a whole cell).
                     Button { ui.newSlideAfter = NewSlideRequest(presentationID: p.id, after: nil) } label: {
@@ -532,10 +528,10 @@ struct SlideGrid: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("New slide at the end (Command-V pastes copied slides after the selected one)")
+                    .help("New slide")
                 }
                 PillButton(title: "Edit") { edit(p) }
-                    .help("Open this presentation in the editor")
+                    .help("Open in the editor")
             }
             .padding(.horizontal, 14).frame(height: 46)
             if open {
@@ -584,16 +580,16 @@ struct SlideGrid: View {
                 }.pickerStyle(.inline)
             } label: { Text(p.introMode == "words" ? "Intro: words" : p.introMode == "blank" ? "Intro: blank" : "Intro: auto") }
             .menuStyle(.borderlessButton).fixedSize()
-            .help("With playback: show the first words from the start of the track, or the blank intro until just before the singing. Automatic goes straight to words when the singing starts within 8 seconds.")
+            .help("Intro with playback")
         }
         if p.kind == .song {
             Button { timing = true } label: { Image(systemName: "timeline.selection") }
-                .buttonStyle(.plain).help("Timing: see every slide on the track and nudge some or all earlier or later")
+                .buttonStyle(.plain).help("Timing")
                 .sheet(isPresented: $timing) { TimingEditor(presentationID: p.id) }
         }
         if p.kind == .song || !p.arrangements.isEmpty {
             Button { arranging = true } label: { Image(systemName: "list.bullet.rectangle") }
-                .buttonStyle(.plain).help("Arrangements: the order the sections are sung")
+                .buttonStyle(.plain).help("Arrangements")
                 .sheet(isPresented: $arranging) { ArrangementSheet(presentationID: p.id) }
         }
         if !p.arrangements.isEmpty {
@@ -637,7 +633,7 @@ struct SlideThumb: View {
                         if let m = ps.slide.media {
                             if MediaCheck.isMissing(m) {   // the file isn't where the slide expects it
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Signal.warning)
-                                    .help("Missing: \(m.path). Settings, Library and Backups can find it.")
+                                    .help("Missing: \(m.path)")
                             } else { Image(systemName: m.kind == .video ? "film" : (m.kind == .image ? "photo" : "video.fill")).help(m.name) }
                         }
                         if let a = ps.slide.audio {

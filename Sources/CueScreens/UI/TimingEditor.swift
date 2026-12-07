@@ -52,8 +52,6 @@ struct TimingEditor: View {
             nudgeBar(p, times: times)
             list(p, slides: slides, times: times)
             HStack {
-                Text("Every change saves at once. Slides also come up \(String(format: "%.1f", store.show.control.slideLead)) s early during playback (Sync panel).")
-                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                 Spacer()
                 Button("Revert") { revert(p) }.disabled(original == nil || original == p.timeline)
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
@@ -69,16 +67,15 @@ struct TimingEditor: View {
     private func zoomBar(_ p: Presentation) -> some View {
         HStack(spacing: 8) {
             Text("Zoom").font(Signal.sans(11)).foregroundStyle(Signal.inkMuted)
-            Button { zoom = max(1, zoom / 1.5) } label: { Image(systemName: "minus.magnifyingglass") }.buttonStyle(.plain)
+            Button { zoom = max(1, zoom / 1.5) } label: { Image(systemName: "minus.magnifyingglass") }.help("Zoom out").buttonStyle(.plain)
             Slider(value: Binding(get: { log2(zoom) }, set: { zoom = pow(2, $0) }), in: 0...log2(24)).frame(width: 180)
-            Button { zoom = min(24, zoom * 1.5) } label: { Image(systemName: "plus.magnifyingglass") }.buttonStyle(.plain)
+            Button { zoom = min(24, zoom * 1.5) } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom in").buttonStyle(.plain)
             Button("Whole song") { zoom = 1 }.controlSize(.small).disabled(zoom == 1)
             Text(String(format: "%.0f×", zoom)).font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle).frame(width: 30, alignment: .leading)
             Spacer()
             if sync.presentationID == p.id {
                 Toggle("Follow the playhead", isOn: $follow).toggleStyle(.checkbox).font(Signal.sans(11))
             }
-            Text("Pinch or use the slider to zoom; scroll sideways to move along the song.").font(Signal.sans(10)).foregroundStyle(Signal.inkSubtle)
         }
     }
 
@@ -152,7 +149,7 @@ struct TimingEditor: View {
                             dragging = nil
                         })
                     .onTapGesture { toggle(ps.index, extend: NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift)) }
-                    .help("Slide \(ps.index + 1), \(ps.group.name): \(Self.clock(t)). Drag to move it.")
+                    .help("Slide \(ps.index + 1), \(ps.group.name): \(Self.clock(t))")
                 }
                 if sync.presentationID == p.id {
                     Rectangle().fill(Signal.danger).frame(width: 2, height: Self.barHeight).offset(x: x(sync.position))
@@ -179,7 +176,7 @@ struct TimingEditor: View {
             Button("Select all") { selected = Set(times.keys) }
             Button("Select none") { selected = [] }.disabled(selected.isEmpty)
             Button("Untime", role: .destructive) { untime(p, selected) }.disabled(selected.isEmpty)
-                .help("Take the time off the selected slides; they then come up only when clicked")
+                .help("Remove timing")
         }
         .controlSize(.small)
         .disabled(targets.isEmpty)

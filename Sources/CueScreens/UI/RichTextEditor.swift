@@ -199,7 +199,7 @@ struct RichFormatBar: View {
             toggle("strikethrough", "S", now.strike == true) { $0.strike = now.strike == true ? nil : true }
             Divider().frame(height: 16)
             ColorPicker("", selection: Binding(get: { now.color?.color ?? .white }, set: { c in change { $0.color = RGBA(c) } }))
-                .labelsHidden().help("Color of the selected words")
+                .labelsHidden().help("Colour")
             Menu {
                 ForEach([("Yellow", RGBA(r: 1, g: 0.85, b: 0.1, a: 0.85)), ("Blue", RGBA(r: 0.2, g: 0.5, b: 1, a: 0.85)),
                          ("Black", RGBA(r: 0, g: 0, b: 0, a: 0.75)), ("White", RGBA(r: 1, g: 1, b: 1, a: 0.9))], id: \.0) { name, c in
@@ -208,13 +208,13 @@ struct RichFormatBar: View {
                 Divider()
                 Button("No highlight") { change { $0.highlight = nil } }
             } label: { Image(systemName: "highlighter") }
-            .fixedSize().help("Highlight behind the selected words")
+            .fixedSize().help("Highlight")
             Menu {
                 ForEach([0.5, 0.75, 0.9, 1.0, 1.25, 1.5, 2.0], id: \.self) { s in
                     Button(s == 1 ? "As the box (100%)" : "\(Int(s * 100))%") { change { $0.scale = s == 1 ? nil : s } }
                 }
             } label: { Text(now.scale.map { "\(Int($0 * 100))%" } ?? "Size") }
-            .fixedSize().help("Size of the selected words, against the box's size")
+            .fixedSize().help("Size")
             Menu {
                 Button("As the box") { change { $0.font = nil } }
                 Divider()
@@ -222,7 +222,7 @@ struct RichFormatBar: View {
             } label: { Text(now.font ?? "Font") }
             .fixedSize()
             Spacer()
-            Button("Clear") { change { $0 = RunLook() } }.buttonStyle(.link).help("Back to the box's own look")
+            Button("Clear") { change { $0 = RunLook() } }.buttonStyle(.link).help("Back to the box's look")
         }
         .controlSize(.small)
         .font(Signal.sans(12))
@@ -236,7 +236,7 @@ struct RichFormatBar: View {
                 .frame(width: 22, height: 20)
                 .background(RoundedRectangle(cornerRadius: 4).fill(on ? Signal.accentSoft : Color.clear))
         }
-        .buttonStyle(.plain).help(help.capitalized + " (selected words)")
+        .buttonStyle(.plain).help(help.capitalized)
     }
 
     private func change(_ f: (inout RunLook) -> Void) {

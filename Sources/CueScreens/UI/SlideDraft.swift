@@ -147,23 +147,14 @@ struct HeldSlideBar: View {
                     Text(HeldSlides.label(count)).font(Signal.sans(12, .semibold)).foregroundStyle(Signal.ink)
                     Spacer()
                     PillButton(title: "Revert") { store.dropHeldSlides() }
-                        .help(count > 1 ? "Put every changed slide back as it was" : "Put the slide back as it was")
+                        .help(count > 1 ? "Revert every slide" : "Revert this slide")
                     PillButton(title: "Save", prominent: true) { store.saveHeldSlides() }
-                        .help("Keep these changes (Command-S). The screens show them once they are saved.")
+                        .help("Save (Command-S)")
                 }
-                Text(Self.note(thisSlide: store.holds(slide, in: presentation)))
-                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             .padding(8)
             .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised))
             .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.warning.opacity(0.6)))
         }
-    }
-
-    /// What waiting means, said under the buttons.
-    static func note(thisSlide: Bool) -> String {
-        let first: String = thisSlide ? "The screens still show the slides as they were." : "Changes to other slides here are waiting; the screens still show them as they were."
-        return first + " They stay while you move between slides. Leaving this presentation without saving puts them back."
     }
 }

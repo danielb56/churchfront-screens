@@ -104,6 +104,12 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   and in a small window the header folds to three short rows; it takes the width it is given and no more,
   so it no longer pushes its column wider and shifts what is under it. The top bar does the same in a small
   window: the app's name goes first, then the clock, then the words beside icons (`Toolbar.Fit`). `Sources/CueScreens/UI/SlideDraft.swift`.
+- Resting the pointer on something says its name in a few words ("Next slide (Space)", "Media", "Save"),
+  not a sentence about it (`HoverName` holds the rule). Icon buttons that said nothing now say what they are.
+  The grey lines that explained a control under it are gone from the Show and Edit screens, the item panels
+  and the editors; what is left is a short line where there is nothing to show yet, where something is locked,
+  where a format has to be typed, and under the words box of a duplicate ("Saves as ..."). The Setup pages and
+  Settings keep their explanations for now.
 - A new message, announcement or set of slides starts as one blank slide in a plain group, and its slides are
   named Slide 1, Slide 2 and on (`PlaySlide.caption`), with no Title and Points sections to fill in. Imported
   decks, which arrive in the same plain group, are named the same way.

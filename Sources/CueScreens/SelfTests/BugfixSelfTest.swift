@@ -1685,14 +1685,14 @@ enum BugfixSelfTest {
         check("versions.duplicate.keyShared", store.presentations.count == count && holds(items()[2]) == song.id && store.presentation(song.id)?.playKey == "D")
 
         // Before a change through the duplicate, the words box says it will be saved as a version of its own.
-        let ownHint: String = Versions.saveHint(song.id)
+        let ownHint: String? = Versions.saveHint(song.id)
         let ownName2: String? = Versions.nameIfChanged(song.id)
         select(1)
-        let sharedHint: String = Versions.saveHint(song.id)
+        let sharedHint: String? = Versions.saveHint(song.id)
         let sharedName: String? = Versions.nameIfChanged(song.id)
         select(2)
-        let saysOwn = ownName2 == "Version Test Song 2" && ownHint.contains("Version Test Song 2")
-        check("versions.duplicate.saysSo", saysOwn && sharedName == nil && sharedHint.contains("every place"))
+        let saysOwn = ownName2 == "Version Test Song 2" && ownHint == "Saves as Version Test Song 2"
+        check("versions.duplicate.saysSo", saysOwn && sharedName == nil && sharedHint == nil)
 
         // The connector's change is to the song it named, whatever the operator has selected.
         let byTool = await AssistantTools.run("update_presentation", ["presentation": song.id.uuidString, "loop": true]) { _ in true }
@@ -2258,10 +2258,15 @@ enum BugfixSelfTest {
     private static func plainWords(_ check: (String, Bool) -> Void) {
         let ui = UIState.shared
         // A picture's panel doesn't talk about playing, sound or endings; a video's does.
-        let pictureWords: String = MediaItemPanel.editTitle(.image) + MediaItemPanel.editHint(.image) + MediaItemPanel.swapHint(.image)
-        let videoWords: String = MediaItemPanel.editTitle(.video) + MediaItemPanel.editHint(.video) + MediaItemPanel.swapHint(.video)
-        let quiet = !pictureWords.contains("plays") && !pictureWords.contains("sound") && !pictureWords.contains("ends")
-        check("panel.picture.words", quiet && videoWords.contains("plays") && videoWords.contains("sound"))
+        let pictureWords: String = MediaItemPanel.editTitle(.image)
+        let videoWords: String = MediaItemPanel.editTitle(.video)
+        check("panel.picture.words", !pictureWords.contains("plays") && videoWords.contains("plays"))
+        // What shows when the pointer rests on something is its name: a few words, not a sentence.
+        let modeNames: [String] = UIState.Mode.allCases.map(\.help)
+        let tabNames: [String] = UIState.EditTab.allCases.map(\.rawValue)
+        let short: Bool = (modeNames + tabNames + [pictureWords, videoWords]).allSatisfy(HoverName.fits)
+        let long: String = "Next slide (space). From the end of an item, the next song, message or reading."
+        check("hover.names.short", short && HoverName.fits("Next slide (Space)") && !HoverName.fits(long) && !HoverName.fits(""))
         // The note after a swap says the one that left is still in the bin, when it is.
         let inBin = MediaRef(path: "/tmp/plain-words-in-bin.png", kind: .image)
         let fromDisk = MediaRef(path: "/tmp/plain-words-from-disk.png", kind: .image)

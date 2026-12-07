@@ -57,7 +57,7 @@ struct BibleSheet: View {
                     pick.fit(to: bible)
                 }
                 Button("Add…") { addTranslation() }
-                    .help("Opens the Bibles folder in your library. Put a translation's file there and it appears in this list.")
+                    .help("Open the Bibles folder")
             }
             if picking {
                 BiblePickRow(pick: $pick, bible: bible)
@@ -68,7 +68,6 @@ struct BibleSheet: View {
             }
             HStack(spacing: 16) {
                 Toggle("Verse numbers", isOn: $verseNumbers).toggleStyle(.checkbox)
-                Text("Each verse is a slide of its own.").foregroundStyle(Signal.inkMuted)
             }
             .font(Signal.bodySm)
 
@@ -81,7 +80,7 @@ struct BibleSheet: View {
                     ForEach(Entry.allCases, id: \.rawValue) { e in Text(e.title).tag(e.rawValue) }
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .help("Pick the book, chapter and verses from lists, or type the reference")
+                .help("Pick book, chapter and verses")
                 .onChange(of: entry) { _, _ in focused = !picking }
                 Spacer()
                 Button("Show now") { make(addToService: false, show: true) }.disabled(!ok)
@@ -114,7 +113,7 @@ struct BibleSheet: View {
 
     @ViewBuilder private var preview: some View {
         if !picking, reference.trimmingCharacters(in: .whitespaces).isEmpty {
-            Text("Type a reference. Book names can be short (jn, ps, 1 cor), and several passages go together with a semicolon.")
+            Text("Type a reference, like jn 3:16; ps 23")
                 .font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {

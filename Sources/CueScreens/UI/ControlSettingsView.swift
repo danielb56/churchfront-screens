@@ -147,12 +147,12 @@ struct ControlSettingsView: View {
             port("Churchfront Sync", \.syncEnabled, \.syncPort)
             Toggle("Slides follow the tracks", isOn: bind(\.followPlayback)).toggleStyle(.switch).controlSize(.small)
             Toggle("Services follow Churchfront Tracks' setlists", isOn: bind(\.syncServicesWithDirector)).toggleStyle(.switch).controlSize(.small)
-                .help("Each Churchfront Tracks setlist is a service here: its songs fill the service's Worship section in Churchfront Tracks' order. Everything else in the service stays yours.")
+                .help("Setlists become services")
             Toggle("Make slides from a song's audio when it has none", isOn: bind(\.makeSlidesFromAudio)).toggleStyle(.switch).controlSize(.small)
             HStack(spacing: 10) {
                 Text("Churchfront Tracks address").foregroundStyle(Signal.inkMuted).frame(width: 140, alignment: .leading)
                 TextField("Found automatically", text: bind(\.directorAddress)).textFieldStyle(.roundedBorder).frame(width: 220)
-                    .help("Only when Churchfront Tracks is on a network Bonjour doesn't reach, such as another VLAN: its IP address.")
+                    .help("Churchfront Tracks' IP address")
             }
             HStack(spacing: 10) {
                 Text("Slides come up").foregroundStyle(Signal.inkMuted).frame(width: 140, alignment: .leading)
@@ -160,7 +160,7 @@ struct ControlSettingsView: View {
                         in: 0...3, step: 0.1) {
                     Text(String(format: "%.1f s early", store.show.control.slideLead)).font(Signal.mono(12))
                 }
-                .help("How far ahead of the singing every timed slide comes up.")
+                .help("Slide lead time")
             }
         }
     }
@@ -222,7 +222,7 @@ struct ControlSettingsView: View {
                         Toggle("", isOn: $m.enabled).labelsHidden()
                         TriggerEditor(trigger: $m.trigger)
                         Button(learningID == m.id ? "Listening" : "Learn") { learn(m.id) }
-                        Button(role: .destructive) { store.editShow { $0.mappings.removeAll { $0.id == m.id } } } label: { Image(systemName: "trash") }
+                        Button(role: .destructive) { store.editShow { $0.mappings.removeAll { $0.id == m.id } } } label: { Image(systemName: "trash") }.help("Delete")
                             .buttonStyle(.borderless)
                     }
                     ActionEditor(action: $m.action)

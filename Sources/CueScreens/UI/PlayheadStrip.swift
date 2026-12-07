@@ -94,7 +94,7 @@ struct PlayheadStrip: View {
                     })
             }
             .frame(height: 14)
-            .help("Drag to move \(h.place) to another time")
+            .help("Drag to seek")
         }
     }
 

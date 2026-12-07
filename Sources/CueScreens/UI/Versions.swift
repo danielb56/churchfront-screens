@@ -109,12 +109,9 @@ enum Versions {
         return numbered(p.name, among: store.presentations.map(\.name))
     }
 
-    /// What the words box says under itself: where a saved change goes.
-    static func saveHint(_ presentation: UUID, in store: Store = .shared) -> String {
-        if let name = nameIfChanged(presentation, in: store) {
-            return "Press Save to keep what you type. This one is a duplicate, so saving makes it a version of its own, \(name). The original stays as it is."
-        }
-        return "Press Save to keep what you type. It then changes every place this slide is used."
+    /// What the words box says under itself, only for a duplicate: the name a saved change goes under.
+    static func saveHint(_ presentation: UUID, in store: Store = .shared) -> String? {
+        nameIfChanged(presentation, in: store).map { "Saves as \($0)" }
     }
 
     private static func uses(_ item: PlaylistItem, _ presentation: UUID) -> Bool {

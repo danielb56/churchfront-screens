@@ -193,7 +193,7 @@ struct DesignSidebar: View {
                             Button(st.name) { var n = st; n.id = UUID(); store.editShow { $0.lowerThirds.append(n) }; design.pick = .lowerThird(n.id) }
                         }
                     } label: { Image(systemName: "plus").font(.system(size: 10, weight: .semibold)) }
-                    .menuStyle(.borderlessButton).fixedSize().foregroundStyle(Signal.inkMuted).help("New, from a starting design")
+                    .menuStyle(.borderlessButton).fixedSize().foregroundStyle(Signal.inkMuted).help("New from a design")
                 }
             }
         }
@@ -342,7 +342,7 @@ struct ThemeEditor: View {
                         ForEach(PresentationKind.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented).fixedSize()
-                    .help("What the preview shows")
+                    .help("Preview")
                 }
                 ThemeCanvas(theme: $theme, sample: design.sample, previewStart: design.previewStart)
                     .aspectRatio(16 / 9, contentMode: .fit)
@@ -385,7 +385,7 @@ struct ThemeEditor: View {
                             .background(Capsule().fill(on ? Signal.accentSoft : Signal.surfaceRaised))
                     }
                     .buttonStyle(.plain)
-                    .help(on ? "\(k.plural) use this theme. Click to stop." : "Use this theme for \(k.plural.lowercased())")
+                    .help(on ? "\(k.plural) use this theme" : "Use for \(k.plural.lowercased())")
                 }
             }
             let own = store.presentations.filter { $0.themeID == theme.id }.count
@@ -408,7 +408,6 @@ struct ThemeEditor: View {
                 GridRow { number("X", $theme.textBox.x); number("Y", $theme.textBox.y) }
                 GridRow { number("Width", $theme.textBox.w); number("Height", $theme.textBox.h) }
             }
-            Text("Or drag the box on the preview. Its corner sizes it.").font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)
         }
     }
 
@@ -419,7 +418,7 @@ struct ThemeEditor: View {
                 ColorPicker("Color", selection: Binding(get: { theme.background.color }, set: { theme.background = RGBA($0) }))
                 Spacer()
                 PillButton(title: "Transparent") { theme.background = .clear }
-                    .help("Nothing behind the words: video and pictures on the media layer show through")
+                    .help("No background")
             }
             HStack {
                 Text(theme.media?.name ?? "No picture or video").lineLimit(1).foregroundStyle(Signal.inkMuted)
@@ -580,8 +579,6 @@ struct LookEditor: View {
                         PrimaryButton(title: "Make live", icon: "play.fill", height: Signal.controlSM) { live.perform(.setLook(look.id)) }
                     }
                 }
-                Text("What each screen shows in this look. Drag a theme from the list onto a screen to draw its words with that theme.")
-                    .font(Signal.bodySm).foregroundStyle(Signal.inkMuted)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 14)], spacing: 14) {
                     ForEach(store.show.screens.filter(\.enabled)) { screen in
                         // Each card is its own accessibility group named for its screen, so VoiceOver and scripts reach
@@ -642,7 +639,7 @@ struct LookEditor: View {
                 Divider()
                 ForEach(store.show.lowerThirds) { Text($0.name).tag(Optional($0.id)) }
             }
-            .help("Show the words on this screen as a lower third instead of slides")
+            .help("Show as a lower third")
             .accessibilityLabel("\(screen.name) lower third")
         }
         .dropDestination(for: String.self) { items, _ in
@@ -703,7 +700,7 @@ struct StageDesigner: View {
                     // Drag this chip onto a slide: the slide puts the layout up when it goes live.
                     CommandChip(title: "Stage \(layout.name)", icon: "music.mic")
                         .slideCommand(SlideCommand(title: "Stage \(layout.name)", actions: [.setStageLayout(screen: nil, layout: layout.id)]))
-                        .help("Drag onto a slide in the main window: that slide puts this layout on the stage screens")
+                        .help("Drag onto a slide")
                     PrimaryButton(title: "Show on stage", icon: "play.fill", height: Signal.controlSM) {
                         live.perform(.setStageLayout(screen: nil, layout: layout.id))
                     }
@@ -722,8 +719,6 @@ struct StageDesigner: View {
                                 }
                             })).toggleStyle(.checkbox)
                         }
-                        Text("A look can change it, and so can a slide with this layout dropped on it, until the next look.")
-                            .font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)
                     }
                 }
             }

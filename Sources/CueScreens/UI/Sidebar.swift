@@ -215,12 +215,12 @@ struct Sidebar: View {
                     Button("New playlist") { newPlaylist() }
                 } label: { Image(systemName: "plus") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("New song, message, announcement, scripture, other or playlist")
+                .help("New")
                 Button { if ui.allows(.editLibrary) { ui.showImport = true } } label: { Image(systemName: "square.and.arrow.down") }
-                    .help("Import ProPresenter, text, ChordPro or OpenLyrics files, pictures, PDFs and exported playlists")
+                    .help("Import")
                 Button { export(picks) } label: { Image(systemName: "square.and.arrow.up") }
                     .disabled(picks.isEmpty)
-                    .help("Export the selected playlists and presentations, with their media, to open in Churchfront Screens on another Mac")
+                    .help("Export")
                 Spacer()
                 Text("\(store.presentations.count)").font(Brand.font(11)).foregroundStyle(Brand.dim)
             }
@@ -249,7 +249,7 @@ struct Sidebar: View {
                     Text(store.typeTheme(kind)?.name ?? "No theme").font(Signal.sans(10)).foregroundStyle(Signal.inkSubtle).lineLimit(1)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("\(kind.plural) show with this theme unless one picks its own")
+                .help("\(kind.plural) theme")
             }
             Button { kind.map(newPresentation) ?? newPlaylist() } label: { Image(systemName: "plus").font(.system(size: 10, weight: .semibold)) }
                 .buttonStyle(.plain).foregroundStyle(Signal.inkMuted)
@@ -284,7 +284,7 @@ struct Sidebar: View {
             Circle().fill(onAir ? Signal.program : .clear).frame(width: 6, height: 6)
             Text("\(store.playlistNumber(pl.id) ?? 0)").font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
                 .frame(minWidth: 14, alignment: .trailing)
-                .help("Playlist \(store.playlistNumber(pl.id) ?? 0) for MIDI and remote control: the newest playlist is always 1")
+                .help("Playlist number \(store.playlistNumber(pl.id) ?? 0)")
             Image(systemName: "list.bullet.rectangle").font(.system(size: 11)).foregroundStyle(running ? Signal.accent : Signal.inkSubtle)
             Text(pl.name).font(Brand.font(13, running ? .semibold : .medium)).lineLimit(1)
                 .foregroundStyle(running ? Signal.accent : Signal.ink)
@@ -292,7 +292,7 @@ struct Sidebar: View {
             if let d = pl.date { Text(d, format: .dateTime.month(.abbreviated).day()).font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle) }
             Text("\(pl.items.filter { !$0.isHeader }.count)").font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
         }
-        .help(running ? "Running in Service" : "Double-click to run in Service")
+        .help(running ? "Running in Service" : "Double-click to run")
     }
 
     /// Makes a playlist the one Service and the timeline run, and shows it.
@@ -613,7 +613,7 @@ struct Sidebar: View {
                 Button("New playlist") { newPlaylist() }
             } label: { Image(systemName: "plus") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Add to this service: a song, slides, scripture, a picture or video, a header, a placeholder or imported files")
+            .help("Add to this service")
             .popover(item: $addRequest, arrowEdge: .trailing) { what in addPopover(what) }
             Spacer()
             if let pl = currentPlaylist {
@@ -811,7 +811,7 @@ struct Sidebar: View {
                 // Under the pointer, in Show mode as in Edit (unless Show mode has both the service and its
                 // slides locked): its panel, to swap it or go on to edit it. It stays while the panel is open.
                 if hoveredItem == item.id || ui.itemPanel == item.id, let p, ServiceItems.pencilShows(ui) {
-                    pencil(p.kind == .scripture ? "Change its verses, or edit its slides" : "Swap it for another, or edit its slides",
+                    pencil(p.kind == .scripture ? "Change verses or edit" : "Swap or edit",
                            on: ui.itemPanel == item.id) { ServiceItems.openPanel(item.id, in: pl.id) }
                 }
             }
@@ -835,7 +835,7 @@ struct Sidebar: View {
                     Text("Next").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.success)
                 }
                 if hoveredItem == item.id || panelOpen, m.kind == .image || m.kind == .video, ui.gate(.editPlaylist) == .open {
-                    pencil(m.kind == .video ? "Swap it for another, or edit how it plays" : "Swap it for another, or edit how it looks",
+                    pencil("Swap or edit",
                            on: panelOpen) { ServiceItems.openPanel(item.id, in: pl.id) }
                 }
             }
@@ -946,7 +946,7 @@ struct ServiceHeader: View {
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(ui.playlistBinOpen ? Signal.accent.opacity(0.14) : Signal.surfaceRaised.opacity(0.6)))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help(ui.playlistBinOpen ? "Hide the playlists (Option Command 0)" : "Show the playlists (Option Command 0)")
+            .buttonStyle(.plain).help(ui.playlistBinOpen ? "Hide playlists (Option Command 0)" : "Show playlists (Option Command 0)")
             VStack(alignment: .leading, spacing: 3) {
                 Text(current.map { p in p.date.map(Self.dateText) ?? p.name } ?? "No service")
                     .font(Signal.sans(15, .semibold)).foregroundStyle(Signal.ink).lineLimit(1)
@@ -957,10 +957,10 @@ struct ServiceHeader: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { ui.playlistBinOpen.toggle() } }
-            .help(ui.playlistBinOpen ? "Click to hide the playlists" : "Click to show the playlists and pick another service")
+            .help(ui.playlistBinOpen ? "Hide playlists" : "Show playlists")
             HStack(spacing: 4) {
-                arrow("chevron.left", step(-1), "Service before")
-                arrow("chevron.right", step(1), "Service after")
+                arrow("chevron.left", step(-1), "Previous service")
+                arrow("chevron.right", step(1), "Next service")
             }
         }
     }
@@ -1009,7 +1009,7 @@ struct PlaceholderRow: View {
         .dropDestination(for: String.self) { strings, _ in
             fill(strings.compactMap(UUID.init(uuidString:)).filter { Store.shared.presentation($0) != nil })
         } isTargeted: { targeted = $0 }
-        .help("A slot to fill later. Drop a presentation here from the Library.")
+        .help("Placeholder")
     }
 }
 
@@ -1101,13 +1101,13 @@ struct HeaderBand: View {
                 Button(action: rename) {
                     Image(systemName: "pencil").font(.system(size: 12)).frame(width: 20, height: 18).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).foregroundStyle(Signal.inkMuted).help("Rename this header")
+                .buttonStyle(.plain).foregroundStyle(Signal.inkMuted).help("Rename")
             }
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2, perform: rename)
-        .help("Double-click or use the pencil to rename. Right-click for the header color.")
+        .help("Double-click to rename")
     }
 
     private func rename() { draft = name; editing = true }
@@ -1401,18 +1401,18 @@ struct ServiceAddPicker: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .help(inService.contains(p.id) ? "Already in this service. Click to add it again." : "Add to this service")
+                            .help(inService.contains(p.id) ? "Add again" : "Add to this service")
                             if hovered == p.id {
                                 Button { edit(p) } label: {
                                     Image(systemName: "pencil").font(.system(size: 12)).frame(width: 22, height: 22).contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).foregroundStyle(Brand.dim).help("Edit its slides")
+                                .buttonStyle(.plain).foregroundStyle(Brand.dim).help("Edit slides")
                                 Button {
                                     if let why = Self.cannotDelete(p) { refusal = why } else { deleting = p }
                                 } label: {
                                     Image(systemName: "trash").font(.system(size: 12)).frame(width: 22, height: 22).contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).foregroundStyle(Brand.dim).help("Delete it from the library…")
+                                .buttonStyle(.plain).foregroundStyle(Brand.dim).help("Delete from the library")
                             }
                         }
                         .padding(.trailing, 4)

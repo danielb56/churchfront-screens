@@ -32,8 +32,6 @@ struct StageLayoutEditor: View {
                     ColorPicker("Background", selection: Binding(get: { layout.background.color }, set: { layout.background = RGBA($0) }))
                     Spacer()
                 }
-                Text("Drag to move, drag the corner to size. Edges snap; hold Option to place freely.")
-                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
             }
             inspector.frame(width: 250)
         }
@@ -204,8 +202,6 @@ struct StageLayoutEditor: View {
                     Picker("Screen", selection: item.screenID) {
                         ForEach(store.show.screens.filter { $0.role == .audience }) { Text($0.name).tag(Optional($0.id)) }
                     }
-                    Text("Everything that screen shows, live: for a multiview or a confidence monitor.")
-                        .font(Signal.bodySm).foregroundStyle(Signal.inkMuted)
                 }
                 if item.wrappedValue.kind == .currentText || item.wrappedValue.kind == .nextText {
                     Toggle("Chords above the words", isOn: item.showChords).toggleStyle(.checkbox)
@@ -245,8 +241,6 @@ struct StageLayoutEditor: View {
                     }
                     .buttonStyle(.plain).font(Signal.bodySm)
                 }
-                Text("Click an item on the canvas or in this list to change it.")
-                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
             }
         }
     }

@@ -15,13 +15,13 @@ struct CueStackBar: View {
             Spacer(minLength: 4)
             if ui.cueStackPanel, link.status == .connected {
                 Button { link.reveal() } label: { Image(systemName: "macwindow").font(.system(size: 11)).foregroundStyle(Signal.inkMuted) }
-                    .buttonStyle(.plain).help("Open Churchfront Cues' own window, to edit the show")
+                    .buttonStyle(.plain).help("Open Churchfront Cues")
             }
             if ui.cueStackPanel, link.status == .connected || link.status == .noShow {
                 Button { link.quit() } label: { Image(systemName: "power").font(.system(size: 11, weight: .semibold)).foregroundStyle(Signal.inkMuted) }
-                    .buttonStyle(.plain).help("Quit Churchfront Cues (it asks first, and offers to save)")
+                    .buttonStyle(.plain).help("Quit Churchfront Cues")
             }
-            SignalSwitch(label: "", isOn: $ui.cueStackPanel).help(ui.cueStackPanel ? "Hide the Churchfront Cues panel" : "Show Churchfront Cues' cue lists here")
+            SignalSwitch(label: "", isOn: $ui.cueStackPanel).help(ui.cueStackPanel ? "Hide the cue lists" : "Show the cue lists")
         }
         .padding(.horizontal, 16).frame(height: 36)
         .background(Signal.surfaceHeader)
@@ -110,7 +110,7 @@ struct CueStackPanel: View {
                     }
                 }
                 .menuStyle(.button).buttonStyle(.plain).fixedSize()
-                .help("Which Churchfront Cues cue list to show here. Follow Churchfront Cues shows the one open there.")
+                .help("Cue list")
             }
             HStack(alignment: .center, spacing: 10) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -212,7 +212,7 @@ struct CueStackGoButton: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
         .onHover { hovering = $0 }
-        .help("GO in Churchfront Cues: fires the cue on standby")
+        .help("GO")
     }
 }
 
@@ -270,6 +270,6 @@ struct CueStackRow: View {
             else if current { Rectangle().strokeBorder(CueStackTag.current.opacity(0.7), lineWidth: 1) }
         }
         .contentShape(Rectangle())
-        .help(cue.armed ? "Click to make this next. Right-click to start or stop it." : "Disarmed in Churchfront Cues")
+        .help(cue.armed ? "Make this next" : "Disarmed")
     }
 }

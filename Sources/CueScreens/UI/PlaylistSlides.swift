@@ -22,7 +22,7 @@ struct PlaylistSlides: View {
                             row(pl, i, item).id(item.id)
                         }
                         if pl.items.isEmpty {
-                            Text("This playlist is empty. Drag presentations onto it from the Library.")
+                            Text("This playlist is empty")
                                 .font(Signal.bodySm).foregroundStyle(Signal.inkSubtle).padding(24)
                         }
                     }

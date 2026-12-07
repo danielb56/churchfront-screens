@@ -171,20 +171,20 @@ struct Toolbar: View {
             }
         }
         .menuStyle(.button).buttonStyle(.plain).fixedSize()
-        .help("Choose the look: what every screen shows right now")
+        .help("Look")
     }
 
     /// Show or hide the service rail and the media and audio browser from the top bar.
     private var paneButtons: some View {
         HStack(spacing: 2) {
-            paneButton("list.bullet.rectangle", on: ui.serviceVisible, help: ui.serviceOff ? "Show the service (Command Option 1)" : "Hide the service (Command Option 1)") { ui.serviceOff.toggle() }
+            paneButton("list.bullet.rectangle", on: ui.serviceVisible, help: "Service (Command Option 1)") { ui.serviceOff.toggle() }
             if ui.mode == .program {
-                paneButton("square.grid.2x2", on: ui.browserVisible && ui.bottom == .macros, help: "Macros: drag one onto a slide") { ui.toggleBrowser(.macros) }
-                paneButton("clock", on: ui.browserVisible && ui.bottom == .clock, help: "By the clock: everything that runs by itself") { ui.toggleBrowser(.clock) }
+                paneButton("square.grid.2x2", on: ui.browserVisible && ui.bottom == .macros, help: "Macros") { ui.toggleBrowser(.macros) }
+                paneButton("clock", on: ui.browserVisible && ui.bottom == .clock, help: "By the clock") { ui.toggleBrowser(.clock) }
             }
             if ui.shows(.bottomDock) {
-                paneButton("photo.on.rectangle", on: ui.browserVisible && ui.bottom == .media, help: "Media browser (Command Option 2)") { ui.toggleBrowser(.media) }
-                paneButton("music.note.list", on: ui.browserVisible && ui.bottom == .audio, help: "Audio browser (Command Option 3)") { ui.toggleBrowser(.audio) }
+                paneButton("photo.on.rectangle", on: ui.browserVisible && ui.bottom == .media, help: "Media (Command Option 2)") { ui.toggleBrowser(.media) }
+                paneButton("music.note.list", on: ui.browserVisible && ui.bottom == .audio, help: "Audio (Command Option 3)") { ui.toggleBrowser(.audio) }
             }
         }
     }
@@ -209,7 +209,7 @@ struct Toolbar: View {
                 .frame(width: 24, height: 24).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(ui.monitorsOff ? "Show the Program and Next monitors (Command Option P)" : "Hide the Program and Next monitors (Command Option P)")
+        .help(ui.monitorsOff ? "Show monitors (Command Option P)" : "Hide monitors (Command Option P)")
         .accessibilityLabel(ui.monitorsOff ? "Show monitors" : "Hide monitors")
     }
 
@@ -225,8 +225,8 @@ struct Toolbar: View {
         }
         .buttonStyle(.plain)
         .help(!hasPresentationScreen ? "Choose your presentation screen"
-              : !DisplayCheck.missing.isEmpty ? "Not connected: \(DisplayCheck.missing.map(\.name).joined(separator: ", ")). Click for Screen setup."
-              : !DisplayCheck.swappable.isEmpty ? "Two identical displays: check they haven't swapped. Click for Screen setup."
+              : !DisplayCheck.missing.isEmpty ? "Not connected: \(DisplayCheck.missing.map(\.name).joined(separator: ", "))"
+              : !DisplayCheck.swappable.isEmpty ? "Check identical displays"
               : "Screen setup")
     }
 
@@ -239,9 +239,9 @@ struct Toolbar: View {
             transportButton("backward.end.fill", "Previous slide") { live.perform(.previous) }
             PrimaryButton(title: "Next", icon: "play.fill", height: Signal.controlSM) { live.perform(.next) }
                 // Says that announcement loops are stepped over, which surprised a tester.
-                .help("Next slide (space). From the end of an item, the next song, message or reading: announcement loops are skipped, so fire them by clicking.")
+                .help("Next slide (Space)")
                 .accessibilityLabel("Next slide")
-            transportButton("forward.end.fill", "Next playlist item") { live.perform(.nextItem) }
+            transportButton("forward.end.fill", "Next item") { live.perform(.nextItem) }
             Hairline(vertical: true).frame(height: 16).padding(.horizontal, 8)
             ClearBar()
         }
@@ -260,7 +260,7 @@ struct Toolbar: View {
             live.showScreens = v
             OutputWindows.shared.sync()
         }))
-        .help("Show or hide every output (Command 1)")
+        .help("Outputs on or off (Command 1)")
     }
 }
 
@@ -378,7 +378,7 @@ struct ResizeHandle: View {
             }
             .onEnded { _ in start = nil })
         .onTapGesture(count: 2) { value = reset }
-        .help("Drag to resize. Double-click to reset.")
+        .help("Drag to resize")
     }
 }
 
@@ -414,7 +414,7 @@ struct ServiceStrip: View {
         HStack(spacing: 0) {
             Text(pl?.name ?? "No service").font(Signal.sans(11, .semibold)).foregroundStyle(Signal.inkMuted)
                 .lineLimit(1).frame(maxWidth: 150, alignment: .leading).padding(.leading, 12)
-                .help("The service shown here. Choose another under Service on the left.")
+                .help("This service")
             Rectangle().fill(Signal.line).frame(width: 1, height: 18).padding(.horizontal, 10)
             if let pl {
                 ScrollViewReader { proxy in
@@ -431,7 +431,7 @@ struct ServiceStrip: View {
                     }
                 }
             } else {
-                Text("No service yet. Make one under Service on the left.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
+                Text("No service yet").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                 Spacer()
             }
         }
@@ -464,7 +464,7 @@ struct ServiceStrip: View {
             Text(name).font(Signal.sans(12).italic()).foregroundStyle(Signal.inkSubtle).lineLimit(1)
                 .padding(.horizontal, 10).frame(height: 26)
                 .overlay(RoundedRectangle(cornerRadius: Signal.rSM).strokeBorder(Signal.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                .help("A placeholder. Fill it under Service by dropping a presentation on it.")
+                .help("Placeholder")
         case .media(let m):
             HStack(spacing: 6) {
                 Image(systemName: m.kind == .audio ? "waveform" : "film").font(.system(size: 10)).foregroundStyle(Signal.inkSubtle)
@@ -511,7 +511,7 @@ struct ServiceStrip: View {
             live.perform(.triggerPlaylistItem(playlist: pl.id, item: i, slide: 0))
         }
         .onTapGesture { open(pl, i, p) }
-        .help(isLive ? "Live: slide \(n + 1) of \(count)" : isNext ? "Up next. Double-click to start it." : "Click to open. Double-click to start it.")
+        .help(isLive ? "Live: slide \(n + 1) of \(count)" : isNext ? "Up next" : "Double-click to start")
     }
 
     private func open(_ pl: Playlist, _ i: Int, _ p: Presentation) {
@@ -543,7 +543,7 @@ struct ServiceTimeline: View {
                 }
             }
         } else {
-            Text("No playlist yet. Ask for this Sunday's service, or make one under Service.")
+            Text("No playlist yet")
                 .font(Brand.font(12)).foregroundStyle(Brand.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -568,7 +568,7 @@ struct ServiceTimeline: View {
                     .strokeBorder(Signal.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3])).frame(height: 22)
             }
             .frame(width: 110)
-            .help("A placeholder. Fill it under Service by dropping a presentation on it.")
+            .help("Placeholder")
         case .media(let m):
             VStack(alignment: .leading, spacing: 4) {
                 Text(m.name).font(Brand.font(11, .semibold)).lineLimit(1)
@@ -624,7 +624,7 @@ struct ServiceTimeline: View {
         .onTapGesture {
             ui.presentationID = p.id; ui.playlistID = pl.id; ui.itemIndex = i; ui.editing = false; ui.playlistScroll = pl.items[i].id
         }
-        .help("Click to open it. Click a colored slide to put that slide live.")
+        .help("Click a slide to go live")
     }
 }
 
@@ -669,7 +669,7 @@ struct ClearBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Clear every layer (F1). Drag onto a slide to clear everything there.")
+            .help("Clear all (F1)")
                 .slideCommand(SlideCommand(title: "Clear all", actions: [.clearAll]))
             ViewThatFits(in: .horizontal) {
                 row(labels: true)
@@ -710,8 +710,7 @@ struct ClearBar: View {
                     Text("No logo is set, so the screens were cleared to black. Choose a logo in Settings, General.")
                         .font(Signal.sans(12)).frame(width: 260).padding(12)
                 }
-                .help("Clear \(item.title == "To logo" ? "to the logo" : item.title.lowercased())" + (item.key.map { " (\($0))" } ?? "")
-                      + ". Drag onto a slide to clear it there.")
+                .help("Clear \(item.title == "To logo" ? "to the logo" : item.title.lowercased())" + (item.key.map { " (\($0))" } ?? ""))
                 // Drag a clear onto a slide, as the Layers rows allowed in older versions.
                 .slideCommand(SlideCommand(title: item.title == "To logo" ? "Clear to logo" : "Clear \(item.title.lowercased())", actions: [item.action]))
             }
@@ -739,9 +738,7 @@ struct ShowModeButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(ui.showMode
-              ? "Show mode: slides, messages, stage messages and clears; Churchfront Cues runs the rest. Click for Edit mode (Command-M)."
-              : "Edit mode: everything. Click for Show mode, for services run from Churchfront Cues (Command-M).")
+        .help(ui.showMode ? "Show mode (Command-M)" : "Edit mode (Command-M)")
     }
 }
 
@@ -758,7 +755,7 @@ struct CustomizeShowButton: View {
                 .frame(width: 26, height: 24).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Customize Show mode: choose what stays open, locked or hidden while presenting")
+        .help("Customise Show mode")
     }
 }
 

@@ -331,7 +331,7 @@ struct ItemPanel: View {
             Text(meta).font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle).lineLimit(1)
             Spacer(minLength: 12)
             PillButton(title: "Done") { ui.itemPanel = nil }
-                .help("Close this and go back to the slides")
+                .help("Close")
         }
         .padding(.horizontal, 22).frame(height: 60)
     }
@@ -396,7 +396,7 @@ struct ItemPanelSwapButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Put this one in its place. The service keeps its order.")
+        .help("Use this one")
     }
 }
 
@@ -408,7 +408,7 @@ struct ItemPanelSwapNote: View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(Signal.success)
             Text(text).font(Signal.sans(12)).foregroundStyle(Signal.ink).lineLimit(2)
-            PillButton(title: "Undo", height: 24, action: undo).help("Put back what was here")
+            PillButton(title: "Undo", height: 24, action: undo).help("Undo the swap")
         }
     }
 }
@@ -464,8 +464,9 @@ struct SlidesItemPanel: View {
                         VStack(alignment: .trailing, spacing: 6) {
                             PrimaryButton(title: "Edit slides", icon: "pencil", height: Signal.controlLG) { editSlides() }
                                 .disabled(!canEdit).opacity(canEdit ? 1 : 0.4)
-                            Text(canEdit ? "Change its words, layout and look" : "Show mode has editing slides locked")
-                                .font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
+                            if !canEdit {
+                                Text("Locked in Show mode").font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
+                            }
                         }
                     }
                 }
@@ -478,12 +479,9 @@ struct SlidesItemPanel: View {
                     list
                     if let swapped {
                         ItemPanelSwapNote(text: swapped.text) { undo() }
-                    } else {
-                        Text("The service keeps its order. What you swap out stays in the library.")
-                            .font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
                     }
                 } else {
-                    Text("Show mode has changing the service locked.").font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
+                    Text("Locked in Show mode").font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
@@ -544,7 +542,7 @@ struct SlidesItemPanel: View {
         .contentShape(Rectangle())
         .onTapGesture { opened = Self.toggled(opened, p.id) }
         .onHover { inside in hovered = inside ? p.id : (hovered == p.id ? nil : hovered) }
-        .help(open ? "Click to close" : "Click to see its slides")
+        .help(open ? "Hide slides" : "Show slides")
     }
 
     /// Every slide of a presentation, in the order it plays, three across, under its open row.
@@ -707,7 +705,7 @@ struct ScriptureItemPanel: View {
                     ForEach(Bible.available(), id: \.self) { short in Text(short).tag(short) }
                 }
                 .labelsHidden().fixedSize()
-                .help("The translation these verses are read from")
+                .help("Translation")
             }
             HStack(spacing: 16) {
                 Picker("How the verses are given", selection: $typing) {
@@ -715,9 +713,8 @@ struct ScriptureItemPanel: View {
                     Text("Type").tag(true)
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .help("Pick the book, chapter and verses from lists, or type the reference")
+                .help("Pick book, chapter and verses")
                 Toggle("Verse numbers", isOn: $verseNumbers).toggleStyle(.checkbox)
-                Text("Each verse is a slide of its own.").foregroundStyle(Signal.inkMuted)
             }
             .font(Signal.bodySm)
             preview.frame(height: 220)
@@ -725,11 +722,11 @@ struct ScriptureItemPanel: View {
                 status
                 Spacer(minLength: 12)
                 if changed, saved != nil {
-                    PillButton(title: "Revert") { load() }.help("Put the verses back to what the service has")
+                    PillButton(title: "Revert") { load() }.help("Revert the verses")
                 }
                 PrimaryButton(title: "Update verses") { update() }
                     .disabled(!canUpdate).opacity(canUpdate ? 1 : 0.4)
-                    .help("Make this reading again from these verses")
+                    .help("Update the reading")
             }
         }
     }
@@ -748,7 +745,7 @@ struct ScriptureItemPanel: View {
 
     @ViewBuilder private var preview: some View {
         if typing, reference.trimmingCharacters(in: .whitespaces).isEmpty {
-            Text("Type a reference. Book names can be short (jn, ps, 1 cor), and several passages go together with a semicolon.")
+            Text("Type a reference, like jn 3:16; ps 23")
                 .font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
@@ -880,13 +877,6 @@ struct MediaItemPanel: View {
 
     /// The words on the panel, which differ for a picture: it has no sound, trim or ending.
     static func editTitle(_ kind: MediaKind) -> String { kind == .video ? "Edit how it plays" : "Edit how it looks" }
-    static func editHint(_ kind: MediaKind) -> String {
-        kind == .video ? "Fit, trim, sound, and what happens when it ends" : "How it fits the screen, and its colour"
-    }
-    static func swapHint(_ kind: MediaKind) -> String {
-        kind == .video ? "The new one takes this spot. A video keeps this one's sound and what it does when it ends."
-                       : "The new one takes this spot."
-    }
     /// What the note says after a swap: the one that left is still in the bin when it came from there.
     static func swapNote(new: String, old: MediaRef, bin: [MediaRef]) -> String {
         let kept = bin.contains { $0.path == old.path && $0.kind == old.kind }
@@ -909,8 +899,9 @@ struct MediaItemPanel: View {
                                 if ui.allows(.editPlaylist) { editing = true }
                             }
                             .disabled(!canChange).opacity(canChange ? 1 : 0.4)
-                            Text(canChange ? Self.editHint(media.kind) : "Show mode has changing the service locked")
-                                .font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
+                            if !canChange {
+                                Text("Locked in Show mode").font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
+                            }
                         }
                     }
                 }
@@ -922,9 +913,6 @@ struct MediaItemPanel: View {
                     grid
                     if let swapped {
                         ItemPanelSwapNote(text: swapped.text) { undo() }
-                    } else {
-                        Text(Self.swapHint(media.kind))
-                            .font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
                     }
                 }
                 .frame(maxHeight: .infinity, alignment: .top)

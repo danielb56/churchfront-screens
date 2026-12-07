@@ -85,8 +85,7 @@ struct ByBadge: View {
             .foregroundStyle(ai ? Signal.accent : Signal.inkMuted)
             .padding(.horizontal, 6).frame(height: 18)
             .background(RoundedRectangle(cornerRadius: Signal.rXS).fill(ai ? Signal.accentSoft : Signal.surfaceRaised))
-            .help(ai ? "Claude set these up through the Churchfront Screens connector. Change anything; it becomes yours."
-                     : "Someone at this Mac set these up")
+            .help(ai ? "Set up by Claude" : "Set up at this Mac")
         }
     }
 }
@@ -139,7 +138,7 @@ struct StepList: View {
             Image(systemName: "line.3.horizontal").font(.system(size: 10)).foregroundStyle(Signal.inkSubtle)
                 .frame(width: 14, height: 24).contentShape(Rectangle())
                 .onDrag { NSItemProvider(object: "step:\(i)" as NSString) }
-                .help("Drag to change the order")
+                .help("Drag to reorder")
             if numbered { Text("\(i + 1)").font(Signal.mono(11)).foregroundStyle(Signal.inkSubtle).frame(width: 16, alignment: .trailing) }
             StepTag(action: a)
             Button { editing = i } label: {
@@ -147,7 +146,7 @@ struct StepList: View {
                     .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Change this step")
+            .help("Edit step")
             .popover(isPresented: Binding(get: { editing == i }, set: { if !$0 { editing = nil } }), arrowEdge: .leading) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack { StepTag(action: a); Text(a.sentence).font(Signal.sans(12, .semibold)).lineLimit(2) }
@@ -164,7 +163,7 @@ struct StepList: View {
             }
             Button { actions.remove(at: i) } label: { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
                 .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).frame(width: 20, height: 20)
-                .help("Remove this step")
+                .help("Remove step")
         }
         .padding(.vertical, 5)
         .overlay(alignment: .bottom) { Rectangle().fill(Signal.line).frame(height: 1) }
@@ -242,7 +241,7 @@ struct AddStepMenu: View {
             Label("Add a step", systemImage: "plus").font(Signal.sans(12, .semibold))
         }
         .menuStyle(.button).fixedSize()
-        .help("Add something that happens here, by kind")
+        .help("Add a step")
     }
 }
 

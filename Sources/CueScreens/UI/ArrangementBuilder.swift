@@ -102,7 +102,7 @@ struct ArrangementBuilder: View {
                     SectionChip(group: g, slides: g.slides.count)
                         .onTapGesture { append(g.id) }
                         .draggable(SectionDrag(groupID: g.id, from: nil)) { SectionChip(group: g, slides: g.slides.count) }
-                        .help(index == nil ? "Make an arrangement first" : "Click to add to the end, or drag into place")
+                        .help(index == nil ? "Make an arrangement first" : "Add to the arrangement")
                 }
             }
             .padding(.vertical, 2)
@@ -155,7 +155,7 @@ struct ArrangementBuilder: View {
                 }
                 .padding(.vertical, 4)
             }
-            Text("\(ids.count) sections, \(total) slides. Drag to reorder; right-click to duplicate.")
+            Text("\(ids.count) sections, \(total) slides")
                 .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
         }
     }
@@ -200,7 +200,7 @@ struct SectionChip: View {
             Text("\(slides)").font(Signal.mono(10)).opacity(0.7)
             if removable {
                 Button(action: onRemove) { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
-                    .buttonStyle(.plain).help("Remove from this arrangement")
+                    .buttonStyle(.plain).help("Remove")
             }
         }
         .foregroundStyle(group.color.textOn)
