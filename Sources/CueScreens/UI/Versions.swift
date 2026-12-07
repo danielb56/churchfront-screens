@@ -73,11 +73,7 @@ enum Versions {
         guard !Store.connectorActing, !store.undoManager.isUndoing, !store.undoManager.isRedoing,
               let old = store.presentation(p.id), !same(old, p) else { return nil }
         let ui = UIState.shared
-        guard ui.sidebar == .playlists, ui.presentationID == p.id, let i = ui.itemIndex,
-              let pl = store.playlist(ui.playlistID) ?? store.currentPlaylist, pl.items.indices.contains(i) else { return nil }
-        let item = pl.items[i]
-        guard item.forksOnEdit == true, uses(item, p.id),
-              pl.items.contains(where: { $0.id != item.id && uses($0, p.id) }) else { return nil }
+        guard let (pl, item) = duplicate(showing: p.id, store) else { return nil }
         var own = p
         own.id = UUID()
         if own.name == old.name { own.name = numbered(old.name, among: store.presentations.map(\.name)) }
@@ -92,6 +88,33 @@ enum Versions {
         if store.heldSlide?.presentation == p.id { store.heldSlide?.presentation = own.id }
         ui.presentationID = own.id
         return own
+    }
+
+    /// The service item the window is on, when it is a duplicate of another item in its service that shows
+    /// this presentation: the one a change would split off.
+    private static func duplicate(showing presentation: UUID, _ store: Store) -> (Playlist, PlaylistItem)? {
+        let ui = UIState.shared
+        guard ui.sidebar == .playlists, ui.presentationID == presentation, let i = ui.itemIndex,
+              let pl = store.playlist(ui.playlistID) ?? store.currentPlaylist, pl.items.indices.contains(i) else { return nil }
+        let item = pl.items[i]
+        guard item.forksOnEdit == true, uses(item, presentation),
+              pl.items.contains(where: { $0.id != item.id && uses($0, presentation) }) else { return nil }
+        return (pl, item)
+    }
+
+    /// The name a change made now would be saved under as a version of its own, for telling the operator
+    /// before they save. Nil when a change would go to the presentation itself.
+    static func nameIfChanged(_ presentation: UUID, in store: Store = .shared) -> String? {
+        guard let p = store.presentation(presentation), duplicate(showing: presentation, store) != nil else { return nil }
+        return numbered(p.name, among: store.presentations.map(\.name))
+    }
+
+    /// What the words box says under itself: where a saved change goes.
+    static func saveHint(_ presentation: UUID, in store: Store = .shared) -> String {
+        if let name = nameIfChanged(presentation, in: store) {
+            return "Press Save to keep what you type. This one is a duplicate, so saving makes it a version of its own, \(name). The original stays as it is."
+        }
+        return "Press Save to keep what you type. It then changes every place this slide is used."
     }
 
     private static func uses(_ item: PlaylistItem, _ presentation: UUID) -> Bool {

@@ -794,7 +794,7 @@ struct Sidebar: View {
         case .presentation(let pid):
             let on = isLive(pl, i)
             let next = !on && nextItem(pl) == i
-            let selected = ui.playlistID == pl.id && ui.itemIndex == i
+            let selected = Self.rowSelected(item.id, at: i, in: pl.id, ui)
             let p = store.presentation(pid)
             HStack(spacing: 9) {
                 Image(systemName: Self.icon(p)).font(.system(size: 12))
@@ -819,12 +819,18 @@ struct Sidebar: View {
             .contentShape(Rectangle())
             .onHover { hover(item.id, $0) }
         case .media(let m):
+            // On screen, it is marked as a live song is; with its panel open, as a selected one is.
+            let on = live.media?.path == m.path
+            let panelOpen = ui.itemPanel == item.id
             HStack(spacing: 9) {
-                Image(systemName: m.kind == .audio ? "speaker.wave.2" : "film").font(.system(size: 12)).foregroundStyle(Signal.inkSubtle).frame(width: 16)
-                Text(m.name).font(Signal.sans(13)).lineLimit(1)
+                Image(systemName: Self.icon(m.kind)).font(.system(size: 12))
+                    .foregroundStyle(on ? Signal.program : Signal.inkSubtle).frame(width: 16)
+                Text(m.name).font(Signal.sans(13, panelOpen || on ? .semibold : .regular))
+                    .foregroundStyle(panelOpen ? Signal.accent : Signal.ink).lineLimit(1)
                 Spacer(minLength: 4)
-                if hoveredItem == item.id || ui.itemPanel == item.id, m.kind == .image || m.kind == .video, ui.gate(.editPlaylist) == .open {
-                    pencil("Swap it for another, or edit how it plays", on: ui.itemPanel == item.id) { ServiceItems.openPanel(item.id, in: pl.id) }
+                if hoveredItem == item.id || panelOpen, m.kind == .image || m.kind == .video, ui.gate(.editPlaylist) == .open {
+                    pencil(m.kind == .video ? "Swap it for another, or edit how it plays" : "Swap it for another, or edit how it looks",
+                           on: panelOpen) { ServiceItems.openPanel(item.id, in: pl.id) }
                 }
             }
             .contentShape(Rectangle())
@@ -839,6 +845,22 @@ struct Sidebar: View {
         guard live.slide?.playlistID == pl.id, let i = live.slide?.itemIndex else { return nil }
         for j in pl.items.indices where j > i { if case .presentation = pl.items[j].kind { return j } }
         return nil
+    }
+
+    /// A service row's icon for a picture, a video or a sound.
+    static func icon(_ kind: MediaKind) -> String {
+        switch kind {
+        case .audio: return "speaker.wave.2"
+        case .image: return "photo"
+        default: return "film"
+        }
+    }
+
+    /// True for the row the window is on. While a panel is open on another item, that one is the row
+    /// being worked on, so this one is not marked.
+    static func rowSelected(_ item: UUID, at index: Int, in playlist: UUID, _ ui: UIState) -> Bool {
+        guard ui.playlistID == playlist, ui.itemIndex == index else { return false }
+        return ui.itemPanel == nil || ui.itemPanel == item
     }
 
     static func icon(_ p: Presentation?) -> String {

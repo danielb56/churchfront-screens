@@ -55,6 +55,7 @@ enum BugfixSelfTest {
             videoGoesOn(check)
             itemPanel(check)
             keptLists(check)
+            plainWords(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1683,6 +1684,16 @@ enum BugfixSelfTest {
         change { $0.playKey = "D" }
         check("versions.duplicate.keyShared", store.presentations.count == count && holds(items()[2]) == song.id && store.presentation(song.id)?.playKey == "D")
 
+        // Before a change through the duplicate, the words box says it will be saved as a version of its own.
+        let ownHint: String = Versions.saveHint(song.id)
+        let ownName2: String? = Versions.nameIfChanged(song.id)
+        select(1)
+        let sharedHint: String = Versions.saveHint(song.id)
+        let sharedName: String? = Versions.nameIfChanged(song.id)
+        select(2)
+        let saysOwn = ownName2 == "Version Test Song 2" && ownHint.contains("Version Test Song 2")
+        check("versions.duplicate.saysSo", saysOwn && sharedName == nil && sharedHint.contains("every place"))
+
         // The connector's change is to the song it named, whatever the operator has selected.
         let byTool = await AssistantTools.run("update_presentation", ["presentation": song.id.uuidString, "loop": true]) { _ in true }
         check("versions.connector.shared", !byTool.isError && store.presentations.count == count && store.presentation(song.id)?.loops == true)
@@ -2204,6 +2215,61 @@ enum BugfixSelfTest {
         // The camera list itself answers, and answers the same when read again straight away.
         let cameras = CameraFeed.devices().map(\.uniqueID)
         check("kept.cameras", CameraFeed.devices().map(\.uniqueID) == cameras)
+    }
+
+    /// What the app says matches what happened: a picture's panel has no video words, a row is marked for the
+    /// item being worked on, and the Changes list names the change that was made.
+    private static func plainWords(_ check: (String, Bool) -> Void) {
+        let ui = UIState.shared
+        // A picture's panel doesn't talk about playing, sound or endings; a video's does.
+        let pictureWords: String = MediaItemPanel.editTitle(.image) + MediaItemPanel.editHint(.image) + MediaItemPanel.swapHint(.image)
+        let videoWords: String = MediaItemPanel.editTitle(.video) + MediaItemPanel.editHint(.video) + MediaItemPanel.swapHint(.video)
+        let quiet = !pictureWords.contains("plays") && !pictureWords.contains("sound") && !pictureWords.contains("ends")
+        check("panel.picture.words", quiet && videoWords.contains("plays") && videoWords.contains("sound"))
+        // The note after a swap says the one that left is still in the bin, when it is.
+        let inBin = MediaRef(path: "/tmp/plain-words-in-bin.png", kind: .image)
+        let fromDisk = MediaRef(path: "/tmp/plain-words-from-disk.png", kind: .image)
+        let keptNote: String = MediaItemPanel.swapNote(new: "New", old: inBin, bin: [inBin])
+        let goneNote: String = MediaItemPanel.swapNote(new: "New", old: fromDisk, bin: [inBin])
+        check("panel.media.note", keptNote.contains("still in the media bin") && goneNote == "New is in its place.")
+        // A picture's row has a picture's icon.
+        check("row.icon", Sidebar.icon(.image) == "photo" && Sidebar.icon(.video) == "film" && Sidebar.icon(.audio) == "speaker.wave.2")
+
+        // With a panel open on another item, the row the window was on is no longer the marked one.
+        let keepUI = (ui.playlistID, ui.itemIndex, ui.itemPanel)
+        let list = UUID(), song = UUID(), picture = UUID()
+        ui.playlistID = list
+        ui.itemIndex = 0
+        ui.itemPanel = nil
+        let alone = Sidebar.rowSelected(song, at: 0, in: list, ui)
+        ui.itemPanel = picture
+        let elsewhere = Sidebar.rowSelected(song, at: 0, in: list, ui)
+        ui.itemPanel = song
+        let own = Sidebar.rowSelected(song, at: 0, in: list, ui)
+        let otherRow = Sidebar.rowSelected(song, at: 1, in: list, ui) || Sidebar.rowSelected(song, at: 0, in: UUID(), ui)
+        check("row.selected", alone && !elsewhere && own && !otherRow)
+        ui.itemPanel = nil
+        ui.playlistID = keepUI.0
+        ui.itemIndex = keepUI.1
+        ui.itemPanel = keepUI.2
+
+        // The Changes list: nothing changed is no entry; a switch on an item is not a change of order.
+        var base = Store.shared.show
+        let a = PlaylistItem(kind: .header("One")), b = PlaylistItem(kind: .header("Two"))
+        base.playlists = [Playlist(name: "Plain Words Service", items: [a, b])]
+        var relabelled = base
+        relabelled.playlists[0].items[1].label = "Changed"
+        var moved = base
+        moved.playlists[0].items = [b, a]
+        var renamed = base
+        renamed.playlists[0].name = "Plain Words Service, late"
+        let nothing: String = ChangeEntry.describe(base, base)
+        let itemChange: String = ChangeEntry.describe(base, relabelled)
+        let orderChange: String = ChangeEntry.describe(base, moved)
+        let serviceChange: String = ChangeEntry.describe(base, renamed)
+        check("changes.nothing", nothing.isEmpty)
+        check("changes.item", itemChange == "Changed a service item")
+        check("changes.order", orderChange == "Changed the service order" && serviceChange == "Changed a service")
     }
 
 }

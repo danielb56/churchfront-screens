@@ -97,7 +97,9 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   the library keeps the slide as it was, so the screens and the stream do too, and clicking another slide,
   closing the editor or switching to Show mode puts it back. A slide added, moved or removed, the name and
   the look are saved as they are made. A duplicate in a service becomes a version of its own when its slide
-  is saved. `Sources/CueScreens/UI/SlideDraft.swift`.
+  is saved, and the words box says so, with the name it will take, before Save is pressed. In the editor's
+  header Revert, Save and Close without saving go to a second row when the window is too narrow for them,
+  so the header no longer grows wider than its column. `Sources/CueScreens/UI/SlideDraft.swift`.
 - Show mode closes the slide editor, on the item that is on air.
 - A service item under the pointer shows a pencil at its right, in Show mode as in Edit. It opens the
   item's panel where the slides are (also "Swap or edit…" in its right-click menu). From the panel the item
@@ -105,7 +107,13 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   changed: a song or slides in the editor, a picture or video in its player settings. A click on a row of
   the swap list opens it to show every slide of that presentation, three across, before it is swapped in.
   A video swapped for a
-  video keeps the sound and the ending the one before it had. A reading's panel opens on its verses, read
+  video keeps the sound and the ending the one before it had. A picture's panel and pencil use a picture's
+  words (how it looks, not how it plays), and the note after a media swap says the one that left is still in
+  the media bin when it is. In the service list a picture has a picture's icon, a picture or video that is
+  on screen is marked as a live song is, and while a panel is open its row is the one marked. Edit mode's
+  Changes list names a change to one service item as that ("Changed a service item"), keeps "the service
+  order" for something added, removed or moved, and lists nothing when a settings window is closed as it
+  was opened (`Model/ChangeLog.swift`). A reading's panel opens on its verses, read
   back from its name and groups, which are picked again and kept with Update verses; a reading no other
   item uses is made again where it is, and one that is used elsewhere or is on screen is left alone while
   the item gets its own. Swapping or updating what is on screen asks first. A header's pencil turns its

@@ -130,8 +130,9 @@ struct SlidePanel: View {
                     .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.lineStrong))
                 Text(ps.slide.elements.filter { $0.kind == .text }.count > 1
                      ? "This slide has more text boxes; the editor (Edit, or double-click) has them all."
-                     : "Press Save to keep what you type. It then changes every place this slide is used.")
+                     : Versions.saveHint(p.id, in: store))
                     .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

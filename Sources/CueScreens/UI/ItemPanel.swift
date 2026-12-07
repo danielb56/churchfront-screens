@@ -878,6 +878,21 @@ struct MediaItemPanel: View {
         return "Sound \(m.muted ? "off" : "on") · \(end)"
     }
 
+    /// The words on the panel, which differ for a picture: it has no sound, trim or ending.
+    static func editTitle(_ kind: MediaKind) -> String { kind == .video ? "Edit how it plays" : "Edit how it looks" }
+    static func editHint(_ kind: MediaKind) -> String {
+        kind == .video ? "Fit, trim, sound, and what happens when it ends" : "How it fits the screen, and its colour"
+    }
+    static func swapHint(_ kind: MediaKind) -> String {
+        kind == .video ? "The new one takes this spot. A video keeps this one's sound and what it does when it ends."
+                       : "The new one takes this spot."
+    }
+    /// What the note says after a swap: the one that left is still in the bin when it came from there.
+    static func swapNote(new: String, old: MediaRef, bin: [MediaRef]) -> String {
+        let kept = bin.contains { $0.path == old.path && $0.kind == old.kind }
+        return kept ? "\(new) is in its place. \(old.name) is still in the media bin." : "\(new) is in its place."
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
@@ -890,11 +905,11 @@ struct MediaItemPanel: View {
                         Text(Self.summary(media)).font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
                         Spacer(minLength: 12)
                         VStack(alignment: .trailing, spacing: 6) {
-                            PrimaryButton(title: "Edit how it plays", icon: "pencil", height: Signal.controlLG) {
+                            PrimaryButton(title: Self.editTitle(media.kind), icon: "pencil", height: Signal.controlLG) {
                                 if ui.allows(.editPlaylist) { editing = true }
                             }
                             .disabled(!canChange).opacity(canChange ? 1 : 0.4)
-                            Text(canChange ? "Fit, trim, sound, and what happens when it ends" : "Show mode has changing the service locked")
+                            Text(canChange ? Self.editHint(media.kind) : "Show mode has changing the service locked")
                                 .font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
                         }
                     }
@@ -908,7 +923,7 @@ struct MediaItemPanel: View {
                     if let swapped {
                         ItemPanelSwapNote(text: swapped.text) { undo() }
                     } else {
-                        Text("The new one takes this spot. A video keeps this one's sound and what it does when it ends.")
+                        Text(Self.swapHint(media.kind))
                             .font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
                     }
                 }
@@ -987,10 +1002,11 @@ struct MediaItemPanel: View {
 
     private func swap(to m: MediaRef) {
         guard ui.allows(.editPlaylist), let was = store.playlist(playlistID)?.items.first(where: { $0.id == itemID }) else { return }
-        let old = media.name, new = m.name
+        let old = media.name
+        let note = Self.swapNote(new: m.name, old: media, bin: store.show.media)
         let item = itemID, playlist = playlistID
         let go: () -> Void = {
-            if ServiceItems.swap(item, in: playlist, toMedia: m) { swapped = (text: "\(new) is in its place.", was: was) }
+            if ServiceItems.swap(item, in: playlist, toMedia: m) { swapped = (text: note, was: was) }
         }
         if ServiceItems.isLive(item, in: playlist) {
             question = ItemPanelQuestion(title: "\(old) is on screen now",

@@ -182,11 +182,17 @@ struct EditorView: View {
 
     private var header: some View {
         // One row when there is room; on a laptop, the settings fold under the name rather than cut off.
+        // Save, Revert and Close without saving are wider than Done: when they don't fit beside the name they
+        // take the second row, so the header never grows wider than the window gives it.
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { headerIdentity; middle; Spacer(); headerEnd }
+            HStack(spacing: 10) { headerIdentity; middle; Spacer(); headerTools; headerClose }
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) { headerIdentity; Spacer(); headerEnd }
+                HStack(spacing: 10) { headerIdentity; Spacer(); headerTools; headerClose }
                 HStack(spacing: 10) { middle; Spacer() }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) { headerIdentity; Spacer(minLength: 0); headerTools }
+                HStack(spacing: 10) { middle; Spacer(minLength: 0); headerClose }
             }
         }
         .font(Brand.font(12))
@@ -323,7 +329,8 @@ struct EditorView: View {
         .fixedSize().help("Add a text box, a shape or media to this slide")
     }
 
-    @ViewBuilder private var headerEnd: some View {
+    /// Adding things, undo, and the two ways to see the presentation.
+    @ViewBuilder private var headerTools: some View {
         if !full && !asText {
             addMenu
             HStack(spacing: 0) {
@@ -341,10 +348,14 @@ struct EditorView: View {
             asText = v
         })).toggleStyle(.switch).fixedSize()
             .help("Edit all the words as plain text, then Apply to rebuild the slides")
+    }
+
+    /// Done, or while a slide has changes that aren't saved: Revert, Save and Close without saving.
+    @ViewBuilder private var headerClose: some View {
         if store.heldSlide?.presentation == presentationID {
             HStack(spacing: 5) {
                 Circle().fill(Signal.warning).frame(width: 7, height: 7)
-                Text("Not saved").font(Signal.sans(12, .semibold)).foregroundStyle(Signal.ink)
+                Text("Not saved").font(Signal.sans(12, .semibold)).foregroundStyle(Signal.ink).lineLimit(1).fixedSize()
             }
             .help("This slide has changes the screens don't show yet. Clicking another slide without saving puts it back as it was.")
             PillButton(title: "Revert") { store.dropHeldSlide() }
