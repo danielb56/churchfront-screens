@@ -44,6 +44,7 @@ enum BugfixSelfTest {
             bibleTranslations(check)
             await slideDecks(check)
             serviceItems(check)
+            await agentSight(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1189,6 +1190,50 @@ enum BugfixSelfTest {
               && startHeaders.last?.id == headerCopy && store.presentations.count == count + 1)
         check("service.duplicate.gone", ServiceItems.duplicate(UUID(), in: pl.id) == nil)
         store.editShow { $0.playlists = keep }
+    }
+
+    // The connector's sight and its unattended switch: get_picture answers with a picture of a slide and of a
+    // screen, a batch passes pictures on, and with the switch on a question is answered yes without the operator.
+    private static func agentSight(_ check: (String, Bool) -> Void) async {
+        let store = Store.shared
+        func isJPEG(_ d: Data?) -> Bool { (d?.count ?? 0) > 500 && d?.starts(with: [0xFF, 0xD8]) == true }
+        let song = Presentation(name: "Sight Test Song", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("one"), .text("two")])])
+        store.update(song)
+
+        let listed = AssistantTools.listed.contains { $0["name"] as? String == "get_picture" }
+        check("sight.listed", listed)
+        let second = await AssistantTools.run("get_picture", ["what": "slide", "presentation": song.name, "slide": 2]) { _ in false }
+        check("sight.slide", !second.isError && second.images.count == 1 && isJPEG(second.images.first) && second.text.contains("\"text\":\"two\""))
+        let past = await AssistantTools.run("get_picture", ["what": "slide", "presentation": song.name, "slide": 9]) { _ in false }
+        check("sight.slide.pastTheEnd", past.isError && past.images.isEmpty)
+        let nothing = await AssistantTools.run("get_picture", ["what": "everything"]) { _ in false }
+        check("sight.unknownKind", nothing.isError)
+        if let screen = store.show.screens.first {
+            let shown = await AssistantTools.run("get_picture", ["what": "screen", "screen": screen.name]) { _ in false }
+            check("sight.screen", !shown.isError && isJPEG(shown.images.first))
+        }
+        let missing = await AssistantTools.run("get_picture", ["what": "screen", "screen": "No Such Screen \(UUID().uuidString)"]) { _ in false }
+        check("sight.screen.missing", missing.isError)
+        let both = await AssistantTools.run("batch", ["calls": [
+            ["tool": "get_picture", "input": ["what": "slide", "presentation": song.name, "slide": 1] as [String: Any]] as [String: Any],
+            ["tool": "get_picture", "input": ["what": "slide", "presentation": song.name, "slide": 2] as [String: Any]] as [String: Any],
+        ]]) { _ in false }
+        check("sight.batch", !both.isError && both.images.count == 2)
+        // Looking changes nothing: no undo step, nothing live.
+        check("sight.readOnly", store.presentation(song.id)?.groups == song.groups)
+
+        // The switch is off until a person turns it on, and on, a question is answered at once.
+        let keep = UserDefaults.standard.object(forKey: Connector.actsWithoutAskingKey)
+        UserDefaults.standard.removeObject(forKey: Connector.actsWithoutAskingKey)
+        check("unattended.offByDefault", !Connector.actsWithoutAsking)
+        Connector.actsWithoutAsking = true
+        let allowed = await Connector.shared.confirm("Self-test question")
+        check("unattended.answersYes", allowed && Connector.shared.confirmation == nil)
+        check("unattended.noted", Live.shared.activity.last?.contains("Allowed without asking: Self-test question") == true)
+        if let keep { UserDefaults.standard.set(keep, forKey: Connector.actsWithoutAskingKey) } else { UserDefaults.standard.removeObject(forKey: Connector.actsWithoutAskingKey) }
+        // Its key is not something the tools hand out or take in.
+        let show = await AssistantTools.run("get_show", [:]) { _ in false }
+        check("unattended.notInTheShow", !show.text.contains(Connector.actsWithoutAskingKey))
     }
 
 }

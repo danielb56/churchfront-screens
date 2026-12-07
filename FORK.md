@@ -73,3 +73,13 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   presentation, a header, a placeholder or imported files to the service, under the selected item; and a
   right-click on an item has Duplicate, which puts a copy under it (a presentation is copied too, so the
   copy can be changed on its own).
+- The connector can see. `get_picture` answers with a picture of a slide as it will look, of a screen as it
+  looks now, or of the app's own window, so an agent can check its work by looking
+  (`Sources/CueScreens/Assistant/SightTools.swift`). The pictures are drawn by the app from its own slides and
+  windows; nothing else on the Mac is captured.
+- Unattended use. Settings, Connections has "Let the agent act without asking", off by default and kept on
+  the Mac, outside the library and outside what the tools can read or change. On, the connector's questions
+  (starting a stream or a new stream address, a new playback computer to follow, reading a file outside the
+  usual folders, a new place on the network the show sends to, moving something to the Trash) are answered
+  yes and noted in the activity log. The settings the tools never change (`ObjectTools.operatorOnlyControlKeys`)
+  stay that way.

@@ -9,6 +9,7 @@ import Network
 /// One JSON object per line each way:
 ///   {"token": "...", "op": "list"}                         -> {"tools": [...], "instructions": "..."}
 ///   {"token": "...", "op": "call", "name": "...", "input": {...}} -> {"text": "...", "isError": false}
+/// A reply that comes with pictures also has "images": JPEGs, each as base64.
 @MainActor
 final class MCPBridge {
     static let shared = MCPBridge()
@@ -111,6 +112,7 @@ final class MCPBridge {
                 let outcome = await AssistantTools.run(name, input) { q in await Connector.shared.confirm(q) }
                 if let s = outcome.summary { Live.shared.log("Claude app: \(s)") }
                 reply = ["text": outcome.text, "isError": outcome.isError]
+                if !outcome.images.isEmpty { reply["images"] = outcome.images.map { $0.base64EncodedString() } }
             default:
                 reply = ["error": "unknown op"]
             }

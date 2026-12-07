@@ -21,6 +21,10 @@
   },
   "tools": [
     {
+      "name": "get_picture",
+      "description": "See a slide, a screen or the app's window as a picture"
+    },
+    {
       "name": "get_show",
       "description": "Everything set up in Churchfront Screens and what is live"
     },

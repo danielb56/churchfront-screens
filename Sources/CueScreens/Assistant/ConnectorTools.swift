@@ -47,6 +47,7 @@ enum ConnectorTools {
             let keepGoing = input["keep_going"] as? Bool ?? false
             var results: [[String: Any]] = []
             var summaries: [String] = []
+            var images: [Data] = []
             var failed = false
             for c in calls {
                 let tool = c["tool"] as? String ?? ""
@@ -54,13 +55,14 @@ enum ConnectorTools {
                 let r = await AssistantTools.run(tool, c["input"] as? [String: Any] ?? [:], confirm: confirm)
                 results.append(["tool": tool, "error": r.isError, "result": r.text])
                 if let s = r.summary { summaries.append(s) }
+                images += r.images
                 if r.isError { failed = true; if !keepGoing { break } }
             }
             let skipped = calls.count - results.count
             var out: [String: Any] = ["results": results]
             if skipped > 0 { out["skipped"] = skipped }
             return .init(text: AssistantTools.json(out), isError: failed && !keepGoing,
-                         summary: summaries.isEmpty ? nil : summaries.joined(separator: "; "))
+                         summary: summaries.isEmpty ? nil : summaries.joined(separator: "; "), images: images)
         default: throw AssistantTools.ToolError(message: "Unknown tool \(name).")
         }
     }

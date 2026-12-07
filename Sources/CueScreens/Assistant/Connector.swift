@@ -24,6 +24,12 @@ final class Connector {
     /// Asks the operator before Claude does something that can't be undone (deleting, say).
     /// Brings CueScreens forward so the question is seen; a newer question answers the older no.
     func confirm(_ question: String) async -> Bool {
+        // The operator has said, in Settings, that the connector may go ahead without asking. Each time is
+        // noted in the activity log, so what was allowed can be read back.
+        if Self.actsWithoutAsking {
+            Live.shared.log("Allowed without asking: \(question)")
+            return true
+        }
         if let pending = confirmation { pending.answer(false); confirmation = nil }
         NSApp.activate(ignoringOtherApps: true)
         NSApp.requestUserAttention(.criticalRequest)
@@ -100,6 +106,7 @@ final class Connector {
     How to work:
     - Read as little as the job needs: get_now for "this slide", the open presentation and what's live; get_show for a short summary (its section option gives one part in full); search_library to find a song. Reuse songs already in the library before making new ones, and match names loosely (a song may be saved with different punctuation).
     - Several edits in a row go in one batch call (one undo step). Setting a church up (screens and outputs, canvases, looks, transitions, streaming, playback timing, imports, timers, messages, macros) uses the setup tools: setup_tools describes them and batch runs them.
+    - To see your work as a person would, get_picture returns a picture of a slide, of a screen as it looks now, or of the app's window. Look after making or changing slides, themes and graphics, and fix what doesn't fit.
     - Do the work, then say in a sentence or two what you did. Don't ask permission for each step of a clear request. Ask one short question only when an answer changes the result, such as which date or which songs.
     - Lyric slides: two to four short lines, no end punctuation, section names as groups, and an arrangement when the song repeats a chorus. Sermon slides: a title slide, each scripture on its own slide with the reference as the label and on the last line, and one slide per main point, with the pastor's supporting notes in the slide notes.
     - When a sermon file or notes are attached, build the message presentation from them faithfully. Keep the pastor's wording; tighten only for the screen.

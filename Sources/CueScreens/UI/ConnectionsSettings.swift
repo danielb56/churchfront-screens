@@ -10,6 +10,7 @@ struct ConnectionsSettings: View {
     @State private var advanced = false
     @State private var model = AssistantPrefs.claudeModel
     @State private var saved = false
+    @AppStorage(Connector.actsWithoutAskingKey) private var actsWithoutAsking = false
 
     var body: some View {
         Form {
@@ -25,6 +26,12 @@ struct ConnectionsSettings: View {
                 Text("Run Churchfront Screens from the Claude app on your own Claude account. Claude opens an install window; choose Install. Then ask Claude things like \"build Sunday's service\" and it works in Churchfront Screens. When Claude wants to delete something, Churchfront Screens asks you first.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: { Text("Claude") }
+
+            Section {
+                Toggle("Let the agent act without asking", isOn: $actsWithoutAsking)
+                Text("Off, you are asked before an agent starts a stream or sets a new stream address, follows a new playback computer, reads a file outside your usual folders, adds a new place on the network the show sends to, or moves anything to the Trash. On, it does those without asking and notes each one in the activity log. Remote control, its password, the allowed computers and the network API stay yours alone to change either way. Turn this on only when you trust what is driving the connector, and only on this Mac: it is not kept in the library.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: { Text("Unattended") }
 
             Section {
                 OpenAIKeyCard()

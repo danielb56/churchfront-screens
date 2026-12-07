@@ -149,7 +149,9 @@ while let line = readLine(strippingNewline: true) {
         }
         do {
             let r = try b.request(["op": "call", "name": name, "input": args])
-            reply(id, ["content": [["type": "text", "text": r["text"] as? String ?? ""]], "isError": r["isError"] as? Bool ?? false])
+            var content: [[String: Any]] = [["type": "text", "text": r["text"] as? String ?? ""]]
+            for picture in r["images"] as? [String] ?? [] { content.append(["type": "image", "data": picture, "mimeType": "image/jpeg"]) }
+            reply(id, ["content": content, "isError": r["isError"] as? Bool ?? false])
         } catch {
             reply(id, ["content": [["type": "text", "text": "Churchfront Screens did not answer: \(error.localizedDescription)"]], "isError": true])
         }

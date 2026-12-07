@@ -144,7 +144,7 @@ enum AssistantTools {
                       "screen": str, "layers": ["type": "array", "items": ["type": "string", "enum": Layer.allCases.map(\.rawValue)]],
                       "theme": str], "required": ["screen", "layers"]]]],
                  ["name", "screens"]),
-        ] + SongTools.definitions + DesignTools.definitions + TransitionTools.definitions + SyncTools.definitions + BibleTools.definitions + PlanningCenterTools.definitions + PraiseChartsTools.definitions + BroadcastTools.definitions + ObjectTools.definitions + ConnectorTools.definitions
+        ] + SongTools.definitions + DesignTools.definitions + TransitionTools.definitions + SyncTools.definitions + BibleTools.definitions + PlanningCenterTools.definitions + PraiseChartsTools.definitions + BroadcastTools.definitions + ObjectTools.definitions + ConnectorTools.definitions + SightTools.definitions
     }()
 
     /// What an MCP client reads at the start of every chat: everything but the setup tools,
@@ -157,6 +157,7 @@ enum AssistantTools {
         var text: String
         var isError = false
         var summary: String? = nil        // one line for the transcript
+        var images: [Data] = []           // JPEG pictures to show with the text (get_picture)
     }
 
     /// Every tool call goes through here. Security: text Claude reads (an imported document, song
@@ -233,6 +234,7 @@ enum AssistantTools {
         }
         do {
             if ConnectorTools.handles(name) { return try await ConnectorTools.run(name, input, confirm: confirm) }
+            if SightTools.handles(name) { return try SightTools.run(name, input) }
             if ObjectTools.handles(name) { return try await ObjectTools.run(name, input, confirm: confirm) }
             if DesignTools.handles(name) { return try await DesignTools.run(name, input) }
             if TransitionTools.handles(name) { return try TransitionTools.run(name, input) }
