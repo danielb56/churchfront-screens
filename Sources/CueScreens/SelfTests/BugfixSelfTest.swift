@@ -1189,6 +1189,29 @@ enum BugfixSelfTest {
         check("service.duplicate.header", headerCopy != nil && startHeaders.map(\.kind) == [.header("Start"), .header("Start")]
               && startHeaders.last?.id == headerCopy && store.presentations.count == count + 1)
         check("service.duplicate.gone", ServiceItems.duplicate(UUID(), in: pl.id) == nil)
+
+        // The picker: a song already in the service can go in again, the library is narrowed by name or by the
+        // words on its slides, slides are everything but songs and scripture, and headers are offered by use.
+        let before = items().count
+        let repeated = ServiceItems.insert([PlaylistItem(kind: .presentation(song.id))], into: pl.id, after: nil, skipExisting: false)
+        check("service.picker.again", repeated.count == 1 && items().count == before + 1 && items().last?.id == repeated.first)
+        let library = [
+            Presentation(name: "Zion Hymn", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("glorious things")])]),
+            Presentation(name: "Abide", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("fast falls the eventide")])]),
+            Presentation(name: "Notices", kind: .announcement, groups: [SlideGroup(name: "Loop", color: .white, slides: [.text("picnic")])]),
+            Presentation(name: "Sermon", kind: .message, groups: []),
+            Presentation(name: "Reading", kind: .scripture, groups: []),
+        ]
+        check("service.picker.songs", ServiceAddPicker.matches(library, kinds: ServiceAdd.song.kinds, query: "").map(\.name) == ["Abide", "Zion Hymn"])
+        check("service.picker.byWords", ServiceAddPicker.matches(library, kinds: ServiceAdd.song.kinds, query: " EVENTIDE ").map(\.name) == ["Abide"])
+        check("service.picker.slides", ServiceAddPicker.matches(library, kinds: ServiceAdd.slides.kinds, query: "").map(\.name) == ["Notices", "Sermon"])
+        check("service.picker.noMatch", ServiceAddPicker.matches(library, kinds: ServiceAdd.scripture.kinds, query: "abide").isEmpty)
+        let services = [
+            Playlist(name: "One", items: [PlaylistItem(kind: .header("Worship")), PlaylistItem(kind: .header("Message")), PlaylistItem(kind: .header("Header"))]),
+            Playlist(name: "Two", items: [PlaylistItem(kind: .header("Message")), PlaylistItem(kind: .placeholder("Later"))]),
+        ]
+        check("service.headers.byUse", ServiceItems.headerNames(in: services) == ["Message", "Worship"])
+        check("service.headers.usual", ServiceItems.headerNames(in: []) == ["Pre-service", "Worship", "Message", "Response"])
         store.editShow { $0.playlists = keep }
     }
 

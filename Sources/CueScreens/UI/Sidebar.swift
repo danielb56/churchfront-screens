@@ -580,18 +580,19 @@ struct Sidebar: View {
         .onChange(of: ui.showImport) { _, open in if !open { finishAdding() } }
     }
 
-    /// Under the service while editing: a + that makes something new and puts it in this service, below the
-    /// selected item, or at the end when nothing is selected.
+    /// Under the service while editing: a + that adds to this service, below the selected item, or at the end
+    /// when nothing is selected. A song, slides and scripture are picked from what the library has, with a way
+    /// to make a new one; a header and a placeholder are named first.
     private var serviceBar: some View {
         HStack {
             Menu {
                 if currentPlaylist != nil {
-                    ForEach(PresentationKind.allCases, id: \.self) { k in
-                        Button { addNew { NewItems.presentation(k) } } label: { Label("New \(k.title)", systemImage: k.icon) }
-                    }
+                    Button { addRequest = .song } label: { Label("Add song…", systemImage: "music.note") }
+                    Button { addRequest = .slides } label: { Label("Add slides…", systemImage: "rectangle.on.rectangle") }
+                    Button { addRequest = .scripture } label: { Label("Add scripture…", systemImage: "book") }
                     Divider()
-                    Button { addItem(.header("Header")) } label: { Label("Header", systemImage: "rectangle.topthird.inset.filled") }
-                    Button { addItem(.placeholder("Placeholder")) } label: { Label("Placeholder", systemImage: "rectangle.dashed") }
+                    Button { addRequest = .header } label: { Label("Add header…", systemImage: "rectangle.topthird.inset.filled") }
+                    Button { addRequest = .placeholder } label: { Label("Add placeholder…", systemImage: "rectangle.dashed") }
                     Divider()
                     Button { addNew { ui.showImport = true } } label: { Label("Import files…", systemImage: "square.and.arrow.down") }
                     Divider()
@@ -599,7 +600,8 @@ struct Sidebar: View {
                 Button("New playlist") { newPlaylist() }
             } label: { Image(systemName: "plus") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Add to this service: a new song, message, announcement, scripture or other presentation, a header, a placeholder or imported files")
+            .help("Add to this service: a song, slides, scripture, a header, a placeholder or imported files")
+            .popover(item: $addRequest, arrowEdge: .trailing) { what in addPopover(what) }
             Spacer()
             if let pl = currentPlaylist {
                 Text("\(pl.items.filter { !$0.isHeader }.count)").font(Brand.font(11)).foregroundStyle(Brand.dim)
@@ -607,6 +609,40 @@ struct Sidebar: View {
         }
         .buttonStyle(.borderless)
         .padding(10)
+        .onChange(of: addRequest) { _, _ in lastAdded = nil }
+    }
+
+    /// What the + is asking for, shown beside it.
+    @State private var addRequest: ServiceAdd?
+    /// The last item put in while the picker is open, so the next one goes under it and they stay in order.
+    @State private var lastAdded: UUID?
+
+    @ViewBuilder private func addPopover(_ what: ServiceAdd) -> some View {
+        let inService = Set((currentPlaylist?.items ?? []).compactMap { item -> UUID? in
+            if case .presentation(let id) = item.kind { return id }
+            return nil
+        })
+        switch what {
+        case .song, .slides, .scripture:
+            ServiceAddPicker(what: what, inService: inService, add: addExisting,
+                             makeNew: { kind in addRequest = nil; addNew { NewItems.presentation(kind) } },
+                             done: { addRequest = nil })
+        case .header, .placeholder:
+            ServiceNamePrompt(what: what, suggestions: what == .header ? ServiceItems.headerNames(in: store.show.playlists) : [],
+                              add: { name in
+                                  addRequest = nil
+                                  addItem(what == .header ? .header(name) : .placeholder(name))
+                              },
+                              cancel: { addRequest = nil })
+        }
+    }
+
+    /// Puts a presentation the library already has in the service. The same one can go in more than once (a
+    /// song sung again).
+    private func addExisting(_ p: Presentation) {
+        guard let pl = currentPlaylist, ui.allows(.editPlaylist) else { return }
+        let placed = ServiceItems.insert([PlaylistItem(kind: .presentation(p.id))], into: pl.id, after: lastAdded ?? selectedItem, skipExisting: false)
+        if let id = placed.last { lastAdded = id }
     }
 
     /// What the + is making, until it is done: the service it goes in, the item it goes under, and the
@@ -622,14 +658,14 @@ struct Sidebar: View {
 
     private func addItem(_ kind: PlaylistItemKind) {
         guard let pl = currentPlaylist, ui.allows(.editPlaylist) else { return }
-        ServiceItems.insert([PlaylistItem(kind: kind)], into: pl.id, after: selectedItem)
+        ServiceItems.insert([PlaylistItem(kind: kind)], into: pl.id, after: lastAdded ?? selectedItem)
     }
 
     /// Starts something new for this service. A song, scripture and imported files are made in a sheet, and
-    /// go in when it closes; the rest are made at once.
+    /// go in when it closes; the rest are made at once. It goes under what the picker last added, if anything.
     private func addNew(_ start: () -> Void) {
         guard let pl = currentPlaylist, ui.allows(.editPlaylist), ui.allows(.editLibrary) else { return }
-        adding = (pl.id, selectedItem, Set(store.presentations.map(\.id)))
+        adding = (pl.id, lastAdded ?? selectedItem, Set(store.presentations.map(\.id)))
         start()
         if !(ui.showLyricPaste || ui.showBible || ui.showImport) { finishAdding() }
     }
@@ -989,17 +1025,18 @@ enum NewItems {
 enum ServiceItems {
     static var store: Store { Store.shared }
 
-    /// Puts items in a playlist, under the item given, or at the end when it is nil or gone. A presentation
-    /// already in the playlist is left out. Returns the ids of the items that went in.
+    /// Puts items in a playlist, under the item given, or at the end when it is nil or gone. With
+    /// `skipExisting`, a presentation already in the playlist is left out (something just made may have put
+    /// itself in). Returns the ids of the items that went in.
     @discardableResult
-    static func insert(_ items: [PlaylistItem], into playlist: UUID, after: UUID?) -> [UUID] {
+    static func insert(_ items: [PlaylistItem], into playlist: UUID, after: UUID?, skipExisting: Bool = true) -> [UUID] {
         guard let pl = store.playlist(playlist) else { return [] }
         let there = Set(pl.items.compactMap { item -> UUID? in
             if case .presentation(let id) = item.kind { return id }
             return nil
         })
         let new = items.filter { item in
-            if case .presentation(let id) = item.kind { return !there.contains(id) }
+            if skipExisting, case .presentation(let id) = item.kind { return !there.contains(id) }
             return true
         }
         guard !new.isEmpty else { return [] }
@@ -1032,6 +1069,168 @@ enum ServiceItems {
             s.playlists[i].items.insert(copy, at: at)
         }
         return copy.id
+    }
+}
+
+extension ServiceItems {
+    /// Names to offer for a new header: the ones the church's services already use, most used first, or the
+    /// usual four when there are none yet.
+    static func headerNames(in playlists: [Playlist]) -> [String] {
+        var counts: [String: Int] = [:]
+        var first: [String] = []
+        for pl in playlists {
+            for item in pl.items {
+                guard case .header(let raw) = item.kind else { continue }
+                let name = raw.trimmingCharacters(in: .whitespaces)
+                if name.isEmpty || name == "Header" { continue }
+                if counts[name] == nil { first.append(name) }
+                counts[name, default: 0] += 1
+            }
+        }
+        let used = first.enumerated().sorted { a, b in
+            counts[a.element] != counts[b.element] ? (counts[a.element] ?? 0) > (counts[b.element] ?? 0) : a.offset < b.offset
+        }.map(\.element)
+        return used.isEmpty ? ["Pre-service", "Worship", "Message", "Response"] : Array(used.prefix(8))
+    }
+}
+
+/// What the Service tab's + can add.
+enum ServiceAdd: String, Identifiable {
+    case song, slides, scripture, header, placeholder
+    var id: String { rawValue }
+
+    /// The library's types a picker lists. Slides are everything that isn't a song or scripture.
+    var kinds: [PresentationKind] {
+        switch self {
+        case .song: [.song]
+        case .slides: [.message, .announcement, .other]
+        case .scripture: [.scripture]
+        case .header, .placeholder: []
+        }
+    }
+}
+
+/// The Service tab's picker: what the library already has of a kind, narrowed as you type, each added with a
+/// click, and a way to make a new one. It stays open so several can be added in a row.
+struct ServiceAddPicker: View {
+    var what: ServiceAdd
+    var inService: Set<UUID>
+    var add: (Presentation) -> Void
+    var makeNew: (PresentationKind) -> Void
+    var done: () -> Void
+    var store = Store.shared
+    @State private var query = ""
+    @State private var hovered: UUID?
+    @FocusState private var searching: Bool
+
+    /// The presentations of these types whose name or words hold the search, by name.
+    static func matches(_ all: [Presentation], kinds: [PresentationKind], query: String) -> [Presentation] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return all.filter { p in
+            guard kinds.contains(p.kind) else { return false }
+            if q.isEmpty || p.name.localizedCaseInsensitiveContains(q) { return true }
+            return p.groups.contains { g in g.slides.contains { $0.plainText.localizedCaseInsensitiveContains(q) } }
+        }
+        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private var title: String {
+        switch what { case .song: "Add a song"; case .scripture: "Add scripture"; default: "Add slides" }
+    }
+    private var prompt: String {
+        switch what { case .song: "Search songs and lyrics"; case .scripture: "Search scripture"; default: "Search slides and their words" }
+    }
+
+    var body: some View {
+        let found = Self.matches(store.presentations, kinds: what.kinds, query: query)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(Brand.font(13, .semibold))
+            TextField(prompt, text: $query).textFieldStyle(.roundedBorder).focused($searching)
+                // Return adds the first match, ready for the next search.
+                .onSubmit { if let first = found.first { add(first); query = "" } }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(found) { p in
+                        Button { add(p) } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: Sidebar.icon(p)).font(.system(size: 12)).foregroundStyle(Brand.dim).frame(width: 16)
+                                Text(p.name).font(Brand.font(13)).lineLimit(1)
+                                Spacer(minLength: 6)
+                                if what.kinds.count > 1 { Text(p.kind.title).font(Brand.font(10)).foregroundStyle(Brand.dim) }
+                                if inService.contains(p.id) {
+                                    Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.refresh)
+                                }
+                            }
+                            .padding(.vertical, 5).padding(.horizontal, 6)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(hovered == p.id ? Brand.raised : Color.clear))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { inside in hovered = inside ? p.id : (hovered == p.id ? nil : hovered) }
+                        .help(inService.contains(p.id) ? "Already in this service. Click to add it again." : "Add to this service")
+                    }
+                    if found.isEmpty {
+                        Text(query.trimmingCharacters(in: .whitespaces).isEmpty ? "Nothing in the library yet." : "Nothing matches \"\(query.trimmingCharacters(in: .whitespaces))\".")
+                            .font(Brand.font(12)).foregroundStyle(Brand.dim).padding(6)
+                    }
+                }
+            }
+            .frame(height: 260)
+            Divider()
+            HStack {
+                switch what {
+                case .song: Button("New song…") { makeNew(.song) }
+                case .scripture: Button("New scripture…") { makeNew(.scripture) }
+                default:
+                    Menu("New slides") {
+                        ForEach(what.kinds, id: \.self) { k in
+                            Button { makeNew(k) } label: { Label(k.title, systemImage: k.icon) }
+                        }
+                    }
+                    .fixedSize()
+                }
+                Spacer()
+                Button("Done", action: done).keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(12).frame(width: 340)
+        .onAppear { searching = true }
+    }
+}
+
+/// The Service tab's prompt for a header or a placeholder: its name, typed or picked from the ones in use,
+/// before it goes in.
+struct ServiceNamePrompt: View {
+    var what: ServiceAdd
+    var suggestions: [String]
+    var add: (String) -> Void
+    var cancel: () -> Void
+    @State private var name = ""
+    @FocusState private var typing: Bool
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(what == .header ? "Add a header" : "Add a placeholder").font(Brand.font(13, .semibold))
+            TextField(what == .header ? "Header name" : "What goes here later", text: $name)
+                .textFieldStyle(.roundedBorder).focused($typing)
+                .onSubmit { if !trimmed.isEmpty { add(trimmed) } }
+            if !suggestions.isEmpty {
+                LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], alignment: .leading, spacing: 6) {
+                    ForEach(suggestions, id: \.self) { s in
+                        Button(s) { add(s) }.buttonStyle(.link).lineLimit(1)
+                    }
+                }
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+                Button("Add") { add(trimmed) }.keyboardShortcut(.defaultAction).disabled(trimmed.isEmpty)
+            }
+        }
+        .padding(12).frame(width: 300)
+        .onAppear { typing = true }
     }
 }
 
