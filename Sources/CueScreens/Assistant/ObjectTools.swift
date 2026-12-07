@@ -27,7 +27,7 @@ enum ObjectTools {
         ("prop_collection", "propCollections", "groups of props"),
         ("media", "media", "the media bin: files the app plays"),
         ("media_collection", "mediaCollections", "groups of media bin items (ids from media)"),
-        ("media_folder", "mediaFolders", "folders on this Mac shown in the media and audio browser: path and name"),
+        ("media_folder", "mediaFolders", "folders on this Mac shown in the media and audio browser: path, name and syncsToBin (true keeps the media bin in step with the folder: its files, and those in the folders inside it, go in the bin as they arrive and come out when they leave)"),
         ("playlist_folder", "playlistFolders", "folders in the playlist bin: name and playlist ids in order"),
     ]
     /// Single settings in show.json.

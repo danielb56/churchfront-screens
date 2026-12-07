@@ -88,7 +88,7 @@ struct AudioBin: View {
                     Text("Show a music folder from this Mac here").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).padding(.horizontal, 10)
                 }
                 ForEach(store.show.mediaFolders) { f in
-                    FolderTreeRows(path: f.path, title: f.name, depth: 0, selection: folderSelection, expanded: $expanded, onUnlink: {
+                    FolderTreeRows(path: f.path, title: f.name, depth: 0, selection: folderSelection, expanded: $expanded, sync: FolderSync.rule(f.id), onUnlink: {
                         store.editShow { $0.mediaFolders.removeAll { $0.id == f.id } }
                     })
                 }

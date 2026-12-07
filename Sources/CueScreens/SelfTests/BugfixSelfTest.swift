@@ -50,6 +50,7 @@ enum BugfixSelfTest {
             await appToolMore(check)
             biblePicking(check)
             await versions(check)
+            folderSync(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1756,6 +1757,97 @@ enum BugfixSelfTest {
         for id in [ownID, shortID, song.id].compactMap({ $0 }) { store.delete(id) }
         store.editShow { $0.playlists = keepPlaylists }
         (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex, ui.sidebar) = keepUI
+    }
+
+    // A folder's rule that keeps the media bin in step with it: what a reading holds, what waits until it has
+    // finished arriving, what goes in the bin and what comes out of it, and what must never empty it.
+    private static func folderSync(_ check: (String, Bool) -> Void) {
+        let store = Store.shared, fm = FileManager.default
+        let keepMedia = store.show.media, keepCollections = store.show.mediaCollections, keepFolders = store.show.mediaFolders
+        let root = fm.temporaryDirectory.appendingPathComponent("sync-test-\(UUID().uuidString)")
+        let inner = root.appendingPathComponent("Backgrounds")
+        try? fm.createDirectory(at: inner, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: root.appendingPathComponent(".hidden"), withIntermediateDirectories: true)
+        let longAgo = Date(timeIntervalSinceNow: -120)
+        func write(_ url: URL, bytes: Int = 64, written: Date? = longAgo) {
+            fm.createFile(atPath: url.path, contents: Data(count: bytes))
+            if let written { try? fm.setAttributes([.modificationDate: written], ofItemAtPath: url.path) }
+        }
+        let still = root.appendingPathComponent("welcome.png"), loop = inner.appendingPathComponent("loop.mp4")
+        let arriving = root.appendingPathComponent("arriving.mov"), hollow = root.appendingPathComponent("hollow.jpg")
+        write(still)
+        write(loop)
+        write(arriving, written: nil)          // written this moment, as a file still being copied in is
+        write(hollow, bytes: 0)
+        write(root.appendingPathComponent("notes.txt"))
+        write(root.appendingPathComponent(".hidden/secret.png"))
+        write(root.appendingPathComponent(".unseen.png"))
+
+        let first = FolderSync.scan(root.path)
+        let seen = Set(first.files.keys)
+        let wanted: Set<String> = [still.path, loop.path, arriving.path, hollow.path]
+        check("sync.scan", first.exists && !first.truncated && seen == wanted)
+        let stillQuiet = first.files[still.path]?.quiet == true, arrivingQuiet = first.files[arriving.path]?.quiet == true
+        check("sync.scan.quiet", stillQuiet && !arrivingQuiet)
+        let nowhere = FolderSync.scan(root.path + "-nowhere")
+        let short = FolderSync.scan(root.path, limit: 1)
+        check("sync.scan.edges", !nowhere.exists && nowhere.files.isEmpty && short.truncated && short.files.count == 1)
+        let ready = Set(FolderSync.settled(first, before: nil)), readyLater = Set(FolderSync.settled(first, before: first))
+        let whole: Set<String> = [still.path, loop.path], wholeLater: Set<String> = [still.path, loop.path, arriving.path]
+        check("sync.settled", ready == whole && readyLater == wholeLater)
+
+        // The rule on: the whole files go in the bin as the items the browser shows in the folder.
+        let stillID = MediaLibrary.stableID(still.path)
+        let folder = MediaFolder(path: root.path, name: "Sync Test", syncsToBin: true)
+        let group = ItemCollection(name: "Sync Test Group", items: [stillID])
+        store.editShow { s in
+            s.mediaFolders = [folder]
+            s.mediaCollections.append(group)
+        }
+        func inBin(_ url: URL) -> Bool { store.show.media.contains { $0.path == url.path } }
+        let went = FolderSync.shared.take([root.path: first], before: [:])
+        check("sync.adds", went.added == 2 && went.removed == 0 && inBin(still) && inBin(loop) && !inBin(arriving) && !inBin(hollow))
+        let stillItem = store.show.media.first(where: { $0.path == still.path }), loopItem = store.show.media.first(where: { $0.path == loop.path })
+        check("sync.sameItem", stillItem?.id == stillID && stillItem?.kind == .image && loopItem?.kind == .video)
+        // The file that was arriving goes in once it has stopped growing, and a reading that changes nothing changes nothing.
+        let later = FolderSync.shared.take([root.path: first], before: [root.path: first])
+        let count = store.show.media.count
+        let again = FolderSync.shared.take([root.path: first], before: [root.path: first])
+        check("sync.settles", later.added == 1 && inBin(arriving) && again.added == 0 && again.removed == 0 && store.show.media.count == count)
+
+        // A folder that isn't there, or reads as empty, takes nothing out of the bin.
+        let away = FolderSync.shared.take([root.path: FolderSync.Found()], before: [:])
+        let bare = FolderSync.shared.take([root.path: FolderSync.Found(exists: true)], before: [:])
+        check("sync.keepsWhenAway", away.removed == 0 && bare.removed == 0 && store.show.media.count == count)
+
+        // A file that leaves the folder leaves the bin and its collections; the rest of the bin stays.
+        try? fm.removeItem(at: still)
+        let after = FolderSync.scan(root.path)
+        let left = FolderSync.shared.take([root.path: after], before: [root.path: first])
+        let groupNow = store.show.mediaCollections.first(where: { $0.id == group.id })
+        let othersKept = keepMedia.allSatisfy { m in store.show.media.contains { $0.id == m.id } }
+        check("sync.removes", left.removed == 1 && left.added == 0 && !inBin(still) && inBin(loop) && groupNow?.items.isEmpty == true && othersKept)
+
+        // The rule off: the folder is left alone.
+        store.editShow { s in
+            if !s.mediaFolders.isEmpty { s.mediaFolders[0].syncsToBin = false }
+        }
+        let extra = root.appendingPathComponent("extra.png")
+        write(extra)
+        let off = FolderSync.shared.take([root.path: FolderSync.scan(root.path)], before: [:])
+        check("sync.off", off.added == 0 && off.removed == 0 && !inBin(extra))
+
+        // The rule is part of the folder as the library and the connector write it; a folder from before has it off.
+        let withRule = try? JSONDecoder().decode(MediaFolder.self, from: Data(#"{"path":"/tmp/Sunday","syncsToBin":true}"#.utf8))
+        let before = try? JSONDecoder().decode(MediaFolder.self, from: Data(#"{"path":"/tmp/Sunday"}"#.utf8))
+        check("sync.rule.saved", withRule?.syncsToBin == true && withRule?.name == "Sunday" && before?.syncsToBin == false)
+
+        store.editShow { s in
+            s.media = keepMedia
+            s.mediaCollections = keepCollections
+            s.mediaFolders = keepFolders
+        }
+        try? fm.removeItem(at: root)
     }
 
 }

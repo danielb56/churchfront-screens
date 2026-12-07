@@ -157,6 +157,8 @@ extension AppTools {
                                 : "No media folder called \(asked). There are: \(folders.map(\.name).joined(separator: ", ")).")
         }
         wanted.forEach { MediaLibrary.shared.refresh($0.path) }
+        // A folder with the rule that keeps the bin in step with it is read for that too.
+        FolderSync.shared.check()
         return .init(text: "Reading \(wanted.map(\.name).joined(separator: ", ")) again.", summary: "Reloaded \(wanted.count == 1 ? wanted[0].name : "the media folders")")
     }
 

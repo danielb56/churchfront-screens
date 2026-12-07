@@ -92,6 +92,13 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   connector's, make a numbered copy straight away. Copies from before, named "… copy" and matching their
   original, go to the Trash when the app opens, and their place in a service uses the original.
   `Sources/CueScreens/UI/Versions.swift`.
+- A folder that keeps the media bin in step. A folder shown in the media or audio browser can be given a
+  rule, from its right-click menu (Sync to the media bin) or as it is chosen: its pictures, videos and
+  sounds, and those in the folders inside it, go in the media bin as they arrive, and a file that leaves the
+  folder leaves the bin. Nothing is copied or moved. The folder is read every few seconds, so it works for a
+  folder on a file server or a cloud drive; a file still being copied in waits until it is whole, and a
+  folder that is away or reads as empty takes nothing out of the bin. The connector sets it with
+  `syncsToBin` on a `media_folder`. `Sources/CueScreens/Engine/FolderSync.swift`.
 - The connector can see. `get_picture` answers with a picture of a slide as it will look, of a screen as it
   looks now, or of the app's own window, so an agent can check its work by looking
   (`Sources/CueScreens/Assistant/SightTools.swift`). The pictures are drawn by the app from its own slides and

@@ -86,6 +86,8 @@ struct FolderTreeRows: View {
     var depth: Int
     @Binding var selection: String?
     @Binding var expanded: Set<String>
+    /// The folder's rule that keeps the media bin in step with it, for a folder at the top of the tree.
+    var sync: Binding<Bool>? = nil
     var onUnlink: (() -> Void)? = nil
     var library = MediaLibrary.shared
 
@@ -105,11 +107,19 @@ struct FolderTreeRows: View {
                 .help(open ? "Hide the folders inside" : "Show the folders inside")
                 .padding(.leading, CGFloat(depth) * 12)
                 BrowserRow(icon: open ? "folder.fill" : "folder", title: title, selected: selection == path)
+                    .overlay(alignment: .trailing) {
+                        if sync?.wrappedValue == true {
+                            Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(Signal.inkSubtle).padding(.trailing, 8)
+                                .help("The media bin is kept in step with this folder")
+                        }
+                    }
                     .onTapGesture { selection = path; library.refresh(path) }
             }
             .contextMenu {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
-                Button("Reload") { library.refresh(path) }
+                Button("Reload") { library.refresh(path); FolderSync.shared.check() }
+                if let sync { Toggle("Sync to the media bin", isOn: sync) }
                 if let onUnlink { Divider(); Button("Remove from the sidebar", action: onUnlink) }
             }
             ForEach(sub, id: \.self) { p in
@@ -238,7 +248,7 @@ struct MediaPane: View {
                     Text("Show a folder like Computer Graphics Media here").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).padding(.horizontal, 10)
                 }
                 ForEach(store.show.mediaFolders) { f in
-                    FolderTreeRows(path: f.path, title: f.name, depth: 0, selection: folderSelection, expanded: $expanded, onUnlink: {
+                    FolderTreeRows(path: f.path, title: f.name, depth: 0, selection: folderSelection, expanded: $expanded, sync: FolderSync.rule(f.id), onUnlink: {
                         store.editShow { $0.mediaFolders.removeAll { $0.id == f.id } }
                     })
                 }
@@ -614,10 +624,24 @@ struct MediaPane: View {
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = true
         panel.prompt = "Show in Churchfront Screens"
         panel.message = "Its pictures, videos and sounds show in the browser where they are. Nothing is copied."
+        // The rule can be set as the folder is chosen, or later from the folder's menu.
+        let rule = NSButton(checkboxWithTitle: "Sync to the media bin: keep its files in the bin as they come and go", target: nil, action: nil)
+        rule.frame.size = rule.fittingSize
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: rule.frame.width + 24, height: rule.frame.height + 16))
+        rule.frame.origin = NSPoint(x: 12, y: 8)
+        holder.addSubview(rule)
+        panel.accessoryView = holder
+        panel.isAccessoryViewDisclosed = true
         guard panel.runModal() == .OK else { return }
-        for u in panel.urls where !store.show.mediaFolders.contains(where: { $0.path == u.path }) {
-            store.editShow { $0.mediaFolders.append(MediaFolder(path: u.path)) }
+        let syncs = rule.state == .on
+        for u in panel.urls {
+            if let had = store.show.mediaFolders.first(where: { $0.path == u.path }) {
+                if syncs, !had.syncsToBin { FolderSync.rule(had.id).wrappedValue = true }
+            } else {
+                store.editShow { $0.mediaFolders.append(MediaFolder(path: u.path, syncsToBin: syncs)) }
+            }
         }
+        if syncs { FolderSync.shared.check() }
         if let u = panel.urls.first { select(.folder(u.path)); expanded.insert(u.path) }
     }
 

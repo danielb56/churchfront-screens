@@ -8,20 +8,24 @@ import Observation
 /// A folder on this Mac that the media and audio browser shows in place (a shared
 /// Computer Graphics Media folder, for example). Its files are read from disk each time it's opened,
 /// so new files appear without importing anything; a file joins the media bin only when it's put in
-/// a collection or edited.
+/// a collection or edited, unless the folder has the rule that keeps the bin in step with it (`FolderSync`).
 struct MediaFolder: Codable, Hashable, Identifiable {
     var id = UUID()
     var path: String
     var name: String
+    /// The rule: its files, and those in the folders inside it, are kept in the media bin as they come and go.
+    var syncsToBin = false
 
-    init(id: UUID = UUID(), path: String, name: String? = nil) {
+    init(id: UUID = UUID(), path: String, name: String? = nil, syncsToBin: Bool = false) {
         self.id = id; self.path = path; self.name = name ?? (path as NSString).lastPathComponent
+        self.syncsToBin = syncsToBin
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
         path = (try? c.decode(String.self, forKey: .path)) ?? ""
         name = (try? c.decode(String.self, forKey: .name)) ?? (path as NSString).lastPathComponent
+        syncsToBin = (try? c.decode(Bool.self, forKey: .syncsToBin)) ?? false
     }
 }
 
