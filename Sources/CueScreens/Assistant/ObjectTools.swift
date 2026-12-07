@@ -351,6 +351,10 @@ enum ObjectTools {
             if live.slide?.presentationID == p.id || live.announcement?.presentationID == p.id {
                 throw AssistantTools.ToolError(message: "\(p.name) is on screen now. Clear it first.")
             }
+            // The same question delete_presentation asks: whichever tool is used, the operator says yes first.
+            guard await confirm("Move \(p.name) to the Trash?") else {
+                return .init(text: "The operator said no. Nothing was deleted.", isError: true, summary: "Didn't delete \(p.name)")
+            }
             store.delete(p.id)
             return .init(text: "Moved to the Trash.", summary: "Deleted \(p.name)")
         }

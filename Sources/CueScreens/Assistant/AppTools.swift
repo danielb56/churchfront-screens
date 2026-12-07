@@ -1,0 +1,286 @@
+import AppKit
+
+/// What a person does from the app's menus and windows that the other tools don't reach: redo, save, backups,
+/// exporting, duplicating, choosing what is selected, the outputs' test tools and this Mac's preferences. One
+/// tool, `app`, with an action, so the list every chat reads stays short.
+///
+/// Each action calls what its menu item or button calls. Left to the operator on purpose: moving or switching
+/// the library, relaunching, a capture card's keying profile, API keys and the connector's own switch.
+@MainActor
+enum AppTools {
+    nonisolated static let names = ["app"]
+    static func handles(_ name: String) -> Bool { names.contains(name) }
+
+    /// The actions that change the library. Each is one undo step, like any other change; the rest leave it
+    /// as it is, and so leave the undo history alone (redo most of all).
+    nonisolated static let changing: Set<String> = ["duplicate", "restore_backup"]
+
+    nonisolated static func leavesLibrary(_ name: String, _ input: [String: Any]) -> Bool {
+        name == "app" && !changing.contains(input["action"] as? String ?? "")
+    }
+
+    nonisolated static let actions = ["redo", "save", "back_up", "list_backups", "restore_backup", "export", "duplicate",
+                                      "select", "reopen_outputs", "identify_displays", "test_pattern", "preferences"]
+
+    nonisolated(unsafe) static let definitions: [[String: Any]] = [[
+        "name": "app",
+        "description": "Things a person does from the menus that the other tools don't cover. action: redo (Edit, Redo). save (write the library to disk now). back_up (a backup of the library now; note says why). list_backups. restore_backup (put the library back as a backup had it; backup is its name from list_backups; the operator is asked, and a backup of now is made first). export (save playlists and presentations with their media to one file at path, to open on another Mac). duplicate (kind: presentation, playlist, playlist_item, which copies the item and its presentation, or slide). select (choose what is selected in the operator's window: a slide of a presentation, or an item of a playlist). reopen_outputs (the Screens menu's Reopen: put the output windows back on their displays). identify_displays (show each display's name on it for a few seconds). test_pattern (a pattern on a screen, or every screen; pattern off takes it away). preferences (this Mac's settings: omit set to read them, or give set to change some).",
+        "input_schema": [
+            "type": "object",
+            "properties": [
+                "action": ["type": "string", "enum": actions],
+                "kind": ["type": "string", "enum": ["presentation", "playlist", "playlist_item", "slide"], "description": "For duplicate"],
+                "presentation": ["type": "string", "description": "A presentation's name or id (duplicate, select)"],
+                "slide": ["type": "integer", "description": "A slide's number in the presentation, from 1 (duplicate, select)"],
+                "playlist": ["type": "string", "description": "A playlist's name or id (duplicate, select); omit for the service on show"],
+                "item": ["type": "integer", "description": "An item's number in the playlist, from 1 (duplicate, select)"],
+                "playlists": ["type": "array", "items": ["type": "string"], "description": "For export"],
+                "presentations": ["type": "array", "items": ["type": "string"], "description": "For export"],
+                "path": ["type": "string", "description": "For export: where to save the file"],
+                "backup": ["type": "string", "description": "For restore_backup"],
+                "note": ["type": "string", "description": "For back_up"],
+                "screen": ["type": "string", "description": "For test_pattern: a screen's name; omit for every screen"],
+                "pattern": ["type": "string", "enum": TestPatterns.Kind.allCases.map(\.rawValue) + ["off"], "description": "For test_pattern"],
+                "set": ["type": "object", "description": "For preferences: bible_translation (a short name from the bible tool's translations), slides_import_as (pictures or text), show_program_and_next, show_playlists, show_service_panel (true or false)"],
+            ] as [String: Any],
+            "required": ["action"],
+        ] as [String: Any],
+    ]]
+
+    typealias Outcome = AssistantTools.Outcome
+    typealias ToolError = AssistantTools.ToolError
+
+    static func run(_ name: String, _ input: [String: Any], confirm: (String) async -> Bool) async throws -> Outcome {
+        let store = Store.shared
+        switch input["action"] as? String ?? "" {
+        case "redo":
+            guard store.undoManager.canRedo else { return .init(text: "There is nothing to redo.") }
+            store.redo()
+            return .init(text: "Redone.", summary: "Redo")
+        case "save":
+            store.saveNow()
+            return .init(text: "Saved.")
+        case "back_up":
+            let note = (input["note"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            guard let made = Backups.shared.backUp(note: note.isEmpty ? "asked for through the connector" : note) else {
+                throw ToolError(message: Backups.shared.lastError ?? "The backup could not be made.")
+            }
+            return .init(text: AssistantTools.json(["backup": made.lastPathComponent]), summary: "Backed up the library")
+        case "list_backups":
+            Backups.shared.refresh()
+            let stamp = ISO8601DateFormatter()
+            let list = Backups.shared.entries.map { e in
+                ["backup": e.id, "date": stamp.string(from: e.date), "presentations": e.presentations, "note": e.note] as [String: Any]
+            }
+            return .init(text: AssistantTools.json(["backups": list]))
+        case "restore_backup":
+            Backups.shared.refresh()
+            let asked = (input["backup"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            guard let entry = Backups.shared.entries.first(where: { $0.id == asked }) else {
+                throw ToolError(message: "No backup called \(asked). Use list_backups for the names.")
+            }
+            guard await confirm("Put the library back as it was in the backup from \(entry.id)? A backup of now is made first.") else {
+                return .init(text: "The operator said no. Nothing was changed.", isError: true, summary: "Didn't restore the backup")
+            }
+            try Backups.shared.restore(entry)
+            return .init(text: "Restored. The library is as it was in \(entry.id).", summary: "Restored the backup from \(entry.id)")
+        case "export": return try await export(input, confirm: confirm)
+        case "duplicate": return try duplicate(input)
+        case "select": return try select(input)
+        case "reopen_outputs":
+            OutputWindows.shared.sync(force: true)
+            return .init(text: "The output windows were put back on their displays.")
+        case "identify_displays":
+            OutputWindows.shared.identify()
+            return .init(text: "Each display is showing its name for a few seconds.")
+        case "test_pattern": return try testPattern(input)
+        case "preferences": return try preferences(input)
+        default:
+            throw ToolError(message: "Give action: \(actions.joined(separator: ", ")).")
+        }
+    }
+
+    // MARK: Export
+
+    private static func export(_ input: [String: Any], confirm: (String) async -> Bool) async throws -> Outcome {
+        let playlists = try (input["playlists"] as? [String] ?? []).map { try AssistantTools.playlist($0) }
+        let presentations = try (input["presentations"] as? [String] ?? []).map { try AssistantTools.presentation($0) }
+        guard !playlists.isEmpty || !presentations.isEmpty else { throw ToolError(message: "Give playlists or presentations to export.") }
+        let given = (input["path"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        guard !given.isEmpty else { throw ToolError(message: "Give path: where to save the file, such as ~/Desktop/Sunday.\(LibraryBundle.fileExtension).") }
+        var file = URL(fileURLWithPath: (given as NSString).expandingTildeInPath)
+        if file.pathExtension.lowercased() != LibraryBundle.fileExtension { file.appendPathExtension(LibraryBundle.fileExtension) }
+        let fm = FileManager.default
+        var isFolder: ObjCBool = false
+        guard fm.fileExists(atPath: file.deletingLastPathComponent().path, isDirectory: &isFolder), isFolder.boolValue else {
+            throw ToolError(message: "There is no folder at \(file.deletingLastPathComponent().path).")
+        }
+        // Nothing is written over, and a file anywhere but the usual places needs the operator's yes.
+        guard !fm.fileExists(atPath: file.path) else { throw ToolError(message: "There is already a file at \(file.path). Give another name.") }
+        if !DocumentText.isUsualPlace(file.path) {
+            guard await confirm("Let Claude save \(file.path)?") else {
+                return .init(text: "The operator said no.", isError: true, summary: "Didn't export")
+            }
+        }
+        let r = try LibraryBundle.export(playlists: playlists, presentations: presentations, to: file)
+        let out: [String: Any] = ["saved": file.path, "playlists": r.playlists, "presentations": r.added,
+                                  "missing_files": r.missing, "check_on_the_other_mac": r.notes]
+        return .init(text: AssistantTools.json(out), summary: "Exported \(file.lastPathComponent)")
+    }
+
+    // MARK: Duplicate
+
+    /// The playlist named, or the service on show.
+    private static func playlist(_ input: [String: Any]) throws -> Playlist {
+        if let asked = input["playlist"] as? String, !asked.trimmingCharacters(in: .whitespaces).isEmpty { return try AssistantTools.playlist(asked) }
+        guard let pl = UIState.shared.playlistID.flatMap({ Store.shared.playlist($0) }) ?? Store.shared.currentPlaylist else {
+            throw ToolError(message: "There is no playlist yet.")
+        }
+        return pl
+    }
+
+    /// The presentation named, or the one open.
+    private static func presentation(_ input: [String: Any]) throws -> Presentation {
+        if let asked = input["presentation"] as? String, !asked.trimmingCharacters(in: .whitespaces).isEmpty { return try AssistantTools.presentation(asked) }
+        guard let p = Store.shared.presentation(UIState.shared.presentationID) else { throw ToolError(message: "No presentation is open. Give presentation.") }
+        return p
+    }
+
+    /// A numbered slide of a presentation, counted the way the slides are shown (its arrangement).
+    private static func slide(_ input: [String: Any], of p: Presentation) throws -> PlaySlide {
+        let order = p.ordered()
+        guard let n = input["slide"] as? Int, order.indices.contains(n - 1) else {
+            throw ToolError(message: "\(p.name) has \(order.count) slides. Give slide from 1 to \(order.count).")
+        }
+        return order[n - 1]
+    }
+
+    private static func item(_ input: [String: Any], of pl: Playlist) throws -> Int {
+        guard let n = input["item"] as? Int, pl.items.indices.contains(n - 1) else {
+            throw ToolError(message: "\(pl.name) has \(pl.items.count) items. Give item from 1 to \(pl.items.count).")
+        }
+        return n - 1
+    }
+
+    private static func duplicate(_ input: [String: Any]) throws -> Outcome {
+        let store = Store.shared
+        switch input["kind"] as? String ?? "" {
+        case "presentation":
+            var copy = try presentation(input)
+            let original = copy.name
+            copy.id = UUID(); copy.name += " copy"
+            store.update(copy)
+            return .init(text: AssistantTools.json(["id": copy.id.uuidString, "name": copy.name]), summary: "Duplicated \(original)")
+        case "playlist":
+            let pl = try playlist(input)
+            let before = Set(store.show.playlists.map(\.id))
+            LibraryPicks.duplicate([pl])
+            guard let copy = store.show.playlists.first(where: { !before.contains($0.id) }) else { throw ToolError(message: "\(pl.name) could not be duplicated.") }
+            return .init(text: AssistantTools.json(["id": copy.id.uuidString, "name": copy.name]), summary: "Duplicated the playlist \(pl.name)")
+        case "playlist_item":
+            let pl = try playlist(input)
+            let at = try item(input, of: pl)
+            guard ServiceItems.duplicate(pl.items[at].id, in: pl.id) != nil else { throw ToolError(message: "That item could not be duplicated.") }
+            return .init(text: "Duplicated. The copy is item \(at + 2) of \(pl.name).", summary: "Duplicated item \(at + 1) of \(pl.name)")
+        case "slide":
+            let p = try presentation(input)
+            let shown = try slide(input, of: p)
+            guard let id = SlideClipboard.duplicate(shown.slide.id, in: p.id) else { throw ToolError(message: "That slide could not be duplicated.") }
+            return .init(text: AssistantTools.json(["id": id.uuidString]), summary: "Duplicated slide \(shown.index + 1) of \(p.name)")
+        default:
+            throw ToolError(message: "Give kind: presentation, playlist, playlist_item or slide.")
+        }
+    }
+
+    // MARK: Select
+
+    private static func select(_ input: [String: Any]) throws -> Outcome {
+        let ui = UIState.shared
+        var did: [String] = []
+        if input["item"] != nil {
+            let pl = try playlist(input)
+            let at = try item(input, of: pl)
+            ui.sidebar = .playlists
+            ui.playlistID = pl.id
+            ui.itemIndex = at
+            if case .presentation(let id) = pl.items[at].kind {
+                if id != ui.presentationID { ui.editing = false }
+                ui.presentationID = id
+            }
+            did.append("item \(at + 1) of \(pl.name)")
+        }
+        if input["slide"] != nil {
+            let p = try presentation(input)
+            let shown = try slide(input, of: p)
+            if p.id != ui.presentationID { ui.editing = false; ui.presentationID = p.id }
+            ui.selectedSlideID = shown.slide.id
+            did.append("slide \(shown.index + 1) of \(p.name)")
+        }
+        guard !did.isEmpty else { throw ToolError(message: "Give item (with playlist) or slide (with presentation).") }
+        return .init(text: "Selected \(did.joined(separator: " and ")).")
+    }
+
+    // MARK: Test patterns
+
+    private static func testPattern(_ input: [String: Any]) throws -> Outcome {
+        let screens = Store.shared.show.screens
+        let asked = (input["screen"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let pattern = input["pattern"] as? String ?? ""
+        let kind = TestPatterns.Kind(rawValue: pattern)
+        guard kind != nil || pattern == "off" else {
+            throw ToolError(message: "Give pattern: \((TestPatterns.Kind.allCases.map(\.rawValue) + ["off"]).joined(separator: ", ")).")
+        }
+        if asked.isEmpty {
+            if let kind { for s in screens { TestPatterns.shared.set(s.id, kind) } } else { TestPatterns.shared.clear() }
+            return .init(text: kind == nil ? "The test patterns are off." : "Every screen shows the \(pattern) pattern. Turn it off with pattern off.",
+                         summary: kind == nil ? "Test patterns off" : "Test pattern on every screen")
+        }
+        guard let s = screens.first(where: { $0.name.caseInsensitiveCompare(asked) == .orderedSame || $0.id.uuidString == asked }) else {
+            throw ToolError(message: "No screen called \(asked). There are: \(screens.map(\.name).joined(separator: ", ")).")
+        }
+        TestPatterns.shared.set(s.id, kind)
+        return .init(text: kind == nil ? "\(s.name) is back to the show." : "\(s.name) shows the \(pattern) pattern. Turn it off with pattern off.",
+                     summary: kind == nil ? "Test pattern off on \(s.name)" : "Test pattern on \(s.name)")
+    }
+
+    // MARK: This Mac's preferences
+
+    static func currentPreferences() -> [String: Any] {
+        let ui = UIState.shared
+        return ["bible_translation": Bible.chosen, "slides_import_as": SlideDeckImport.mode.rawValue,
+                "show_program_and_next": !ui.monitorsOff, "show_playlists": ui.playlistBinOpen, "show_service_panel": !ui.serviceOff]
+    }
+
+    private static func preferences(_ input: [String: Any]) throws -> Outcome {
+        guard let changes = input["set"] as? [String: Any], !changes.isEmpty else {
+            return .init(text: AssistantTools.json(currentPreferences()))
+        }
+        let ui = UIState.shared
+        // Everything is checked before anything is changed.
+        var apply: [() -> Void] = []
+        for (key, value) in changes {
+            switch key {
+            case "bible_translation":
+                let asked = (value as? String ?? "").trimmingCharacters(in: .whitespaces)
+                guard let short = Bible.available().first(where: { $0.caseInsensitiveCompare(asked) == .orderedSame }) else {
+                    throw ToolError(message: "No translation called \(asked). There are: \(Bible.available().joined(separator: ", ")).")
+                }
+                apply.append { Bible.choose(short) }
+            case "slides_import_as":
+                guard let mode = SlideDeckImport.Mode(rawValue: value as? String ?? "") else { throw ToolError(message: "slides_import_as is pictures or text.") }
+                apply.append { SlideDeckImport.mode = mode }
+            case "show_program_and_next", "show_playlists", "show_service_panel":
+                guard let on = value as? Bool else { throw ToolError(message: "\(key) is true or false.") }
+                switch key {
+                case "show_program_and_next": apply.append { ui.monitorsOff = !on }
+                case "show_playlists": apply.append { ui.playlistBinOpen = on }
+                default: apply.append { ui.serviceOff = !on }
+                }
+            default:
+                throw ToolError(message: "There is no preference called \(key). There are: \(currentPreferences().keys.sorted().joined(separator: ", ")).")
+            }
+        }
+        apply.forEach { $0() }
+        return .init(text: AssistantTools.json(currentPreferences()), summary: "Changed \(changes.keys.sorted().joined(separator: ", "))")
+    }
+}

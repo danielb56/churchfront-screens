@@ -144,7 +144,7 @@ enum AssistantTools {
                       "screen": str, "layers": ["type": "array", "items": ["type": "string", "enum": Layer.allCases.map(\.rawValue)]],
                       "theme": str], "required": ["screen", "layers"]]]],
                  ["name", "screens"]),
-        ] + SongTools.definitions + DesignTools.definitions + TransitionTools.definitions + SyncTools.definitions + BibleTools.definitions + PlanningCenterTools.definitions + PraiseChartsTools.definitions + BroadcastTools.definitions + ObjectTools.definitions + ConnectorTools.definitions + SightTools.definitions
+        ] + SongTools.definitions + DesignTools.definitions + TransitionTools.definitions + SyncTools.definitions + BibleTools.definitions + PlanningCenterTools.definitions + PraiseChartsTools.definitions + BroadcastTools.definitions + ObjectTools.definitions + ConnectorTools.definitions + SightTools.definitions + AppTools.definitions
     }()
 
     /// What an MCP client reads at the start of every chat: everything but the setup tools,
@@ -187,6 +187,7 @@ enum AssistantTools {
             }
         }
         let reads = name.hasPrefix("get_") || name.hasPrefix("search_") || ["read_document", "live", "open", "undo", "setup_tools"].contains(name)
+            || AppTools.leavesLibrary(name, input)
         // Every tool that reads a file's contents back to Claude asks first for anything outside the usual
         // places (hidden folders, Library, system folders), whichever tool it goes through.
         let unusual = readPaths(name, input).filter { !DocumentText.isUsualPlace($0) }
@@ -225,6 +226,7 @@ enum AssistantTools {
         // Each change a connector call makes is one undo step (Edit > Undo, or the undo tool): the library
         // as it stood before, put back in one go (a wrong AI edit mid-service comes straight back).
         let reads = name.hasPrefix("get_") || name.hasPrefix("search_") || ["read_document", "live", "open", "undo", "setup_tools"].contains(name)
+            || AppTools.leavesLibrary(name, input)
         let before = reads || Store.connectorActing ? nil : store.snapshot()
         let wasActing = Store.connectorActing
         Store.connectorActing = true
@@ -235,6 +237,7 @@ enum AssistantTools {
         do {
             if ConnectorTools.handles(name) { return try await ConnectorTools.run(name, input, confirm: confirm) }
             if SightTools.handles(name) { return try SightTools.run(name, input) }
+            if AppTools.handles(name) { return try await AppTools.run(name, input, confirm: confirm) }
             if ObjectTools.handles(name) { return try await ObjectTools.run(name, input, confirm: confirm) }
             if DesignTools.handles(name) { return try await DesignTools.run(name, input) }
             if TransitionTools.handles(name) { return try TransitionTools.run(name, input) }

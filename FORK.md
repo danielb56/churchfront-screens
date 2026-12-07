@@ -86,3 +86,11 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   usual folders, a new place on the network the show sends to, moving something to the Trash) are answered
   yes and noted in the activity log. The settings the tools never change (`ObjectTools.operatorOnlyControlKeys`)
   stay that way.
+- The connector reaches what the menus do. The `app` tool covers redo, save, backups (make, list, restore),
+  exporting to a file, duplicating a presentation, playlist, service item or slide, selecting a slide or
+  service item in the operator's window, reopening the outputs, identifying displays, test patterns, and
+  this Mac's preferences (default translation, how slide decks come in, which panels show). Restoring a
+  backup and saving a file outside the usual folders ask first, and `delete_object` now asks before a
+  presentation goes to the Trash, as `delete_presentation` does. Left to a person on purpose: moving or
+  switching the library, relaunching, a capture card's keying profile, API keys and the unattended switch.
+  `Sources/CueScreens/Assistant/AppTools.swift`.

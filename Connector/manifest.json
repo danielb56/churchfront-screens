@@ -21,6 +21,10 @@
   },
   "tools": [
     {
+      "name": "app",
+      "description": "Redo, save, backups, export, duplicate, select, test patterns and preferences"
+    },
+    {
       "name": "get_picture",
       "description": "See a slide, a screen or the app's window as a picture"
     },

@@ -45,6 +45,7 @@ enum BugfixSelfTest {
             await slideDecks(check)
             serviceItems(check)
             await agentSight(check)
+            await appTool(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1266,6 +1267,119 @@ enum BugfixSelfTest {
         // Its key is not something the tools hand out or take in.
         let show = await AssistantTools.run("get_show", [:]) { _ in false }
         check("unattended.notInTheShow", !show.text.contains(Connector.actsWithoutAskingKey))
+    }
+
+    // The app tool: what the menus do that the other tools didn't reach. Backups, export, duplicating, selecting,
+    // test patterns and this Mac's preferences; restoring and saving outside the usual places ask first, and so
+    // does deleting a presentation whichever tool is used.
+    private static func appTool(_ check: (String, Bool) -> Void) async {
+        let store = Store.shared, ui = UIState.shared, fm = FileManager.default
+        func app(_ input: [String: Any], allow: Bool = true) async -> (out: AssistantTools.Outcome, asked: Bool) {
+            var asked = false
+            let out = await AssistantTools.run("app", input) { _ in asked = true; return allow }
+            return (out, asked)
+        }
+        let keepUI = (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex, ui.sidebar)
+        let keepPlaylists = store.show.playlists
+        check("app.listed", AssistantTools.listed.contains { $0["name"] as? String == "app" })
+        check("app.undoSteps", AppTools.leavesLibrary("app", ["action": "redo"]) && AppTools.leavesLibrary("app", ["action": "select"])
+              && !AppTools.leavesLibrary("app", ["action": "duplicate"]) && !AppTools.leavesLibrary("get_show", [:]))
+        let unknown = await app(["action": "format_disk"])
+        check("app.unknownAction", unknown.out.isError)
+        let saved = await app(["action": "save"])
+        check("app.save", !saved.out.isError)
+
+        // A song to work on, in a playlist.
+        let song = Presentation(name: "App Tool Song", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("one"), .text("two")])])
+        store.update(song)
+        let pl = Playlist(name: "App Tool Service", items: [PlaylistItem(kind: .header("Start")), PlaylistItem(kind: .presentation(song.id))])
+        store.editShow { $0.playlists.append(pl) }
+
+        // Backups, where the library can be written to.
+        if !Store.readOnly {
+            let backedUp = await app(["action": "back_up", "note": "self-test"])
+            let listed = await app(["action": "list_backups"])
+            check("app.backup", !backedUp.out.isError && !listed.out.isError && listed.out.text.contains("self-test"))
+            let newest = Backups.shared.entries.first(where: { $0.note == "self-test" })?.id ?? ""
+            let refused = await app(["action": "restore_backup", "backup": newest], allow: false)
+            check("app.restore.asks", !newest.isEmpty && refused.asked && refused.out.isError && store.presentation(song.id) != nil)
+            let noSuch = await app(["action": "restore_backup", "backup": "no such backup"])
+            check("app.restore.unknown", noSuch.out.isError && !noSuch.asked)
+        }
+
+        // Export: a file outside the usual places needs a yes, and nothing is written over.
+        let folder = fm.temporaryDirectory.appendingPathComponent("app-tool-\(UUID().uuidString)")
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: folder) }
+        let target = folder.appendingPathComponent("Sunday")
+        let written = target.appendingPathExtension(LibraryBundle.fileExtension)
+        let kept = await app(["action": "export", "presentations": [song.name], "path": target.path], allow: false)
+        check("app.export.asks", kept.asked && kept.out.isError && !fm.fileExists(atPath: written.path))
+        let exported = await app(["action": "export", "presentations": [song.name], "playlists": [pl.name], "path": target.path])
+        check("app.export", !exported.out.isError && fm.fileExists(atPath: written.path))
+        let twice = await app(["action": "export", "presentations": [song.name], "path": target.path])
+        check("app.export.notOver", twice.out.isError && !twice.asked)
+        let empty = await app(["action": "export", "path": target.path])
+        check("app.export.nothing", empty.out.isError)
+
+        // Duplicating.
+        let count = store.presentations.count
+        let copied = await app(["action": "duplicate", "kind": "presentation", "presentation": song.name])
+        check("app.duplicate.presentation", !copied.out.isError && store.presentations.count == count + 1
+              && store.presentations.contains { $0.name == "App Tool Song copy" })
+        let slideCopied = await app(["action": "duplicate", "kind": "slide", "presentation": song.name, "slide": 2])
+        check("app.duplicate.slide", !slideCopied.out.isError && store.presentation(song.id)?.ordered().map(\.slide.plainText) == ["one", "two", "two"])
+        let itemCopied = await app(["action": "duplicate", "kind": "playlist_item", "playlist": pl.name, "item": 1])
+        check("app.duplicate.item", !itemCopied.out.isError && store.playlist(pl.id)?.items.prefix(2).map(\.kind) == [.header("Start"), .header("Start")])
+        let lists = store.show.playlists.count
+        let listCopied = await app(["action": "duplicate", "kind": "playlist", "playlist": pl.name])
+        check("app.duplicate.playlist", !listCopied.out.isError && store.show.playlists.count == lists + 1)
+        let pastEnd = await app(["action": "duplicate", "kind": "slide", "presentation": song.name, "slide": 40])
+        check("app.duplicate.pastTheEnd", pastEnd.out.isError)
+
+        // Selecting.
+        let picked = await app(["action": "select", "presentation": song.name, "slide": 2])
+        check("app.select.slide", !picked.out.isError && ui.presentationID == song.id
+              && ui.selectedSlideID == store.presentation(song.id)?.ordered()[1].slide.id)
+        let itemPicked = await app(["action": "select", "playlist": pl.name, "item": 3])
+        check("app.select.item", !itemPicked.out.isError && ui.playlistID == pl.id && ui.itemIndex == 2 && ui.presentationID == song.id)
+        let neither = await app(["action": "select"])
+        check("app.select.nothing", neither.out.isError)
+
+        // Test patterns.
+        if let screen = store.show.screens.first {
+            let on = await app(["action": "test_pattern", "screen": screen.name, "pattern": "grid"])
+            check("app.pattern.on", !on.out.isError && TestPatterns.shared.active[screen.id] == .grid)
+            let all = await app(["action": "test_pattern", "pattern": "bars"])
+            check("app.pattern.all", !all.out.isError && store.show.screens.allSatisfy { TestPatterns.shared.active[$0.id] == .bars })
+            let off = await app(["action": "test_pattern", "pattern": "off"])
+            check("app.pattern.off", !off.out.isError && TestPatterns.shared.active.isEmpty)
+        }
+        let odd = await app(["action": "test_pattern", "pattern": "plaid"])
+        check("app.pattern.unknown", odd.out.isError)
+
+        // This Mac's preferences: read, changed, and nothing changed when one of them is wrong.
+        let keepMode = UserDefaults.standard.string(forKey: SlideDeckImport.modeKey)
+        let keepPanel = ui.playlistBinOpen
+        SlideDeckImport.mode = .pictures
+        let read = await app(["action": "preferences"])
+        check("app.preferences.read", !read.out.isError && read.out.text.contains("\"slides_import_as\":\"pictures\"")
+              && !read.out.text.contains(Connector.actsWithoutAskingKey))
+        let changed = await app(["action": "preferences", "set": ["slides_import_as": "text", "show_playlists": !keepPanel] as [String: Any]])
+        check("app.preferences.set", !changed.out.isError && SlideDeckImport.mode == .text && ui.playlistBinOpen == !keepPanel)
+        let mixed = await app(["action": "preferences", "set": ["slides_import_as": "pictures", "connectorActsWithoutAsking": true] as [String: Any]])
+        check("app.preferences.allOrNothing", mixed.out.isError && SlideDeckImport.mode == .text && !Connector.actsWithoutAsking)
+        ui.playlistBinOpen = keepPanel
+        if let keepMode { UserDefaults.standard.set(keepMode, forKey: SlideDeckImport.modeKey) } else { UserDefaults.standard.removeObject(forKey: SlideDeckImport.modeKey) }
+
+        // Deleting a presentation asks, by either tool.
+        var asked = false
+        let viaObject = await AssistantTools.run("delete_object", ["kind": "presentation", "id": song.name]) { _ in asked = true; return false }
+        check("app.deleteByObject.asks", asked && viaObject.isError && store.presentation(song.id) != nil)
+
+        store.editShow { $0.playlists = keepPlaylists }
+        (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex, ui.sidebar) = keepUI
+        TestPatterns.shared.clear()
     }
 
 }
