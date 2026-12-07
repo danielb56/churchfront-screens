@@ -71,8 +71,9 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   the old one. `Sources/CueScreens/Import/SlideDeckImport.swift`.
 - The Service tab, in Edit: a + under the service adds to it, under the selected item. Add song, Add slides
   (messages, announcements and the rest) and Add scripture each open a list of what the library already has,
-  narrowed as you type by name or by the words on the slides, with a button to make a new one; a header or
-  a placeholder is named before it goes in, with the header names the church already uses offered. A
+  narrowed as you type by name or by the words on the slides, with a button to make a new one; Add media
+  lists the media bin's pictures and videos the same way, or takes a file from disk, and puts one in as an
+  item of its own; a header or a placeholder is named before it goes in, with the header names the church already uses offered. A
   right-click on an item has Duplicate, which puts a copy under it (a presentation is copied too, so the
   copy can be changed on its own).
 - The connector can see. `get_picture` answers with a picture of a slide as it will look, of a screen as it

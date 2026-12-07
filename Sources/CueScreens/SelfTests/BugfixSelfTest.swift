@@ -1211,6 +1211,15 @@ enum BugfixSelfTest {
             Playlist(name: "Two", items: [PlaylistItem(kind: .header("Message")), PlaylistItem(kind: .placeholder("Later"))]),
         ]
         check("service.headers.byUse", ServiceItems.headerNames(in: services) == ["Message", "Worship"])
+        // Media: the bin's pictures and videos by name, sounds left out; one goes in as an item of its own.
+        let bin = [MediaRef(path: "/tmp/Welcome Loop.mp4", kind: .video), MediaRef(path: "/tmp/Baptism.jpg", kind: .image),
+                   MediaRef(path: "/tmp/Walk In.mp3", kind: .audio)]
+        check("service.media.all", ServiceMediaPicker.matches(bin, query: "").map(\.kind) == [.image, .video])
+        check("service.media.search", ServiceMediaPicker.matches(bin, query: "welcome").count == 1
+              && ServiceMediaPicker.matches(bin, query: "walk").isEmpty)
+        let picture = PlaylistItem(kind: .media(bin[1]))
+        ServiceItems.insert([picture], into: pl.id, after: a.id)
+        check("service.media.item", items().first(where: { $0.id == picture.id })?.kind == .media(bin[1]))
         check("service.headers.usual", ServiceItems.headerNames(in: []) == ["Pre-service", "Worship", "Message", "Response"])
         store.editShow { $0.playlists = keep }
     }

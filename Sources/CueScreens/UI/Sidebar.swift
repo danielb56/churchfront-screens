@@ -582,7 +582,8 @@ struct Sidebar: View {
 
     /// Under the service while editing: a + that adds to this service, below the selected item, or at the end
     /// when nothing is selected. A song, slides and scripture are picked from what the library has, with a way
-    /// to make a new one; a header and a placeholder are named first.
+    /// to make a new one; a picture or video is picked from the media bin or from disk; a header and a
+    /// placeholder are named first.
     private var serviceBar: some View {
         HStack {
             Menu {
@@ -590,6 +591,7 @@ struct Sidebar: View {
                     Button { addRequest = .song } label: { Label("Add song…", systemImage: "music.note") }
                     Button { addRequest = .slides } label: { Label("Add slides…", systemImage: "rectangle.on.rectangle") }
                     Button { addRequest = .scripture } label: { Label("Add scripture…", systemImage: "book") }
+                    Button { addRequest = .media } label: { Label("Add media…", systemImage: "photo") }
                     Divider()
                     Button { addRequest = .header } label: { Label("Add header…", systemImage: "rectangle.topthird.inset.filled") }
                     Button { addRequest = .placeholder } label: { Label("Add placeholder…", systemImage: "rectangle.dashed") }
@@ -600,7 +602,7 @@ struct Sidebar: View {
                 Button("New playlist") { newPlaylist() }
             } label: { Image(systemName: "plus") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Add to this service: a song, slides, scripture, a header, a placeholder or imported files")
+            .help("Add to this service: a song, slides, scripture, a picture or video, a header, a placeholder or imported files")
             .popover(item: $addRequest, arrowEdge: .trailing) { what in addPopover(what) }
             Spacer()
             if let pl = currentPlaylist {
@@ -627,6 +629,8 @@ struct Sidebar: View {
             ServiceAddPicker(what: what, inService: inService, add: addExisting,
                              makeNew: { kind in addRequest = nil; addNew { NewItems.presentation(kind) } },
                              done: { addRequest = nil })
+        case .media:
+            ServiceMediaPicker(add: addMedia, chooseFile: { addRequest = nil; chooseMedia() }, done: { addRequest = nil })
         case .header, .placeholder:
             ServiceNamePrompt(what: what, suggestions: what == .header ? ServiceItems.headerNames(in: store.show.playlists) : [],
                               add: { name in
@@ -635,6 +639,26 @@ struct Sidebar: View {
                               },
                               cancel: { addRequest = nil })
         }
+    }
+
+    /// Puts a picture or video in the service as an item of its own: clicked, it shows on the media layer.
+    private func addMedia(_ m: MediaRef) {
+        guard let pl = currentPlaylist, ui.allows(.editPlaylist) else { return }
+        let placed = ServiceItems.insert([PlaylistItem(kind: .media(m))], into: pl.id, after: lastAdded ?? selectedItem)
+        if let id = placed.last { lastAdded = id }
+    }
+
+    /// Pictures and videos chosen from disk go in the media bin, then in the service.
+    private func chooseMedia() {
+        guard currentPlaylist != nil, ui.allows(.editPlaylist) else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.image, .movie]
+        guard panel.runModal() == .OK else { return }
+        let refs = panel.urls.compactMap { MediaLibrary.ref($0.path) }
+        let fresh = refs.filter { r in !store.show.media.contains { $0.path == r.path } }
+        if !fresh.isEmpty { store.editShow { $0.media += fresh } }
+        for m in refs { addMedia(m) }
     }
 
     /// Puts a presentation the library already has in the service. The same one can go in more than once (a
@@ -1096,7 +1120,7 @@ extension ServiceItems {
 
 /// What the Service tab's + can add.
 enum ServiceAdd: String, Identifiable {
-    case song, slides, scripture, header, placeholder
+    case song, slides, scripture, media, header, placeholder
     var id: String { rawValue }
 
     /// The library's types a picker lists. Slides are everything that isn't a song or scripture.
@@ -1105,7 +1129,7 @@ enum ServiceAdd: String, Identifiable {
         case .song: [.song]
         case .slides: [.message, .announcement, .other]
         case .scripture: [.scripture]
-        case .header, .placeholder: []
+        case .media, .header, .placeholder: []
         }
     }
 }
@@ -1189,6 +1213,72 @@ struct ServiceAddPicker: View {
                     }
                     .fixedSize()
                 }
+                Spacer()
+                Button("Done", action: done).keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(12).frame(width: 340)
+        .onAppear { searching = true }
+    }
+}
+
+/// The Service tab's picker for a picture or video: the media bin, narrowed as you type, each added with a
+/// click as an item of its own, and a way to choose a file that isn't in the bin yet.
+struct ServiceMediaPicker: View {
+    var add: (MediaRef) -> Void
+    var chooseFile: () -> Void
+    var done: () -> Void
+    var store = Store.shared
+    @State private var query = ""
+    @State private var hovered: UUID?
+    @FocusState private var searching: Bool
+
+    /// The bin's pictures and videos whose name holds the search, by name.
+    static func matches(_ all: [MediaRef], query: String) -> [MediaRef] {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return all.filter { ($0.kind == .image || $0.kind == .video) && (q.isEmpty || $0.name.localizedCaseInsensitiveContains(q)) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    var body: some View {
+        let found = Self.matches(store.show.media, query: query)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Add a picture or video").font(Brand.font(13, .semibold))
+            TextField("Search the media bin", text: $query).textFieldStyle(.roundedBorder).focused($searching)
+                .onSubmit { if let first = found.first { add(first); query = "" } }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(found) { m in
+                        Button { add(m) } label: {
+                            HStack(spacing: 8) {
+                                Group {
+                                    if let still = AdjustedImages.shared.image(m, size: canvasSize, scale: 0.25) {
+                                        Image(nsImage: still).resizable().aspectRatio(contentMode: .fill)
+                                    } else { Color.black }
+                                }
+                                .frame(width: 48, height: 27).clipShape(RoundedRectangle(cornerRadius: 3))
+                                Text(m.name).font(Brand.font(13)).lineLimit(1)
+                                Spacer(minLength: 6)
+                                Image(systemName: m.kind == .video ? "film" : "photo").font(.system(size: 11)).foregroundStyle(Brand.dim)
+                            }
+                            .padding(.vertical, 4).padding(.horizontal, 6)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(hovered == m.id ? Brand.raised : Color.clear))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { inside in hovered = inside ? m.id : (hovered == m.id ? nil : hovered) }
+                        .help("Add to this service")
+                    }
+                    if found.isEmpty {
+                        Text(query.trimmingCharacters(in: .whitespaces).isEmpty ? "The media bin has no pictures or videos yet." : "Nothing matches \"\(query.trimmingCharacters(in: .whitespaces))\".")
+                            .font(Brand.font(12)).foregroundStyle(Brand.dim).padding(6)
+                    }
+                }
+            }
+            .frame(height: 260)
+            Divider()
+            HStack {
+                Button("Choose a file…", action: chooseFile)
                 Spacer()
                 Button("Done", action: done).keyboardShortcut(.cancelAction)
             }
