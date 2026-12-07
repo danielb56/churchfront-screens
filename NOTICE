@@ -40,3 +40,7 @@ Builds of HSHWVersion also include the Berean Standard Bible (Resources/Bibles/B
 bereanbible.com, bsb.txt) and the World English Bible (Resources/Bibles/WEB.json, from
 ebible.org, engwebp_vpl.txt). Their publishers have dedicated both texts to the public domain.
 "World English Bible" is a trademark of eBible.org.
+
+Builds of HSHWVersion also include the Figtree typeface (Resources/Fonts), Copyright 2022 The
+Figtree Project Authors (https://github.com/erikdkennedy/figtree), under the SIL Open Font
+License, Version 1.1. The licence is in Resources/Fonts/OFL.txt.

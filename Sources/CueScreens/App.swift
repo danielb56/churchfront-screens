@@ -7,6 +7,7 @@ import AppKit
 enum Launch {
     static func main() {
         let args = CommandLine.arguments
+        AppFonts.register()
         if args.contains("--screens-guard") { runScreensGuard() }
         if args.contains("--screens-engine") { ScreensEngine.run() }
         CueScreensApp.main()
@@ -374,13 +375,30 @@ struct CueScreensCommands: Commands {
             Button("Next Slide (Right Arrow or Space)") { Live.shared.perform(.next, source: "menu") }
             Button("Previous Slide (Left Arrow)") { Live.shared.perform(.previous, source: "menu") }
             Divider()
-            Button("Next Item") { Live.shared.perform(.nextItem) }.keyboardShortcut(.downArrow, modifiers: [.command])
-            Button("Previous Item") { Live.shared.perform(.previousItem) }.keyboardShortcut(.upArrow, modifiers: [.command])
+            Button("Next Item") { ItemKeys.step(forward: true) }.keyboardShortcut(.downArrow, modifiers: [.command])
+            Button("Previous Item") { ItemKeys.step(forward: false) }.keyboardShortcut(.upArrow, modifiers: [.command])
             Divider()
             Button("Clear All") { Live.shared.perform(.clearAll) }
                 .keyboardShortcut(.delete, modifiers: [.command, .shift])     // F1 too, from anywhere
             Button("Clear to Logo") { Live.shared.perform(.clearToLogo) }
         }
+    }
+}
+
+/// Command with the up or down arrow goes to the service item before or after. While words are being typed
+/// the keys stay with the text (the start or end of it, as in any text box), and while a presentation is
+/// open for editing they do nothing: neither may put a slide on the screens.
+@MainActor
+enum ItemKeys {
+    static func goesLive(typing: Bool, editing: Bool) -> Bool { !typing && !editing }
+
+    static func step(forward: Bool) {
+        let text: NSTextView? = StandardEdit.textResponder
+        guard goesLive(typing: text != nil, editing: UIState.shared.editing) else {
+            if forward { text?.moveToEndOfDocument(nil) } else { text?.moveToBeginningOfDocument(nil) }
+            return
+        }
+        Live.shared.perform(forward ? .nextItem : .previousItem)
     }
 }
 

@@ -662,10 +662,9 @@ struct ScriptureItemPanel: View {
                     ItemPanelCard {
                         HStack(spacing: 14) {
                             ItemPanelSlides(presentation: presentation)
-                            Text(canEdit ? "To reword a verse, break it over two slides or move the words, open the slides."
-                                         : "Show mode has editing slides locked.")
-                                .font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
-                                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 300, alignment: .leading)
+                            if !canEdit {
+                                Text("Locked in Show mode").font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
+                            }
                             Spacer(minLength: 12)
                             PillButton(title: "Edit scripture slides", height: Signal.controlLG) { editSlides() }
                                 .disabled(!canEdit).opacity(canEdit ? 1 : 0.4)
@@ -864,7 +863,7 @@ struct MediaItemPanel: View {
 
     /// How a media item plays, in a line.
     static func summary(_ m: MediaRef) -> String {
-        guard m.kind == .video else { return "It stays up until something else is shown." }
+        guard m.kind == .video else { return "" }
         let end: String
         switch m.endBehavior {
         case .loop: end = "loops when it ends"
@@ -892,7 +891,9 @@ struct MediaItemPanel: View {
                         still(media).frame(width: 132, height: 74)
                             .clipShape(RoundedRectangle(cornerRadius: 4))
                             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Signal.line, lineWidth: 1))
-                        Text(Self.summary(media)).font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
+                        if media.kind == .video {
+                            Text(Self.summary(media)).font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
+                        }
                         Spacer(minLength: 12)
                         VStack(alignment: .trailing, spacing: 6) {
                             PrimaryButton(title: Self.editTitle(media.kind), icon: "pencil", height: Signal.controlLG) {

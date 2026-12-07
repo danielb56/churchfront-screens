@@ -562,7 +562,7 @@ struct SlideGrid: View {
                           editing: Binding(get: { renamingTitle == p.id }, set: { renamingTitle = $0 ? p.id : nil }))
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { if renamingTitle != p.id, ui.allows(.editLibrary) { renamingTitle = p.id } }
-                .help("Double-click to rename")
+                .help("Name")
         }
     }
 

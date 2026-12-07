@@ -1965,7 +1965,7 @@ enum BugfixSelfTest {
         var added = third.wrappedValue
         added.groups[0].slides.append(.text("fourth"))
         third.wrappedValue = added
-        let acrossWaiting = store.holds(b, in: song.id) && store.holds(c, in: song.id) && store.heldCount(in: song.id) == 2
+        let acrossWaiting = store.holds(b, in: song.id) && store.holds(c, in: song.id) && store.heldCount(in: song.id) == 3
         let libraryAsWas = saved(1) == "two, first half" && saved(2) == "second half" && saved(3) == "fourth"
         let shownAsTyped = seen(1) == "two, waiting" && seen(2) == "third, waiting"
         store.saveHeldSlides()
@@ -1987,6 +1987,38 @@ enum BugfixSelfTest {
         ui.mode = .operate
         check("save.showMode", !ui.editing && store.heldSlides == nil && saved(1) == "two, waiting")
         ui.mode = keepMode
+
+        // A slide added since the last Save counts as not saved: Revert, or leaving, takes it out again.
+        ui.editing = true
+        let countBefore: Int = store.presentation(song.id)?.groups.first?.slides.count ?? 0
+        let fresh: Slide = .text("")
+        var plus = editor.wrappedValue
+        plus.groups[0].slides.append(fresh)
+        editor.wrappedValue = plus
+        let countedNew: Bool = store.heldCount(in: song.id) == 1 && store.holds(fresh.id, in: song.id)
+        let onNew = store.binding(song.id, editing: fresh.id)
+        var typedNew = onNew.wrappedValue
+        put("typed on the new one", in: &typedNew.groups[0].slides[countBefore])
+        onNew.wrappedValue = typedNew
+        let stillOne: Bool = store.heldCount(in: song.id) == 1
+        store.dropHeldSlides()
+        let countReverted: Int = store.presentation(song.id)?.groups.first?.slides.count ?? 0
+        check("save.added.reverts", countedNew && stillOne && countReverted == countBefore && store.heldSlides == nil)
+        var plusLeft = editor.wrappedValue
+        plusLeft.groups[0].slides.append(.text(""))
+        editor.wrappedValue = plusLeft
+        ui.editing = false
+        let countLeft: Int = store.presentation(song.id)?.groups.first?.slides.count ?? 0
+        check("save.added.leaving", countLeft == countBefore && store.heldSlides == nil)
+        // Saved, it stays.
+        ui.editing = true
+        var plusKept = editor.wrappedValue
+        plusKept.groups[0].slides.append(.text("kept"))
+        editor.wrappedValue = plusKept
+        let savedNew: Bool = store.saveHeldSlides()
+        ui.editing = false
+        let countKept: Int = store.presentation(song.id)?.groups.first?.slides.count ?? 0
+        check("save.added.kept", savedNew && countKept == countBefore + 1 && store.heldSlides == nil)
 
         // A duplicate in a service becomes a presentation of its own when its slide is saved, not while it is typed.
         let first = PlaylistItem(kind: .presentation(song.id))
@@ -2323,7 +2355,21 @@ enum BugfixSelfTest {
 
         // A small window drops the top bar's name first, then its clock, then the words beside icons.
         let fits: [[Bool]] = Toolbar.Fit.allCases.map { [$0.name, $0.clock, $0.words] }
-        check("toolbar.fit", fits == [[true, true, true], [false, true, true], [false, false, true], [false, false, false]])
+        let tighter: Bool = Toolbar.Fit.tight.gap < Toolbar.Fit.icons.gap && Toolbar.Fit.tight.edge < Toolbar.Fit.icons.edge
+        check("toolbar.fit", tighter && fits == [[true, true, true], [false, true, true], [false, false, true], [false, false, false], [false, false, false]])
+        // Command with the up or down arrow never puts a slide on the screens while words are being typed
+        // or a presentation is open for editing.
+        let keysHeld: Bool = !ItemKeys.goesLive(typing: true, editing: false) && !ItemKeys.goesLive(typing: false, editing: true)
+        check("keys.item.notWhileTyping", keysHeld && ItemKeys.goesLive(typing: false, editing: false))
+        // Figtree comes with the app, so its bold is a different drawing from its regular.
+        let regular: NSFont? = NSFontManager.shared.font(withFamily: "Figtree", traits: [], weight: 5, size: 40)
+        let bold: NSFont? = NSFontManager.shared.font(withFamily: "Figtree", traits: [], weight: 9, size: 40)
+        let sample: NSString = "Bold or regular"
+        let regularWidth: CGFloat = regular.map { sample.size(withAttributes: [.font: $0]).width } ?? 0
+        let boldWidth: CGFloat = bold.map { sample.size(withAttributes: [.font: $0]).width } ?? 0
+        check("fonts.figtree.weights", AppFonts.ready && regularWidth > 0 && boldWidth > regularWidth + 1)
+        // A picture's panel says nothing under it; a video's says what its sound and ending are set to.
+        check("panel.picture.quiet", MediaItemPanel.summary(MediaRef(path: "/tmp/quiet.png", kind: .image)).isEmpty)
 
         // A new message, announcement or set of slides is one plain group: Slide 1, Slide 2, with no title or
         // point sections. A song's sections and a slide's own label are still named.

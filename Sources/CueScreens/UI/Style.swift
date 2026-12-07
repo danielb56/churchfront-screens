@@ -41,8 +41,11 @@ enum Signal {
     static let rXS: CGFloat = 2, rSM: CGFloat = 4, rMD: CGFloat = 6, rLG: CGFloat = 10
     static let controlSM: CGFloat = 28, controlMD: CGFloat = 36, controlLG: CGFloat = 44
 
-    // Type. Figtree only; system monospace for data.
-    static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .custom("Figtree", size: size).weight(weight) }
+    // Type. Figtree only; system monospace for data. Should Figtree be missing, the system font, which
+    // still draws every weight.
+    static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        AppFonts.ready ? .custom("Figtree", size: size).weight(weight) : .system(size: size, weight: weight)
+    }
     static let title = sans(28, .bold)          // ALL CAPS, five words at most
     static let heading = sans(20, .bold)
     static let subheading = sans(16, .semibold)
@@ -159,7 +162,7 @@ final class UIState {
     var presentationID: UUID? {
         didSet {
             // Leaving a presentation lets its unsaved slide go.
-            if let h = Store.shared.heldSlides, h.presentation != presentationID { Store.shared.heldSlides = nil }
+            if let h = Store.shared.heldSlides, h.presentation != presentationID { Store.shared.dropHeldSlides() }
             // A panel open on a service item closes when the window moves to another presentation.
             if let open = itemPanel, let item = Store.shared.playlist(playlistID)?.items.first(where: { $0.id == open }),
                case .presentation(let shown) = item.kind, shown != presentationID {

@@ -84,7 +84,8 @@ struct SlidePanel: View {
                         Text("ON AIR").font(Signal.sans(10, .bold)).tracking(1.2).foregroundStyle(Signal.program)
                     }
                 }
-                HeldSlideBar(slide: sid, presentation: p.id)
+                // The editor, when open, has Save and Revert in its own header.
+                if !ui.editing { HeldSlideBar(slide: sid, presentation: p.id) }
                 words(p, ps)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -100,7 +101,7 @@ struct SlidePanel: View {
             }
             .id(sid)
         } else {
-            Text("Click a slide to see what it does")
+            Text("No slide selected")
                 .font(Signal.sans(13)).foregroundStyle(Signal.inkSubtle)
         }
     }

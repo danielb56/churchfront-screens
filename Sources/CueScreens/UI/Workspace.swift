@@ -101,12 +101,13 @@ struct Toolbar: View {
 
     var body: some View {
         // A small window has no room for all of it. What goes first is what the operator needs least: the
-        // app's name, then the clock, then the words beside icons. The buttons all stay.
+        // app's name, then the clock, then the words beside icons, then the gaps. The buttons all stay.
         ViewThatFits(in: .horizontal) {
             bar(.all)
             bar(.noName)
             bar(.noClock)
             bar(.icons)
+            bar(.tight)
         }
         .frame(height: 48)
         .background { ZStack { Signal.chrome; TitleBarArea() } }    // drag to move, double click to zoom
@@ -114,43 +115,50 @@ struct Toolbar: View {
 
     /// How much of the top bar is shown, from all of it down to its buttons alone.
     enum Fit: Int, CaseIterable {
-        case all, noName, noClock, icons
+        case all, noName, noClock, icons, tight
         var name: Bool { self == .all }
         var clock: Bool { rawValue < Fit.noClock.rawValue }
         var words: Bool { rawValue < Fit.icons.rawValue }
+        /// The space between neighbours, and at the bar's right end.
+        var gap: CGFloat { self == .tight ? 7 : 12 }
+        var edge: CGFloat { self == .tight ? 8 : 14 }
     }
 
     private func bar(_ fit: Fit) -> some View {
         HStack(spacing: 0) {
-            HStack(spacing: 12) {
-                HStack(spacing: 7) {
-                    CueScreensLogo().frame(width: 18, height: 19)
-                    if fit.name {
-                        Text("SCREENS").font(Signal.sans(13, .bold)).tracking(13 * 0.09)   // the logo says Churchfront
+            HStack(spacing: fit.gap) {
+                if fit == .tight {
+                    ModeSwitch().padding(.leading, 76)      // the narrowest window: the logo makes way too
+                } else {
+                    HStack(spacing: 7) {
+                        CueScreensLogo().frame(width: 18, height: 19)
+                        if fit.name {
+                            Text("SCREENS").font(Signal.sans(13, .bold)).tracking(13 * 0.09)   // the logo says Churchfront
+                        }
                     }
+                    .padding(.leading, 76)          // clear of the window buttons
+                    Hairline(vertical: true).frame(height: 16)
+                    ModeSwitch()
                 }
-                .padding(.leading, 76)          // clear of the window buttons
-                Hairline(vertical: true).frame(height: 16)
-                ModeSwitch()                    // always here, so it never moves
                 if ui.mode == .operate { CustomizeShowButton() }
                 lookMenu(caption: fit.words).showGate(.lookMenu, compact: true)
             }
             .fixedSize()
-            Spacer(minLength: fit.words ? 16 : 8)
+            Spacer(minLength: fit.words ? 16 : (fit == .tight ? 4 : 8))
             transport
-            Spacer(minLength: fit.words ? 16 : 8)
-            HStack(spacing: 12) {
+            Spacer(minLength: fit.words ? 16 : (fit == .tight ? 4 : 8))
+            HStack(spacing: fit.gap) {
                 paneButtons
                 Hairline(vertical: true).frame(height: 16)
                 monitorsButton.showGate(.monitors, compact: true)
                 screensButton(word: fit.words).showGate(.screensButton, compact: true)
-                outputs.showGate(.outputsSwitch, compact: true)
+                outputs(word: fit != .tight).showGate(.outputsSwitch, compact: true)
                 if fit.clock {
                     Text(StageItemView.clock("h:mm:ss").string(from: live.now)).font(Brand.mono(13, .semibold))
                         .foregroundStyle(Brand.dim).frame(width: 74, alignment: .trailing)
                 }
                 SettingsLink { Image(systemName: "slider.horizontal.3").foregroundStyle(Brand.dim) }
-                    .buttonStyle(.plain).help("Settings").padding(.trailing, 14)
+                    .buttonStyle(.plain).help("Settings").accessibilityLabel("Settings").padding(.trailing, fit.edge)
             }
             .fixedSize()
         }
@@ -252,15 +260,15 @@ struct Toolbar: View {
             Image(systemName: icon).font(.system(size: 10)).foregroundStyle(Signal.inkMuted)
                 .frame(width: 28, height: 28).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(help)
+        .buttonStyle(.plain).help(help).accessibilityLabel(help)
     }
 
-    private var outputs: some View {
-        SignalSwitch(label: "Outputs", isOn: Binding(get: { live.showScreens }, set: { v in
+    private func outputs(word: Bool) -> some View {
+        SignalSwitch(label: word ? "Outputs" : "", isOn: Binding(get: { live.showScreens }, set: { v in
             live.showScreens = v
             OutputWindows.shared.sync()
         }))
-        .help("Outputs on or off (Command 1)")
+        .help("Outputs on or off (Command 1)").accessibilityLabel("Outputs")
     }
 }
 
@@ -749,7 +757,7 @@ struct CustomizeShowButton: View {
         Button {
             if ui.customizingShow { ui.finishCustomizing() } else { ui.customizeShowMode() }
         } label: {
-            Image(systemName: "slider.horizontal.below.square.and.square")
+            Image(systemName: "rectangle.3.group")
                 .font(.system(size: 12))
                 .foregroundStyle(ui.customizingShow ? Signal.warning : Signal.inkMuted)
                 .frame(width: 26, height: 24).contentShape(Rectangle())

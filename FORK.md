@@ -104,6 +104,17 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   and in a small window the header folds to three short rows; it takes the width it is given and no more,
   so it no longer pushes its column wider and shifts what is under it. The top bar does the same in a small
   window: the app's name goes first, then the clock, then the words beside icons (`Toolbar.Fit`). `Sources/CueScreens/UI/SlideDraft.swift`.
+- Figtree, the app's typeface and the usual one for slides, now comes with the app (`Resources/Fonts`, under
+  the SIL Open Font License) and is registered at launch (`AppFonts`). Before, a Mac without Figtree
+  installed drew another font and none of the weights: nothing was semibold or bold in the window, and Bold
+  did nothing to slide words set in Figtree. `Signal.sans` falls back to the system font if it is ever missing.
+- Command with the up or down arrow (next and previous service item) no longer puts a slide on the screens
+  while words are being typed or a presentation is open for editing (`ItemKeys`).
+- A slide added in the editor is saved at once so it can be worked on, but counts as not saved: Revert, or
+  leaving without Save, takes it out again (`HeldSlides.added`).
+- The top bar has one more step for the narrowest window (`Toolbar.Fit.tight`): smaller gaps, no logo, and the
+  Outputs switch without its word. The Customise Show mode button, which drew nothing, has an icon. The box
+  being typed in on a slide is solid, so the slide's own copy of the words no longer shows through it.
 - Resting the pointer on something says its name in a few words ("Next slide (Space)", "Media", "Save"),
   not a sentence about it (`HoverName` holds the rule). Icon buttons that said nothing now say what they are.
   The grey lines that explained a control under it are gone from the Show and Edit screens, the item panels

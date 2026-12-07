@@ -8,10 +8,16 @@ import SwiftUI
 /// Changes wait across the slides of one presentation: moving to another slide, or adding one, leaves what
 /// is waiting where it is, and Save keeps all of it at once. Leaving the presentation (closing its editor,
 /// opening another, switching to Show mode) without Save lets it all go. A change to anything else (a slide
-/// added or moved, the name, the look) is saved as it is made.
+/// moved, the name, the look) is saved as it is made. So is a new slide, so that it can be worked on, but it
+/// counts as not saved: Revert, or leaving without Save, takes it out again.
 struct HeldSlides: Equatable {
     var presentation: UUID
     var slides: [UUID: Slide]
+    /// Slides added since the last Save.
+    var added: Set<UUID> = []
+
+    /// Every slide Save would keep: the changed ones and the new ones.
+    var all: Set<UUID> { Set(slides.keys).union(added) }
 
     /// What the Save bar says for this many waiting slides.
     static func label(_ count: Int) -> String { count > 1 ? "\(count) slides not saved" : "Not saved" }
@@ -37,13 +43,13 @@ extension Store {
     /// True while this slide has changes that Save would keep.
     func holds(_ slide: UUID, in presentation: UUID) -> Bool {
         guard let h = heldSlides, h.presentation == presentation else { return false }
-        return h.slides[slide] != nil
+        return h.all.contains(slide)
     }
 
     /// How many slides of this presentation have changes that Save would keep.
     func heldCount(in presentation: UUID) -> Int {
         guard let h = heldSlides, h.presentation == presentation else { return 0 }
-        return h.slides.count
+        return h.all.count
     }
 
     // MARK: Changing
@@ -57,27 +63,39 @@ extension Store {
         guard let saved = presentation(new.id) else { return }
         let before = shown(saved)
         guard new != before else { return }
-        let waiting: [UUID: Slide] = heldSlides?.presentation == new.id ? (heldSlides?.slides ?? [:]) : [:]
+        let held: HeldSlides? = heldSlides?.presentation == new.id ? heldSlides : nil
+        let waiting: [UUID: Slide] = held?.slides ?? [:]
+        let added: Set<UUID> = held?.added ?? []
         if let s = Self.oneSlideChanged(from: before, to: new), s.id == focus || waiting[s.id] != nil {
             let was = Self.place(of: s.id, in: saved).map { saved.groups[$0.group].slides[$0.slide] }
             var next = waiting
             // Typed back to what was saved, it no longer waits.
             if was == s { next.removeValue(forKey: s.id) } else { next[s.id] = s }
-            heldSlides = next.isEmpty ? nil : HeldSlides(presentation: new.id, slides: next)
+            hold(new.id, next, added)
             return
         }
         var out = new
-        if !waiting.isEmpty {
-            var still: [UUID: Slide] = [:]
-            for (id, slide) in waiting {
-                guard let at = Self.place(of: id, in: new), new.groups[at.group].slides[at.slide] == slide,
-                      let old = Self.place(of: id, in: saved) else { continue }
-                out.groups[at.group].slides[at.slide] = saved.groups[old.group].slides[old.slide]
-                still[id] = slide
-            }
-            heldSlides = still.isEmpty ? nil : HeldSlides(presentation: new.id, slides: still)
+        var still: [UUID: Slide] = [:]
+        for (id, slide) in waiting {
+            guard let at = Self.place(of: id, in: new), new.groups[at.group].slides[at.slide] == slide,
+                  let old = Self.place(of: id, in: saved) else { continue }
+            out.groups[at.group].slides[at.slide] = saved.groups[old.group].slides[old.slide]
+            still[id] = slide
         }
+        // When all the change did was add slides, they are new, and stay new until Save. (A slide split in
+        // two, or anything else that also changed what was there, is simply saved.)
+        let had: Set<UUID> = Set(before.groups.flatMap { $0.slides.map(\.id) })
+        let now: Set<UUID> = Set(new.groups.flatMap { $0.slides.map(\.id) })
+        var rest: Presentation = new
+        for gi in rest.groups.indices { rest.groups[gi].slides.removeAll { !had.contains($0.id) } }
+        let fresh: Set<UUID> = rest == before ? now.subtracting(had) : []
+        hold(new.id, still, added.union(fresh).intersection(now))
         update(out)
+    }
+
+    private func hold(_ presentation: UUID, _ slides: [UUID: Slide], _ added: Set<UUID>) {
+        let nothing: Bool = slides.isEmpty && added.isEmpty
+        heldSlides = nothing ? nil : HeldSlides(presentation: presentation, slides: slides, added: added)
     }
 
     /// Save: every waiting slide goes into the library. False when nothing was waiting.
@@ -95,13 +113,20 @@ extension Store {
                 }
             }
         }
-        guard any else { return false }
+        // New slides are in the library already; Save only stops counting them as new.
+        guard any else { return !h.added.isEmpty }
         update(p)
         return true
     }
 
-    /// Lets every waiting slide go, so each is as it was saved.
-    func dropHeldSlides() { heldSlides = nil }
+    /// Lets every waiting slide go, so each is as it was saved, and takes out the slides added since then.
+    func dropHeldSlides() {
+        guard let h = heldSlides else { return }
+        heldSlides = nil
+        guard !h.added.isEmpty, var p = presentation(h.presentation) else { return }
+        for gi in p.groups.indices { p.groups[gi].slides.removeAll { h.added.contains($0.id) } }
+        update(p)
+    }
 
     // MARK: Telling what changed
 

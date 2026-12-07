@@ -973,7 +973,7 @@ struct ServiceHeader: View {
                 .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised.opacity(0.6)))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(target.map { help + ": " + ($0.date.map(Self.dateText) ?? $0.name) } ?? help)
+        .buttonStyle(.plain).help(target.map { help + ": " + $0.name } ?? help)
     }
 }
 

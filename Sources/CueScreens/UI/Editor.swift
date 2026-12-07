@@ -367,6 +367,7 @@ struct EditorView: View {
                 // The steps that led here go too: an Undo after it would otherwise save them unasked.
                 store.dropHeldSlides()
                 undoStack = []; redoStack = []
+                keepSelectionValid()
                 restoring = true
             }
             .help("Put the slides back")

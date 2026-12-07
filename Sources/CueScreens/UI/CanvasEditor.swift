@@ -241,7 +241,8 @@ struct SlideCanvasEditor: View {
                                    align: st.hAlign == .center ? .center : (st.hAlign == .trailing ? .right : .left),
                                    lineSpacing: st.lineSpacing * s, vAlign: st.vAlign, autoFocus: true,
                                    onEnd: { commitText() })
-                        .background(Color.black.opacity(0.88))
+                        // Solid, so the slide's own drawing of these words doesn't show through as a second copy.
+                        .background(Color.black)
                         .overlay(Rectangle().stroke(Signal.accent, lineWidth: 2))
                         .frame(width: max(120, b.w * s), height: max(40, b.h * s))
                         .position(x: (b.x + b.w / 2) * s, y: (b.y + b.h / 2) * s)
