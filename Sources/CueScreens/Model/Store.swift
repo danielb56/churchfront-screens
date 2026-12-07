@@ -277,6 +277,8 @@ final class Store {
 
     func update(_ p: Presentation) {
         var p = p
+        // A change made through a duplicated service item is saved as a version of its own.
+        if let own = Versions.ownVersion(of: p, in: self) { p = own }
         p.modified = Date()
         if let i = presentations.firstIndex(where: { $0.id == p.id }) {
             let old = presentations[i]

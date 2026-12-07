@@ -49,6 +49,7 @@ enum BugfixSelfTest {
             await importLinesPerSlide(check)
             await appToolMore(check)
             biblePicking(check)
+            await versions(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1159,7 +1160,7 @@ enum BugfixSelfTest {
     }
 
     // The Service tab's + and Duplicate: a new item goes under the one given or at the end, a presentation isn't
-    // put in twice, and a duplicated presentation is a copy of its own, placed under the original.
+    // put in twice by the +, and a duplicated presentation is the same one again, placed under the original.
     private static func serviceItems(_ check: (String, Bool) -> Void) {
         let store = Store.shared
         let keep = store.show.playlists
@@ -1186,12 +1187,12 @@ enum BugfixSelfTest {
         var copied: Presentation?
         if now.indices.contains(under), case .presentation(let id) = now[under].kind { copied = store.presentation(id) }
         check("service.duplicate.under", copyID != nil && now.indices.contains(under) && now[under].id == copyID)
-        check("service.duplicate.ownCopy", store.presentations.count == count + 1 && copied != nil && copied?.id != song.id
-              && copied?.name == "Service Item Song copy" && copied?.groups.first?.slides.first?.plainText == "one")
+        check("service.duplicate.sameOne", store.presentations.count == count && copied?.id == song.id
+              && now.indices.contains(under) && now[under].forksOnEdit == true)
         let headerCopy = ServiceItems.duplicate(a.id, in: pl.id)
         let startHeaders = items().prefix(2)
         check("service.duplicate.header", headerCopy != nil && startHeaders.map(\.kind) == [.header("Start"), .header("Start")]
-              && startHeaders.last?.id == headerCopy && store.presentations.count == count + 1)
+              && startHeaders.last?.id == headerCopy && startHeaders.last?.forksOnEdit == nil && store.presentations.count == count)
         check("service.duplicate.gone", ServiceItems.duplicate(UUID(), in: pl.id) == nil)
 
         // The picker: a song already in the service can go in again, the library is narrowed by name or by the
@@ -1331,7 +1332,7 @@ enum BugfixSelfTest {
         let count = store.presentations.count
         let copied = await app(["action": "duplicate", "kind": "presentation", "presentation": song.name])
         check("app.duplicate.presentation", !copied.out.isError && store.presentations.count == count + 1
-              && store.presentations.contains { $0.name == "App Tool Song copy" })
+              && store.presentations.contains { $0.name == "App Tool Song 2" })
         let slideCopied = await app(["action": "duplicate", "kind": "slide", "presentation": song.name, "slide": 2])
         check("app.duplicate.slide", !slideCopied.out.isError && store.presentation(song.id)?.ordered().map(\.slide.plainText) == ["one", "two", "two"])
         let itemCopied = await app(["action": "duplicate", "kind": "playlist_item", "playlist": pl.name, "item": 1])
@@ -1615,6 +1616,146 @@ enum BugfixSelfTest {
         ServiceItems.scriptureTarget = nil
         store.editShow { $0.playlists.removeAll { $0.id == pl.id } }
         (ui.playlistID, ui.itemIndex) = keepUI
+    }
+
+    // Versions: a duplicated service item is the same presentation until it is changed through that item, when
+    // it becomes one of its own under a numbered name. Changes from the original item, the library, the
+    // connector, or to things that aren't the words (the key) leave it shared. Copies from before are tidied,
+    // and the add panel's delete takes a presentation out of the library.
+    private static func versions(_ check: (String, Bool) -> Void) async {
+        let store = Store.shared, ui = UIState.shared
+        let keepUI = (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex, ui.sidebar)
+        let keepPlaylists = store.show.playlists
+        check("versions.numbered", Versions.numbered("Grace", among: ["Grace"]) == "Grace 2"
+              && Versions.numbered("Grace", among: ["grace", "Grace 2"]) == "Grace 3"
+              && Versions.numbered("Grace 2", among: ["Grace", "Grace 2"]) == "Grace 3"
+              && Versions.numbered("Psalm 23", among: ["Psalm 23"]) == "Psalm 23 2")
+
+        let song = Presentation(name: "Version Test Song", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("one"), .text("two")])])
+        store.update(song)
+        let first = PlaylistItem(kind: .presentation(song.id))
+        let pl = Playlist(name: "Version Test Service", items: [PlaylistItem(kind: .header("Start")), first])
+        store.editShow { $0.playlists.append(pl) }
+        func items() -> [PlaylistItem] { store.playlist(pl.id)?.items ?? [] }
+        func holds(_ item: PlaylistItem?) -> UUID? {
+            if let item, case .presentation(let id) = item.kind { return id }
+            return nil
+        }
+        func words(_ id: UUID?, _ slide: Int) -> String? {
+            guard let id, let p = store.presentation(id), p.groups.first?.slides.indices.contains(slide) == true else { return nil }
+            return p.groups[0].slides[slide].plainText
+        }
+        func select(_ index: Int) {
+            ui.sidebar = .playlists
+            ui.playlistID = pl.id
+            ui.presentationID = song.id
+            ui.itemIndex = index
+        }
+        func change(_ body: (inout Presentation) -> Void) {
+            guard var p = store.presentation(song.id) else { return }
+            body(&p)
+            store.update(p)
+        }
+        let count = store.presentations.count
+        let dup = ServiceItems.duplicate(first.id, in: pl.id)
+        guard dup != nil, items().count == 3 else {
+            check("versions.duplicate.sameOne", false)
+            store.delete(song.id)
+            store.editShow { $0.playlists = keepPlaylists }
+            return
+        }
+        let flagged = items()[2].forksOnEdit == true && items()[1].forksOnEdit == nil
+        check("versions.duplicate.sameOne", store.presentations.count == count && items()[2].id == dup && holds(items()[2]) == song.id && flagged)
+
+        // Through the original item the song itself changes, and the duplicate shows it.
+        select(1)
+        change { $0.groups[0].slides[0] = .text("one, fixed") }
+        let fixedWords: String = words(song.id, 0) ?? ""
+        check("versions.original.changesBoth", store.presentations.count == count && fixedWords == "one, fixed" && holds(items()[2]) == song.id)
+
+        // Through the duplicate, the key the band plays in is not a change to the song.
+        select(2)
+        change { $0.playKey = "D" }
+        check("versions.duplicate.keyShared", store.presentations.count == count && holds(items()[2]) == song.id && store.presentation(song.id)?.playKey == "D")
+
+        // The connector's change is to the song it named, whatever the operator has selected.
+        let byTool = await AssistantTools.run("update_presentation", ["presentation": song.id.uuidString, "loop": true]) { _ in true }
+        check("versions.connector.shared", !byTool.isError && store.presentations.count == count && store.presentation(song.id)?.loops == true)
+
+        // Through the duplicate, a change to the words makes it its own, numbered; the original is as it was.
+        change { $0.groups[0].slides[1] = .text("two, sung softly") }
+        let ownID = holds(items()[2])
+        let ownName: String = store.presentation(ownID)?.name ?? ""
+        let ownWords: String = words(ownID, 1) ?? "", keptWords: String = words(song.id, 1) ?? ""
+        let forked = store.presentations.count == count + 1 && ownID != nil && ownID != song.id
+        let settled = items()[2].forksOnEdit == nil && ui.presentationID == ownID && ui.itemIndex == 2
+        check("versions.duplicate.forks", forked && settled && ownName == "Version Test Song 2" && ownWords == "two, sung softly" && keptWords == "two")
+        // An editor still open on the original reads the new version for that moment; anything else reads itself.
+        let other = UUID()
+        check("versions.split.read", ownID != nil && Versions.current(song.id) == ownID && Versions.current(other) == other)
+        if let ownID, var more = store.presentation(ownID) {
+            more.groups[0].slides[0] = .text("one, softly too")
+            store.update(more)
+            let mine: String = words(ownID, 0) ?? "", theirs: String = words(song.id, 0) ?? ""
+            check("versions.own.staysOne", store.presentations.count == count + 1 && mine == "one, softly too" && theirs == "one, fixed")
+        }
+
+        // A duplicate renamed takes the name it was given, with no number.
+        let second = ServiceItems.duplicate(first.id, in: pl.id)
+        select(2)
+        change { $0.name = "Version Test Song (short)" }
+        let shortID = holds(items().first { $0.id == second })
+        let shortName: String = store.presentation(shortID)?.name ?? "", songName: String = store.presentation(song.id)?.name ?? ""
+        check("versions.duplicate.renamed", shortID != nil && shortID != song.id && shortName == "Version Test Song (short)" && songName == "Version Test Song")
+
+        // Opened from the library, the song itself changes even with a duplicate of it in the service.
+        let third = ServiceItems.duplicate(first.id, in: pl.id)
+        select(2)
+        ui.sidebar = .library
+        let beforeLibrary = store.presentations.count
+        change { $0.groups[0].slides[0] = .text("one, from the library") }
+        let libraryWords: String = words(song.id, 0) ?? ""
+        let thirdHolds = holds(items().first { $0.id == third })
+        check("versions.library.shared", store.presentations.count == beforeLibrary && libraryWords == "one, from the library" && thirdHolds == song.id)
+
+        // A copy from before that still matches its original is tidied away, and its item uses the original.
+        if !Store.readOnly, var stale = store.presentation(song.id) {
+            stale.id = UUID()
+            stale.name += " copy"
+            store.update(stale)
+            let staleItem = PlaylistItem(kind: .presentation(stale.id))
+            store.editShow { s in
+                if let i = s.playlists.firstIndex(where: { $0.id == pl.id }) { s.playlists[i].items.append(staleItem) }
+            }
+            let hymn = Presentation(name: "Version Test Hymn", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("abide")])])
+            var hymnCopy = hymn
+            hymnCopy.id = UUID()
+            hymnCopy.name += " copy"
+            hymnCopy.groups[0].slides[0] = .text("abide with me")
+            store.update(hymn)
+            store.update(hymnCopy)
+            let tidied = Versions.tidyCopies()
+            let moved = items().first { $0.id == staleItem.id }
+            let trashed = store.presentation(stale.id) == nil, changedKept = store.presentation(hymnCopy.id) != nil
+            let repointed = holds(moved) == song.id && moved?.forksOnEdit == true
+            check("versions.tidy", tidied >= 1 && trashed && repointed && changedKept)
+            store.delete(hymn.id)
+            store.delete(hymnCopy.id)
+        }
+
+        // The add panel's bin: the services a presentation is in, and its delete.
+        check("picker.uses", ServiceAddPicker.uses(of: song, in: store.show.playlists) == ["Version Test Service"])
+        if ui.allows(.editLibrary) {
+            let doomed = Presentation(name: "Version Test Doomed", kind: .other, groups: [])
+            store.update(doomed)
+            let free = ServiceAddPicker.cannotDelete(doomed) == nil
+            ServiceAddPicker.delete(doomed)
+            check("picker.delete", free && store.presentation(doomed.id) == nil)
+        }
+
+        for id in [ownID, shortID, song.id].compactMap({ $0 }) { store.delete(id) }
+        store.editShow { $0.playlists = keepPlaylists }
+        (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex, ui.sidebar) = keepUI
     }
 
 }

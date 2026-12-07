@@ -82,7 +82,7 @@ struct MainView: View {
         .font(Signal.body)
         .tint(Signal.accent)
         .onChange(of: store.show.screens) { OutputWindows.shared.sync() }
-        .onAppear { SidebarWidth.openNarrow(); DesignWindow.shared.opener = openWindow; AppTools.settingsOpener = openSettings }
+        .onAppear { SidebarWidth.openNarrow(); DesignWindow.shared.opener = openWindow; AppTools.settingsOpener = openSettings; Versions.tidyCopies() }
         .sheet(isPresented: $ui.showLyricPaste) { LyricPasteSheet() }
         .sheet(isPresented: $ui.showImport) { ImportSheet() }
         .sheet(isPresented: $ui.showTiming) { if let id = ui.presentationID { TimingEditor(presentationID: id) } }

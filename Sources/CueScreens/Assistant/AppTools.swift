@@ -27,7 +27,7 @@ enum AppTools {
 
     nonisolated(unsafe) static let definitions: [[String: Any]] = [[
         "name": "app",
-        "description": "Things a person does from the menus that the other tools don't cover. action: redo (Edit, Redo). save (write the library to disk now). back_up (a backup of the library now; note says why). list_backups. restore_backup (put the library back as a backup had it; backup is its name from list_backups; the operator is asked, and a backup of now is made first). export (save playlists and presentations with their media to one file at path, to open on another Mac). duplicate (kind: presentation, playlist, playlist_item, which copies the item and its presentation, or slide). select (choose what is selected in the operator's window: a slide of a presentation, or an item of a playlist). reopen_outputs (the Screens menu's Reopen: put the output windows back on their displays). identify_displays (show each display's name on it for a few seconds). test_pattern (a pattern on a screen, or every screen; pattern off takes it away). preferences (this Mac's settings: omit set to read them, or give set to change some). audio_devices (the outputs and inputs on this Mac, and which are chosen). set_audio_output (device: a name or uid from audio_devices, or default). open_window and close_window (window: one of the app's windows, sheets or browsers, put in front of the operator or taken away; get_picture with what window shows it; page picks a Settings page or a part of the design window). reload_media (read a media folder again after files were added in Finder; folder is its name, omit for all). stream_settings (the stream's quality and bitrate_kbps: omit both to read them; they apply the next time the stream starts).",
+        "description": "Things a person does from the menus that the other tools don't cover. action: redo (Edit, Redo). save (write the library to disk now). back_up (a backup of the library now; note says why). list_backups. restore_backup (put the library back as a backup had it; backup is its name from list_backups; the operator is asked, and a backup of now is made first). export (save playlists and presentations with their media to one file at path, to open on another Mac). duplicate (kind: presentation, which makes a numbered version; playlist; playlist_item, which puts the same thing in the service again; or slide). select (choose what is selected in the operator's window: a slide of a presentation, or an item of a playlist). reopen_outputs (the Screens menu's Reopen: put the output windows back on their displays). identify_displays (show each display's name on it for a few seconds). test_pattern (a pattern on a screen, or every screen; pattern off takes it away). preferences (this Mac's settings: omit set to read them, or give set to change some). audio_devices (the outputs and inputs on this Mac, and which are chosen). set_audio_output (device: a name or uid from audio_devices, or default). open_window and close_window (window: one of the app's windows, sheets or browsers, put in front of the operator or taken away; get_picture with what window shows it; page picks a Settings page or a part of the design window). reload_media (read a media folder again after files were added in Finder; folder is its name, omit for all). stream_settings (the stream's quality and bitrate_kbps: omit both to read them; they apply the next time the stream starts).",
         "input_schema": [
             "type": "object",
             "properties": [
@@ -183,7 +183,7 @@ enum AppTools {
         case "presentation":
             var copy = try presentation(input)
             let original = copy.name
-            copy.id = UUID(); copy.name += " copy"
+            copy.id = UUID(); copy.name = Versions.numbered(original, among: store.presentations.map(\.name))
             store.update(copy)
             return .init(text: AssistantTools.json(["id": copy.id.uuidString, "name": copy.name]), summary: "Duplicated \(original)")
         case "playlist":
@@ -196,7 +196,7 @@ enum AppTools {
             let pl = try playlist(input)
             let at = try item(input, of: pl)
             guard ServiceItems.duplicate(pl.items[at].id, in: pl.id) != nil else { throw ToolError(message: "That item could not be duplicated.") }
-            return .init(text: "Duplicated. The copy is item \(at + 2) of \(pl.name).", summary: "Duplicated item \(at + 1) of \(pl.name)")
+            return .init(text: "Duplicated. It is item \(at + 2) of \(pl.name). A presentation is in the service twice, not copied: it becomes one of its own when the operator changes it there.", summary: "Duplicated item \(at + 1) of \(pl.name)")
         case "slide":
             let p = try presentation(input)
             let shown = try slide(input, of: p)

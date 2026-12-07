@@ -592,6 +592,7 @@ struct PlaylistItem: Codable, Hashable, Identifiable {
     var arrangementID: UUID? = nil
     var color: RGBA? = nil
     var label: String? = nil             // Director's title when it differs from the slides' (versions of one song)
+    var forksOnEdit: Bool? = nil         // a duplicate of another item here: changed, it becomes a presentation of its own (Versions)
 }
 
 struct Playlist: Codable, Hashable, Identifiable {

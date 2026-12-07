@@ -381,7 +381,7 @@ final class UIState {
 
 extension Store {
     func binding(_ id: UUID) -> Binding<Presentation> {
-        Binding(get: { self.presentation(id) ?? Presentation(id: id, name: "") },
+        Binding(get: { self.presentation(Versions.current(id)) ?? Presentation(id: id, name: "") },
                 // An edit to one that has since been removed must not bring back a blank copy.
                 set: { if self.presentation(id) != nil { self.update($0) } })
     }

@@ -81,8 +81,17 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   under the one before; Add media
   lists the media bin's pictures and videos the same way, or takes a file from disk, and puts one in as an
   item of its own; a header or a placeholder is named before it goes in, with the header names the church already uses offered. A
-  right-click on an item has Duplicate, which puts a copy under it (a presentation is copied too, so the
-  copy can be changed on its own).
+  right-click on an item has Duplicate, which puts the item in again under it. In the lists, a row under
+  the pointer shows a pencil, which opens that presentation's slides in the editor, and a bin, which asks
+  before it moves it to the Trash and names the services it is in.
+- Versions. A presentation duplicated in a service is the same presentation twice: nothing new appears in
+  the library, and a fix made from the original shows in both. The first time the duplicate's name, words or
+  look is changed from its own place in the service, it becomes a presentation of its own, named with the
+  next free number ("Amazing Grace 2") unless it was given a name, and the original stays as it was. The
+  arrangement, the key and recorded timing don't count as a change. Duplicate in the Library, and the
+  connector's, make a numbered copy straight away. Copies from before, named "… copy" and matching their
+  original, go to the Trash when the app opens, and their place in a service uses the original.
+  `Sources/CueScreens/UI/Versions.swift`.
 - The connector can see. `get_picture` answers with a picture of a slide as it will look, of a screen as it
   looks now, or of the app's own window, so an agent can check its work by looking
   (`Sources/CueScreens/Assistant/SightTools.swift`). The pictures are drawn by the app from its own slides and

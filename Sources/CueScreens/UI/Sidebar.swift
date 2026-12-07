@@ -343,7 +343,7 @@ struct Sidebar: View {
         typeMenu(p)
         Button("Duplicate") {
             guard ui.allows(.editLibrary) else { return }
-            var c = p; c.id = UUID(); c.name += " copy"
+            var c = p; c.id = UUID(); c.name = Versions.numbered(p.name, among: store.presentations.map(\.name))
             store.update(c)
         }
         Button("Export…") { export([.presentation(p.id)]) }
@@ -628,6 +628,7 @@ struct Sidebar: View {
         case .song, .slides:
             ServiceAddPicker(what: what, inService: inService, add: addExisting,
                              makeNew: { kind in addRequest = nil; addNew { NewItems.presentation(kind) } },
+                             edit: { p in addRequest = nil; editFromLibrary(p) },
                              done: { addRequest = nil })
         case .media:
             ServiceMediaPicker(add: addMedia, chooseFile: { addRequest = nil; chooseMedia() }, done: { addRequest = nil })
@@ -667,6 +668,16 @@ struct Sidebar: View {
         let fresh = refs.filter { r in !store.show.media.contains { $0.path == r.path } }
         if !fresh.isEmpty { store.editShow { $0.media += fresh } }
         for m in refs { addMedia(m) }
+    }
+
+    /// Opens a presentation from the picker in the editor, as the library's own: no service item is selected,
+    /// so the change is to the presentation itself, wherever it is used.
+    private func editFromLibrary(_ p: Presentation) {
+        guard ui.allows(.editSlides), ui.allows(.editLibrary) else { return }
+        if p.id != ui.presentationID { ui.editing = false }
+        ui.itemIndex = nil
+        ui.presentationID = p.id
+        ui.editing = true
     }
 
     /// Puts a presentation the library already has in the service. The same one can go in more than once (a
@@ -1099,20 +1110,17 @@ enum ServiceItems {
         return new.map(\.id)
     }
 
-    /// A copy of an item, placed under it. A presentation is copied too (named "copy"), so the copy can be
-    /// changed without changing the original; a header, placeholder or media item is copied as it is.
-    /// Returns the new item's id.
+    /// An item again, placed under it. A presentation is not copied: the same one is in the service twice,
+    /// under the same name, and the new item is marked so that changing it there makes it a presentation of
+    /// its own (`Versions`). A header, placeholder or media item is copied as it is. Returns the new item's id.
     @discardableResult
     static func duplicate(_ item: UUID, in playlist: UUID) -> UUID? {
         guard let original = store.playlist(playlist)?.items.first(where: { $0.id == item }) else { return nil }
         var copy = original
         copy.id = UUID()
         if case .presentation(let pid) = original.kind {
-            guard var p = store.presentation(pid) else { return nil }
-            p.id = UUID(); p.name += " copy"
-            store.update(p)
-            copy.kind = .presentation(p.id)
-            copy.label = nil             // the copy goes by its own name
+            guard store.presentation(pid) != nil else { return nil }
+            copy.forksOnEdit = true
         }
         store.editShow { s in
             guard let i = s.playlists.firstIndex(where: { $0.id == playlist }) else { return }
@@ -1171,11 +1179,43 @@ struct ServiceAddPicker: View {
     var inService: Set<UUID>
     var add: (Presentation) -> Void
     var makeNew: (PresentationKind) -> Void
+    var edit: (Presentation) -> Void
     var done: () -> Void
     var store = Store.shared
     @State private var query = ""
     @State private var hovered: UUID?
+    /// The one the bin was clicked on, until the question is answered.
+    @State private var deleting: Presentation?
+    /// Why the last delete didn't happen.
+    @State private var refusal: String?
     @FocusState private var searching: Bool
+
+    /// Why a presentation can't be deleted now, or nil when it can.
+    static func cannotDelete(_ p: Presentation) -> String? {
+        let live = Live.shared
+        if live.slide?.presentationID == p.id || live.announcement?.presentationID == p.id {
+            return "\(p.name) is on screen now. Clear it first."
+        }
+        return UIState.shared.allows(.editLibrary) ? nil : "Show mode has changing the library locked."
+    }
+
+    /// Moves a presentation to the Trash and out of every service, as the Library's Delete does.
+    static func delete(_ p: Presentation) {
+        guard cannotDelete(p) == nil else { return }
+        let ui = UIState.shared
+        if ui.presentationID == p.id { ui.presentationID = nil }
+        Store.shared.delete(p.id)
+    }
+
+    /// The services a presentation is in, for the question before it is deleted.
+    static func uses(of p: Presentation, in playlists: [Playlist]) -> [String] {
+        playlists.filter { pl in
+            pl.items.contains { item in
+                if case .presentation(let id) = item.kind { return id == p.id }
+                return false
+            }
+        }.map(\.name)
+    }
 
     /// The presentations of these types whose name or words hold the search, by name.
     static func matches(_ all: [Presentation], kinds: [PresentationKind], query: String) -> [Presentation] {
@@ -1205,23 +1245,39 @@ struct ServiceAddPicker: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(found) { p in
-                        Button { add(p) } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: Sidebar.icon(p)).font(.system(size: 12)).foregroundStyle(Brand.dim).frame(width: 16)
-                                Text(p.name).font(Brand.font(13)).lineLimit(1)
-                                Spacer(minLength: 6)
-                                if what.kinds.count > 1 { Text(p.kind.title).font(Brand.font(10)).foregroundStyle(Brand.dim) }
-                                if inService.contains(p.id) {
-                                    Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.refresh)
+                        // The row adds; under the pointer it also offers the pencil and the bin at its right.
+                        HStack(spacing: 2) {
+                            Button { add(p) } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: Sidebar.icon(p)).font(.system(size: 12)).foregroundStyle(Brand.dim).frame(width: 16)
+                                    Text(p.name).font(Brand.font(13)).lineLimit(1)
+                                    Spacer(minLength: 6)
+                                    if what.kinds.count > 1 { Text(p.kind.title).font(Brand.font(10)).foregroundStyle(Brand.dim) }
+                                    if inService.contains(p.id) {
+                                        Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.refresh)
+                                    }
                                 }
+                                .padding(.vertical, 5).padding(.leading, 6)
+                                .contentShape(Rectangle())
                             }
-                            .padding(.vertical, 5).padding(.horizontal, 6)
-                            .background(RoundedRectangle(cornerRadius: 5).fill(hovered == p.id ? Brand.raised : Color.clear))
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .help(inService.contains(p.id) ? "Already in this service. Click to add it again." : "Add to this service")
+                            if hovered == p.id {
+                                Button { edit(p) } label: {
+                                    Image(systemName: "pencil").font(.system(size: 12)).frame(width: 22, height: 22).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain).foregroundStyle(Brand.dim).help("Edit its slides")
+                                Button {
+                                    if let why = Self.cannotDelete(p) { refusal = why } else { deleting = p }
+                                } label: {
+                                    Image(systemName: "trash").font(.system(size: 12)).frame(width: 22, height: 22).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain).foregroundStyle(Brand.dim).help("Delete it from the library…")
+                            }
                         }
-                        .buttonStyle(.plain)
+                        .padding(.trailing, 4)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(hovered == p.id ? Brand.raised : Color.clear))
                         .onHover { inside in hovered = inside ? p.id : (hovered == p.id ? nil : hovered) }
-                        .help(inService.contains(p.id) ? "Already in this service. Click to add it again." : "Add to this service")
                     }
                     if found.isEmpty {
                         Text(query.trimmingCharacters(in: .whitespaces).isEmpty ? "Nothing in the library yet." : "Nothing matches \"\(query.trimmingCharacters(in: .whitespaces))\".")
@@ -1248,6 +1304,21 @@ struct ServiceAddPicker: View {
         }
         .padding(12).frame(width: 340)
         .onAppear { searching = true }
+        .confirmationDialog("Delete \(deleting?.name ?? "this")?",
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+            Button("Delete", role: .destructive) {
+                if let p = deleting { Self.delete(p) }
+                deleting = nil
+            }
+            Button("Cancel", role: .cancel) { deleting = nil }
+        } message: {
+            let inside = deleting.map { Self.uses(of: $0, in: store.show.playlists) } ?? []
+            Text((inside.isEmpty ? "" : "It is in \(inside.joined(separator: ", ")), and comes out of \(inside.count == 1 ? "it" : "them"). ")
+                 + "It goes to the Mac's Trash, so it can be put back from there.")
+        }
+        .alert("It can't be deleted now", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
+            Button("OK") { refusal = nil }
+        } message: { Text(refusal ?? "") }
     }
 }
 
