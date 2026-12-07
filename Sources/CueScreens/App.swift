@@ -70,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppLaunch.startServices()
             KeyControl.shared.install()
             Watchdog.shared.start()
+            CameraFeed.prime()
             if !ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("CUESCREENS_") && $0.hasSuffix("TEST") }) {
                 Backups.shared.start()               // slides and settings, daily
                 let gone = MediaCheck.missing().count

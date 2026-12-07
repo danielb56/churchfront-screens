@@ -54,6 +54,7 @@ enum BugfixSelfTest {
             slideSaving(check)
             videoGoesOn(check)
             itemPanel(check)
+            keptLists(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -2164,6 +2165,45 @@ enum BugfixSelfTest {
         ui.sidebar = keepSidebar
         (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex) = keepUI
         ui.editing = keepEditing
+    }
+
+    /// The list of cameras is kept between reads: a view that redraws reads it for nothing, and it is asked
+    /// for again off the caller's thread when it is old or a device came or went.
+    private static func keptLists(_ check: (String, Bool) -> Void) {
+        var calls = 0
+        var queued: [() -> Void] = []
+        let list = KeptList<Int>(every: 5, later: { work in queued.append(work) }) {
+            calls += 1
+            return [calls]
+        }
+        let start = Date(timeIntervalSinceNow: -60)
+        // The first read asks; the reads after it don't.
+        let first = list.get(now: start)
+        var same = true
+        for i in 1...200 { same = same && list.get(now: start.addingTimeInterval(Double(i) / 100)) == [1] }
+        check("kept.asksOnce", first == [1] && same && calls == 1 && queued.isEmpty)
+        // Old, it is still returned at once, and asked for again elsewhere, once.
+        let stale = list.get(now: start.addingTimeInterval(6)), staleAgain = list.get(now: start.addingTimeInterval(7))
+        check("kept.refreshesLater", stale == [1] && staleAgain == [1] && calls == 1 && queued.count == 1)
+        if !queued.isEmpty { queued.removeFirst()() }
+        let fresh = list.get()
+        check("kept.refreshed", fresh == [2] && calls == 2 && list.asks == 2 && queued.isEmpty)
+        // Marked out of date: the same again.
+        list.expire()
+        let afterExpire = list.get()
+        check("kept.expires", afterExpire == [2] && queued.count == 1 && calls == 2)
+        if !queued.isEmpty { queued.removeFirst()() }
+        // A camera plugged in: asked for again at once, elsewhere, without a read; one that arrives while
+        // that is under way leaves the answer out of date, so the next read asks once more.
+        list.refresh()
+        list.refresh()
+        let waiting = queued.count == 1 && calls == 3
+        if !queued.isEmpty { queued.removeFirst()() }
+        let afterRefresh = list.get()
+        check("kept.refreshNow", waiting && afterRefresh == [4] && calls == 4 && queued.count == 1)
+        // The camera list itself answers, and answers the same when read again straight away.
+        let cameras = CameraFeed.devices().map(\.uniqueID)
+        check("kept.cameras", CameraFeed.devices().map(\.uniqueID) == cameras)
     }
 
 }

@@ -111,6 +111,11 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   the item gets its own. Swapping or updating what is on screen asks first. A header's pencil turns its
   name into a box to type in. The + under the service shows in Show mode too. All of it follows Show
   mode's locks for slides and for the service. `Sources/CueScreens/UI/ItemPanel.swift`.
+- The list of cameras is kept between redraws. Asking macOS for its cameras is a round trip to its camera
+  service; the media pane on Cameras and inputs asked on every redraw, and every camera's name asked again,
+  which held the window up (a recording of the app showed about a third of the main thread there). The list
+  is now asked for once at launch, again when a device is plugged in or pulled out, and otherwise every few
+  seconds, always off the main thread. `Sources/CueScreens/Engine/KeptList.swift`.
 - A video can go on by itself. Beside Loop, Hold and Clear, a video's ending can be "Go to the next item":
   the service's next presentation goes live on its first slide (or its next picture or video plays), past
   headers and placeholders. A video item in a service has it as a switch in its right-click menu; it loops

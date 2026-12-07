@@ -16,11 +16,33 @@ final class CameraFeed: NSObject, @unchecked Sendable, AVCaptureVideoDataOutputS
     private var last: CVPixelBuffer?
     private(set) var deviceID: String?
 
-    /// Cameras and capture devices on this Mac.
+    /// Cameras and capture devices on this Mac. Asking the system for them is a round trip to its camera
+    /// service, slow enough to hold the window up when a view asks on every redraw (the media pane on
+    /// Cameras and inputs did, and so does every camera's name). So the list is kept: it is asked for again
+    /// when a device is plugged in or pulled out, and otherwise every few seconds, off the main thread.
     static func devices() -> [AVCaptureDevice] {
+        _ = watching
+        return known.get()
+    }
+
+    /// Asks for the list ahead of the first view that wants it, so that view doesn't wait for it.
+    static func prime() {
+        DispatchQueue.global(qos: .utility).async { _ = devices() }
+    }
+
+    private static let known = KeptList<AVCaptureDevice>(every: 5) {
         AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .external, .continuityCamera, .deskViewCamera],
                                          mediaType: .video, position: .unspecified).devices
     }
+
+    /// A device arriving or leaving has the list asked for again at once, off the main thread.
+    private static let watching: Bool = {
+        let center = NotificationCenter.default
+        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+            _ = center.addObserver(forName: name, object: nil, queue: nil) { _ in known.refresh() }
+        }
+        return true
+    }()
 
     static func ref(for d: AVCaptureDevice) -> MediaRef {
         MediaRef(path: "camera:" + d.uniqueID, kind: .camera, loop: true, muted: true)
