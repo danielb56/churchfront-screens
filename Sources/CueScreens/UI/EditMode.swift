@@ -119,7 +119,8 @@ struct SlidePanel: View {
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised))
                     .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.lineStrong))
                 let moreBoxes: Bool = ps.slide.elements.filter { $0.kind == .text }.count > 1
-                if let under: String = moreBoxes ? "More text boxes are in the editor" : Versions.saveHint(p.id, in: store) {
+                let under: String? = moreBoxes ? "More text boxes are in the editor" : Versions.saveHint(p.id, in: store)
+                if let under {
                     Text(under).font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                 }
             }
