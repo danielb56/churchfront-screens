@@ -344,6 +344,10 @@ enum ObjectTools {
 
     // MARK: Delete
 
+    /// The kinds that sit in named groups, and the key of the groups that list them by id.
+    nonisolated static let groupsHolding = ["macro": "macroCollections", "prop": "propCollections", "media": "mediaCollections",
+                                            "playlist": "playlistFolders"]
+
     static func delete(_ kind: String, _ ref: String, confirm: (String) async -> Bool) async throws -> AssistantTools.Outcome {
         let store = Store.shared, live = Live.shared
         if kind == "presentation" {
@@ -370,6 +374,13 @@ enum ObjectTools {
         }
         list.remove(at: i)
         show[key] = list
+        // What is gone leaves the groups it was in too, as the app's own delete buttons see to.
+        if let groups = Self.groupsHolding[kind], var held = show[groups] as? [[String: Any]] {
+            for g in held.indices {
+                held[g]["items"] = (held[g]["items"] as? [String] ?? []).filter { $0.caseInsensitiveCompare(id) != .orderedSame }
+            }
+            show[groups] = held
+        }
         try commit(show, check: nil)
         return .init(text: "Deleted.", summary: "Deleted \(kind) \(name)")
     }

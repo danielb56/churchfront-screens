@@ -1,7 +1,8 @@
 import AppKit
 
 /// What a person does from the app's menus and windows that the other tools don't reach: redo, save, backups,
-/// exporting, duplicating, choosing what is selected, the outputs' test tools and this Mac's preferences. One
+/// exporting, duplicating, choosing what is selected, the outputs' test tools, this Mac's preferences, where the
+/// sound goes, the app's windows, the media folders and the stream's quality (the last four in AppToolsMore). One
 /// tool, `app`, with an action, so the list every chat reads stays short.
 ///
 /// Each action calls what its menu item or button calls. Left to the operator on purpose: moving or switching
@@ -13,18 +14,20 @@ enum AppTools {
 
     /// The actions that change the library. Each is one undo step, like any other change; the rest leave it
     /// as it is, and so leave the undo history alone (redo most of all).
-    nonisolated static let changing: Set<String> = ["duplicate", "restore_backup"]
+    nonisolated static let changing: Set<String> = ["duplicate", "restore_backup", "set_audio_output"]
 
     nonisolated static func leavesLibrary(_ name: String, _ input: [String: Any]) -> Bool {
         name == "app" && !changing.contains(input["action"] as? String ?? "")
     }
 
     nonisolated static let actions = ["redo", "save", "back_up", "list_backups", "restore_backup", "export", "duplicate",
-                                      "select", "reopen_outputs", "identify_displays", "test_pattern", "preferences"]
+                                      "select", "reopen_outputs", "identify_displays", "test_pattern", "preferences",
+                                      "audio_devices", "set_audio_output", "open_window", "close_window", "reload_media",
+                                      "stream_settings"]
 
     nonisolated(unsafe) static let definitions: [[String: Any]] = [[
         "name": "app",
-        "description": "Things a person does from the menus that the other tools don't cover. action: redo (Edit, Redo). save (write the library to disk now). back_up (a backup of the library now; note says why). list_backups. restore_backup (put the library back as a backup had it; backup is its name from list_backups; the operator is asked, and a backup of now is made first). export (save playlists and presentations with their media to one file at path, to open on another Mac). duplicate (kind: presentation, playlist, playlist_item, which copies the item and its presentation, or slide). select (choose what is selected in the operator's window: a slide of a presentation, or an item of a playlist). reopen_outputs (the Screens menu's Reopen: put the output windows back on their displays). identify_displays (show each display's name on it for a few seconds). test_pattern (a pattern on a screen, or every screen; pattern off takes it away). preferences (this Mac's settings: omit set to read them, or give set to change some).",
+        "description": "Things a person does from the menus that the other tools don't cover. action: redo (Edit, Redo). save (write the library to disk now). back_up (a backup of the library now; note says why). list_backups. restore_backup (put the library back as a backup had it; backup is its name from list_backups; the operator is asked, and a backup of now is made first). export (save playlists and presentations with their media to one file at path, to open on another Mac). duplicate (kind: presentation, playlist, playlist_item, which copies the item and its presentation, or slide). select (choose what is selected in the operator's window: a slide of a presentation, or an item of a playlist). reopen_outputs (the Screens menu's Reopen: put the output windows back on their displays). identify_displays (show each display's name on it for a few seconds). test_pattern (a pattern on a screen, or every screen; pattern off takes it away). preferences (this Mac's settings: omit set to read them, or give set to change some). audio_devices (the outputs and inputs on this Mac, and which are chosen). set_audio_output (device: a name or uid from audio_devices, or default). open_window and close_window (window: one of the app's windows, sheets or browsers, put in front of the operator or taken away; get_picture with what window shows it; page picks a Settings page or a part of the design window). reload_media (read a media folder again after files were added in Finder; folder is its name, omit for all). stream_settings (the stream's quality and bitrate_kbps: omit both to read them; they apply the next time the stream starts).",
         "input_schema": [
             "type": "object",
             "properties": [
@@ -41,6 +44,12 @@ enum AppTools {
                 "note": ["type": "string", "description": "For back_up"],
                 "screen": ["type": "string", "description": "For test_pattern: a screen's name; omit for every screen"],
                 "pattern": ["type": "string", "enum": TestPatterns.Kind.allCases.map(\.rawValue) + ["off"], "description": "For test_pattern"],
+                "device": ["type": "string", "description": "For set_audio_output"],
+                "window": ["type": "string", "enum": windows, "description": "For open_window and close_window"],
+                "page": ["type": "string", "description": pageHelp],
+                "folder": ["type": "string", "description": "For reload_media"],
+                "quality": ["type": "string", "enum": qualities, "description": "For stream_settings"],
+                "bitrate_kbps": ["type": "integer", "description": "For stream_settings: 500 to 20000"],
                 "set": ["type": "object", "description": "For preferences: bible_translation (a short name from the bible tool's translations), slides_import_as (pictures or text), import_lines_per_slide (0 keeps an imported song's stanzas as written, 1 to 6 splits them), show_program_and_next, show_playlists, show_service_panel (true or false)"],
             ] as [String: Any],
             "required": ["action"],
@@ -95,6 +104,12 @@ enum AppTools {
             return .init(text: "Each display is showing its name for a few seconds.")
         case "test_pattern": return try testPattern(input)
         case "preferences": return try preferences(input)
+        case "audio_devices": return audioDevices()
+        case "set_audio_output": return try setAudioOutput(input)
+        case "open_window": return try openWindow(input)
+        case "close_window": return try closeWindow(input)
+        case "reload_media": return try reloadMedia(input)
+        case "stream_settings": return try streamSettings(input)
         default:
             throw ToolError(message: "Give action: \(actions.joined(separator: ", ")).")
         }

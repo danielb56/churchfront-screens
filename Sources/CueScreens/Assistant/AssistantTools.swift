@@ -269,7 +269,11 @@ enum AssistantTools {
             case "update_presentation":
                 var p = try presentation(input["presentation"])
                 if let n = input["name"] as? String { p.name = n }
-                if let k = input["kind"] as? String, let kind = PresentationKind(rawValue: k) { p.kind = kind }
+                if let k = input["kind"] as? String, let kind = PresentationKind(rawValue: k) {
+                    // Becoming an announcement turns looping on, as the editor's kind picker does; loop still has the last word.
+                    if kind == .announcement, p.kind != .announcement { p.loops = true }
+                    p.kind = kind
+                }
                 if let t = input["theme"], let th = theme(t) { p.themeID = th.id }
                 let before = p
                 var notes: [String] = []

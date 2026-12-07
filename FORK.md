@@ -94,7 +94,13 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   backup and saving a file outside the usual folders ask first, and `delete_object` now asks before a
   presentation goes to the Trash, as `delete_presentation` does. Left to a person on purpose: moving or
   switching the library, relaunching, a capture card's keying profile, API keys and the unattended switch.
-  `Sources/CueScreens/Assistant/AppTools.swift`.
+  `Sources/CueScreens/Assistant/AppTools.swift`. It also lists this Mac's audio outputs and inputs and
+  chooses the output, opens and closes the app's windows, sheets and browsers (Screen Setup, the design
+  window, Settings on a page, Import, Bible and the rest) so `get_picture` can show them, reads a media
+  folder again, and reads or sets the stream's quality and bitrate (`AppToolsMore.swift`).
+- Two connector fixes: `delete_object` takes a macro, prop, media item or playlist out of the groups and
+  folders that listed it, as the app's own delete buttons do, and `update_presentation` turning a
+  presentation into an announcement switches looping on, as the editor does.
 - Lines per slide for imported songs. A setting in Settings, General (As written, or 1 to 6, kept on this Mac)
   sets how plain text, ChordPro and Planning Center song imports split stanzas into slides, and sets the
   starting choice in the paste-lyrics sheet. The connector reads and sets it with the `app` tool's

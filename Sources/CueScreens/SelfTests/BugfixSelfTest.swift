@@ -47,6 +47,7 @@ enum BugfixSelfTest {
             await agentSight(check)
             await appTool(check)
             await importLinesPerSlide(check)
+            await appToolMore(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1445,6 +1446,97 @@ enum BugfixSelfTest {
         check("importLines.app.set", !put.isError && LyricParser.importLinesPerSlide == 4)
         let refused = await AssistantTools.run("app", ["action": "preferences", "set": ["import_lines_per_slide": 9]] as [String: Any]) { _ in true }
         check("importLines.app.refused", refused.isError && LyricParser.importLinesPerSlide == 4)
+    }
+
+    // The app tool's later actions: where the sound goes, windows and sheets, media folders and the stream's
+    // quality. And two things the connector now does as the app's own buttons do: a delete takes the thing out
+    // of its groups, and a presentation made an announcement loops.
+    private static func appToolMore(_ check: (String, Bool) -> Void) async {
+        let store = Store.shared, ui = UIState.shared, fm = FileManager.default
+        func app(_ input: [String: Any]) async -> AssistantTools.Outcome {
+            await AssistantTools.run("app", input) { _ in true }
+        }
+        check("more.undoSteps", AppTools.leavesLibrary("app", ["action": "open_window"]) && AppTools.leavesLibrary("app", ["action": "audio_devices"])
+              && !AppTools.leavesLibrary("app", ["action": "set_audio_output"]))
+
+        // Sound.
+        let keepDevice = store.show.control.audioOutputDevice, keepName = store.show.control.audioOutputName
+        let devices = await app(["action": "audio_devices"])
+        check("more.audio.list", !devices.isError && devices.text.contains("\"outputs\"") && devices.text.contains("\"inputs\""))
+        store.editShow { $0.control.audioOutputDevice = "gone-device"; $0.control.audioOutputName = "Gone Device" }
+        let missing = await app(["action": "audio_devices"])
+        check("more.audio.missing", !missing.isError && missing.text.contains("Gone Device isn't connected"))
+        let toDefault = await app(["action": "set_audio_output", "device": "default"])
+        check("more.audio.default", !toDefault.isError && store.show.control.audioOutputDevice.isEmpty && store.show.control.audioOutputName.isEmpty)
+        let noDevice = await app(["action": "set_audio_output", "device": "No Such Output"])
+        check("more.audio.unknown", noDevice.isError && store.show.control.audioOutputName.isEmpty)
+        store.editShow { $0.control.audioOutputDevice = keepDevice; $0.control.audioOutputName = keepName }
+
+        // Windows, sheets and browsers.
+        let keepOff = ui.browserOff, keepBottom = ui.bottom
+        let browser = await app(["action": "open_window", "window": "audio_browser"])
+        check("more.window.browser", !browser.isError && ui.bottom == .audio && !ui.browserOff)
+        let shut = await app(["action": "close_window", "window": "audio_browser"])
+        check("more.window.browserClosed", !shut.isError && ui.browserOff)
+        ui.bottom = keepBottom
+        ui.browserOff = keepOff
+        if ui.allows(.editLibrary) {
+            let opened = await app(["action": "open_window", "window": "bible"])
+            let closed = await app(["action": "close_window", "window": "bible"])
+            check("more.window.sheet", !opened.isError && !closed.isError && closed.text == "Closed." && !ui.showBible)
+        }
+        let main = await app(["action": "close_window", "window": "main"])
+        let odd = await app(["action": "open_window", "window": "cupboard"])
+        let page = await app(["action": "open_window", "window": "settings", "page": "nowhere"])
+        let part = await app(["action": "open_window", "window": "design", "page": "nowhere"])
+        check("more.window.refusals", main.isError && odd.isError && page.isError && part.isError)
+
+        // Media folders.
+        let keepFolders = store.show.mediaFolders
+        let folder = fm.temporaryDirectory.appendingPathComponent("media-test-\(UUID().uuidString)")
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        store.editShow { $0.mediaFolders = [MediaFolder(path: folder.path, name: "Test Media")] }
+        let reloaded = await app(["action": "reload_media", "folder": "test media"])
+        let everyFolder = await app(["action": "reload_media"])
+        let noFolder = await app(["action": "reload_media", "folder": "Elsewhere"])
+        check("more.media.reload", !reloaded.isError && !everyFolder.isError && noFolder.isError)
+        store.editShow { $0.mediaFolders = keepFolders }
+        try? fm.removeItem(at: folder)
+
+        // The stream's quality.
+        let b = Broadcast.shared
+        let keepPreset = b.preset, keepRate = b.bitrateKbps
+        b.preset = .hd1080
+        let quality = await app(["action": "stream_settings", "quality": "720p30"])
+        check("more.stream.quality", !quality.isError && b.preset == .hd720 && b.bitrateKbps == 3000)
+        let rate = await app(["action": "stream_settings", "bitrate_kbps": 4500])
+        check("more.stream.bitrate", !rate.isError && b.bitrateKbps == 4500 && b.preset == .hd720)
+        let tooFast = await app(["action": "stream_settings", "quality": "1080p60", "bitrate_kbps": 90000])
+        let oddQuality = await app(["action": "stream_settings", "quality": "8K"])
+        check("more.stream.refused", tooFast.isError && oddQuality.isError && b.preset == .hd720 && b.bitrateKbps == 4500)
+        let read = await app(["action": "stream_settings"])
+        check("more.stream.read", !read.isError && read.text.contains("\"bitrate_kbps\":4500"))
+        b.preset = keepPreset
+        b.bitrateKbps = keepRate
+
+        // A deleted macro leaves the groups it was in.
+        let keepMacros = store.show.macros, keepGroups = store.show.macroCollections
+        let macro = Macro(name: "Group Test Macro")
+        store.editShow { $0.macros.append(macro); $0.macroCollections.append(ItemCollection(name: "Group Test", items: [macro.id])) }
+        let gone = await AssistantTools.run("delete_object", ["kind": "macro", "id": macro.name]) { _ in true }
+        check("more.delete.leavesGroups", !gone.isError && !store.show.macros.contains { $0.id == macro.id }
+              && store.show.macroCollections.contains { $0.name == "Group Test" && $0.items.isEmpty })
+        store.editShow { $0.macros = keepMacros; $0.macroCollections = keepGroups }
+
+        // A presentation made an announcement loops, unless told not to.
+        let notices = Presentation(name: "Loop Test Notices", kind: .other, groups: [SlideGroup(name: "Slides", color: .white, slides: [.text("one")])])
+        store.update(notices)
+        let made = await AssistantTools.run("update_presentation", ["presentation": notices.name, "kind": "announcement"]) { _ in true }
+        check("more.announcement.loops", !made.isError && store.presentation(notices.id)?.kind == .announcement && store.presentation(notices.id)?.loops == true)
+        _ = await AssistantTools.run("update_presentation", ["presentation": notices.name, "kind": "other"]) { _ in true }
+        let quiet = await AssistantTools.run("update_presentation", ["presentation": notices.name, "kind": "announcement", "loop": false]) { _ in true }
+        check("more.announcement.loopOff", !quiet.isError && store.presentation(notices.id)?.loops == false)
+        store.delete(notices.id)
     }
 
 }

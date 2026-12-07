@@ -22,7 +22,7 @@
   "tools": [
     {
       "name": "app",
-      "description": "Redo, save, backups, export, duplicate, select, test patterns and preferences"
+      "description": "Redo, save, backups, export, duplicate, select, test patterns, preferences, audio devices, windows, media folders and stream quality"
     },
     {
       "name": "get_picture",
