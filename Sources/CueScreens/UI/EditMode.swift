@@ -63,11 +63,23 @@ struct SlidePanel: View {
 
     /// The slide clicked last in the open presentation, else the live one, else its first.
     private var target: (Presentation, PlaySlide)? {
+        // A picture's or video's panel is open: no slide is being worked on.
+        if let open = ui.itemPanel, Self.isMedia(open, in: store) { return nil }
         guard let pid = ui.presentationID ?? live.slide?.presentationID, let p = store.shown(pid) else { return nil }
         let o = p.ordered()
         if let sid = ui.selectedSlideID, let ps = o.first(where: { $0.slide.id == sid }) { return (p, ps) }
         if let c = live.slide, c.presentationID == pid, o.indices.contains(c.index) { return (p, o[c.index]) }
         return o.first.map { (p, $0) }
+    }
+
+    static func isMedia(_ item: UUID, in store: Store) -> Bool {
+        for pl in store.show.playlists {
+            if let found = pl.items.first(where: { $0.id == item }) {
+                if case .media = found.kind { return true }
+                return false
+            }
+        }
+        return false
     }
 
     var body: some View {
@@ -116,7 +128,7 @@ struct SlidePanel: View {
                 TextEditor(text: Binding(get: { store.shown(p.id).flatMap { slide(sid, in: $0) }?.elements[safe: ei]?.text ?? "" },
                                          set: { t in store.editSlide(sid, in: p.id, held: true) { if $0.elements.indices.contains(ei) { $0.elements[ei].text = t } } }))
                     .font(Signal.sans(14)).scrollContentBackground(.hidden)
-                    .padding(6).frame(minHeight: 70, maxHeight: 130)
+                    .padding(6).frame(minHeight: 70, maxHeight: 220)
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised))
                     .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.lineStrong))
                 let moreBoxes: Bool = ps.slide.elements.filter { $0.kind == .text }.count > 1

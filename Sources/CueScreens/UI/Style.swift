@@ -518,6 +518,17 @@ struct Segments<T: Hashable>: View {
     var spacing: CGFloat = 20
     var size: CGFloat = 11
     var body: some View {
+        // In a narrow column the tabs close up, then shrink, and at the last scroll sideways: never cut off.
+        ViewThatFits(in: .horizontal) {
+            row(spacing, size)
+            row(max(6, spacing * 0.5), size)
+            row(6, max(9, size - 1.5))
+            ScrollView(.horizontal, showsIndicators: false) { row(6, max(9, size - 1.5)) }
+        }
+        .overlay(alignment: .bottom) { Hairline() }
+    }
+
+    private func row(_ spacing: CGFloat, _ size: CGFloat) -> some View {
         HStack(spacing: spacing) {
             ForEach(items, id: \.0) { item in
                 let on = selection == item.0
@@ -533,7 +544,6 @@ struct Segments<T: Hashable>: View {
             }
             Spacer(minLength: 0)
         }
-        .overlay(alignment: .bottom) { Hairline() }
     }
 }
 

@@ -159,7 +159,9 @@ struct RichTextEditor: NSViewRepresentable {
             var font: NSFont
             if let w = weight {
                 // The style names a family and a 100-900 weight; AppKit weights run 0-15 (5 regular, 9 bold).
-                let aw = max(1, min(14, Int((Double(w) - 400) / 100 * 1.4 + 5)))
+                // Words with bold taken off in a bold box are drawn regular, as the screens draw them.
+                let own: Int = sp.bold == false ? min(w, 400) : w
+                let aw = max(1, min(14, Int((Double(own) - 400) / 100 * 1.4 + 5)))
                 font = NSFontManager.shared.font(withFamily: family, traits: italic ? .italicFontMask : [], weight: aw, size: s)
                     ?? NSFont(name: family, size: s) ?? NSFont.systemFont(ofSize: s)
             } else {
@@ -169,6 +171,7 @@ struct RichTextEditor: NSViewRepresentable {
             if sp.bold == true { traits.insert(.boldFontMask) }
             if sp.italic == true { traits.insert(.italicFontMask) }
             if !traits.isEmpty { font = NSFontManager.shared.convert(font, toHaveTrait: traits) }
+            if sp.bold == false { font = NSFontManager.shared.convert(font, toNotHaveTrait: .boldFontMask) }
             var a: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: sp.color.map { NSColor($0.color) } ?? color, .paragraphStyle: para]
             if sp.underline == true { a[.underlineStyle] = NSUnderlineStyle.single.rawValue }
             if sp.strike == true { a[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }

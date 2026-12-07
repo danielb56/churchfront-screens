@@ -104,6 +104,15 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   and in a small window the header folds to three short rows; it takes the width it is given and no more,
   so it no longer pushes its column wider and shifts what is under it. The top bar does the same in a small
   window: the app's name goes first, then the clock, then the words beside icons (`Toolbar.Fit`). `Sources/CueScreens/UI/SlideDraft.swift`.
+- The side columns drag narrower, down to 220 (`SidebarWidth`), and their tab strips close up, shrink and at
+  the last scroll sideways instead of being cut off (`Segments`). The right column is one column for Show and
+  Edit, so it keeps its width when the mode changes, and both columns go back to where they were dragged
+  after a visit to Setup or Stream.
+- The top bar picks its own steps, starting with the clear buttons' words (`Toolbar.Fit.wide`). Before, the
+  clear buttons chose for themselves, which made every step look too wide and the narrowest was always used.
+- Bold taken off one word in a bold box shows while typing, the formatting bar's "Selected words" label sits
+  after the buttons so none moves, the slide panel beside the editor follows the slide being edited, and
+  shows no slide while a picture's or video's panel is open.
 - Figtree, the app's typeface and the usual one for slides, now comes with the app (`Resources/Fonts`, under
   the SIL Open Font License) and is registered at launch (`AppFonts`). Before, a Mac without Figtree
   installed drew another font and none of the weights: nothing was semibold or bold in the window, and Bold

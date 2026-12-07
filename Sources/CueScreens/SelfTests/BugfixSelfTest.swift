@@ -2356,7 +2356,22 @@ enum BugfixSelfTest {
         // A small window drops the top bar's name first, then its clock, then the words beside icons.
         let fits: [[Bool]] = Toolbar.Fit.allCases.map { [$0.name, $0.clock, $0.words] }
         let tighter: Bool = Toolbar.Fit.tight.gap < Toolbar.Fit.icons.gap && Toolbar.Fit.tight.edge < Toolbar.Fit.icons.edge
-        check("toolbar.fit", tighter && fits == [[true, true, true], [false, true, true], [false, false, true], [false, false, false], [false, false, false]])
+        let clearWords: [Bool] = Toolbar.Fit.allCases.map(\.clearWords)
+        let steps: Bool = fits == [[true, true, true], [true, true, true], [false, true, true], [false, false, true], [false, false, false], [false, false, false]]
+        check("toolbar.fit", tighter && steps && clearWords == [true, false, false, false, false, false])
+        // The side columns drag down to 220, and open where they were left when the window has room.
+        let roomy = SidebarWidth.widths(saved: (230, 240), total: 1440, divider: 1)
+        let cramped = SidebarWidth.widths(saved: (150, 900), total: 1180, divider: 1)
+        let columnsOpen: Bool = roomy.left == 230 && roomy.right == 240 && cramped.left == SidebarWidth.minimum && cramped.right == 1180 - 220 - 420 - 2
+        check("columns.widths", SidebarWidth.minimum <= 220 && SidebarWidth.inspectorMinimum <= 220 && columnsOpen)
+        // Bold taken off one word of a bold box shows while typing: that word's font is not the box's bold.
+        var unbold = RunLook()
+        unbold.bold = false
+        let typed = RichTextEditor.attributed("one two", [TextSpan(text: "one "), TextSpan(text: "two", look: unbold)], name: "Figtree",
+                                               size: 40, color: .white, centered: false, weight: 700)
+        let boxFace: String = (typed.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.fontName ?? ""
+        let wordFace: String = (typed.attribute(.font, at: 5, effectiveRange: nil) as? NSFont)?.fontName ?? ""
+        check("words.unbold.shows", !boxFace.isEmpty && !wordFace.isEmpty && boxFace != wordFace)
         // Command with the up or down arrow never puts a slide on the screens while words are being typed
         // or a presentation is open for editing.
         let keysHeld: Bool = !ItemKeys.goesLive(typing: true, editing: false) && !ItemKeys.goesLive(typing: false, editing: true)

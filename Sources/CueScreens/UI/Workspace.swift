@@ -67,13 +67,12 @@ struct MainView: View {
                 }
                 .frame(minWidth: 420, maxWidth: .infinity)
                 .layoutPriority(1)
-                if ui.mode == .program && !ui.customizingShow {
-                    ProgrammerInspector().frame(minWidth: 300, idealWidth: 340, maxWidth: .infinity)
-                        .layoutPriority(0)
-                } else {
-                    Inspector().frame(minWidth: 260, idealWidth: 320, maxWidth: .infinity)
-                        .layoutPriority(0)
+                // One column for both, so its width stays where it was dragged when the mode changes.
+                Group {
+                    if ui.mode == .program && !ui.customizingShow { ProgrammerInspector() } else { Inspector() }
                 }
+                .frame(minWidth: SidebarWidth.inspectorMinimum, idealWidth: 320, maxWidth: .infinity)
+                .layoutPriority(0)
             }
             }
         }
@@ -82,6 +81,8 @@ struct MainView: View {
         .font(Signal.body)
         .tint(Signal.accent)
         .onChange(of: store.show.screens) { OutputWindows.shared.sync() }
+        // Coming back from Setup or Stream the columns are built again: put them where they were dragged.
+        .onChange(of: ui.mode) { _, _ in SidebarWidth.openNarrow(after: 0.05) }
         .onAppear { SidebarWidth.openNarrow(); DesignWindow.shared.opener = openWindow; AppTools.settingsOpener = openSettings; Versions.tidyCopies(); FolderSync.shared.start() }
         .sheet(isPresented: $ui.showLyricPaste) { LyricPasteSheet() }
         .sheet(isPresented: $ui.showImport) { ImportSheet() }
@@ -101,8 +102,11 @@ struct Toolbar: View {
 
     var body: some View {
         // A small window has no room for all of it. What goes first is what the operator needs least: the
-        // app's name, then the clock, then the words beside icons, then the gaps. The buttons all stay.
+        // clear buttons' words, then the app's name, the clock, the words beside icons, and last the gaps.
+        // The buttons all stay. Every step is chosen here: a row that chose for itself would make each
+        // step look as wide as its widest form, and the narrowest would always be picked.
         ViewThatFits(in: .horizontal) {
+            bar(.wide)
             bar(.all)
             bar(.noName)
             bar(.noClock)
@@ -115,8 +119,9 @@ struct Toolbar: View {
 
     /// How much of the top bar is shown, from all of it down to its buttons alone.
     enum Fit: Int, CaseIterable {
-        case all, noName, noClock, icons, tight
-        var name: Bool { self == .all }
+        case wide, all, noName, noClock, icons, tight
+        var clearWords: Bool { self == .wide }
+        var name: Bool { rawValue <= Fit.all.rawValue }
         var clock: Bool { rawValue < Fit.noClock.rawValue }
         var words: Bool { rawValue < Fit.icons.rawValue }
         /// The space between neighbours, and at the bar's right end.
@@ -145,7 +150,7 @@ struct Toolbar: View {
             }
             .fixedSize()
             Spacer(minLength: fit.words ? 16 : (fit == .tight ? 4 : 8))
-            transport
+            transport(clearWords: fit.clearWords)
             Spacer(minLength: fit.words ? 16 : (fit == .tight ? 4 : 8))
             HStack(spacing: fit.gap) {
                 paneButtons
@@ -242,7 +247,7 @@ struct Toolbar: View {
         store.show.screens.contains { $0.role == .audience && $0.enabled && $0.output != .none }
     }
 
-    private var transport: some View {
+    private func transport(clearWords: Bool) -> some View {
         HStack(spacing: 4) {
             transportButton("backward.end.fill", "Previous slide") { live.perform(.previous) }
             PrimaryButton(title: "Next", icon: "play.fill", height: Signal.controlSM) { live.perform(.next) }
@@ -251,7 +256,7 @@ struct Toolbar: View {
                 .accessibilityLabel("Next slide")
             transportButton("forward.end.fill", "Next item") { live.perform(.nextItem) }
             Hairline(vertical: true).frame(height: 16).padding(.horizontal, 8)
-            ClearBar()
+            ClearBar(labels: clearWords)
         }
     }
 
@@ -640,6 +645,8 @@ struct ServiceTimeline: View {
 /// while its layer has something on it. Labels give way to icons when the
 /// window is narrow; the help text names each one either way.
 struct ClearBar: View {
+    /// Words beside the icons, where there is room for them.
+    var labels = false
     var live = Live.shared
     @State private var noLogo = false
 
@@ -679,11 +686,8 @@ struct ClearBar: View {
             .buttonStyle(.plain)
             .help("Clear all (F1)")
                 .slideCommand(SlideCommand(title: "Clear all", actions: [.clearAll]))
-            ViewThatFits(in: .horizontal) {
-                row(labels: true)
-                row(labels: false)
-            }
-            .showGate(.layerClears, compact: true)
+            row(labels: labels)
+                .showGate(.layerClears, compact: true)
         }
     }
 
@@ -775,25 +779,37 @@ struct CustomizeShowButton: View {
 /// the service 300 wide, the inspector 508). HSplitView keeps no divider positions, so the split view
 /// is found after the first layout, set, and watched for drags.
 enum SidebarWidth {
-    static let minimum: CGFloat = 280
+    /// Both side columns drag down to this, and out as far as the middle's own minimum allows.
+    static let minimum: CGFloat = 220
+    static let inspectorMinimum: CGFloat = 220
     static let opening: CGFloat = 300
     static let inspectorDefault: CGFloat = 508
     private static var observer: Any?
+    private static weak var watched: NSSplitView?
+
+    /// The widths to open with: what was saved, within what the window has room for.
+    static func widths(saved: (left: CGFloat, right: CGFloat), total: CGFloat, divider: CGFloat) -> (left: CGFloat, right: CGFloat) {
+        let left: CGFloat = max(minimum, saved.left)
+        let right: CGFloat = max(inspectorMinimum, min(saved.right, total - left - 420 - 2 * divider))
+        return (left, right)
+    }
 
     static var sidebar: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "sidebarWidth") as? Double ?? Double(opening)) }
     static var inspector: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "inspectorWidth") as? Double ?? Double(inspectorDefault)) }
 
-    static func openNarrow() {
+    static func openNarrow(after delay: Double = 0.3) {
         // After the first layout and the first-launch window fit.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             guard let w = NSApp.windows.first(where: { $0.title == "Churchfront Screens" }),
                   let content = w.contentView, let split = splitView(in: content) else { return }
             let total = split.bounds.width, d = split.dividerThickness
-            let left = max(minimum, sidebar)
-            let right = min(max(260, inspector), total - left - 420 - 2 * d)
-            split.setPosition(left, ofDividerAt: 0)
-            split.setPosition(total - right - d, ofDividerAt: 1)
-            if observer == nil {
+            let open = widths(saved: (sidebar, inspector), total: total, divider: d)
+            split.setPosition(open.left, ofDividerAt: 0)
+            split.setPosition(total - open.right - d, ofDividerAt: 1)
+            // The split view is a new one each time the columns are built again; watch the one on screen.
+            if watched !== split {
+                if let old = observer { NotificationCenter.default.removeObserver(old) }
+                watched = split
                 observer = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification, object: split, queue: .main) { n in
                     guard let s = n.object as? NSSplitView, s.arrangedSubviews.count >= 3,
                           n.userInfo?["NSSplitViewDividerIndex"] != nil else { return }   // a drag, not a window resize

@@ -79,7 +79,8 @@ struct EditorView: View {
         }
         .onChange(of: slideID) { _, id in
             // Moving to another slide leaves unsaved changes waiting: Save keeps them all.
-            if let id { EditorMemory.slide[presentationID] = id }
+            // The slide panel beside the editor follows the slide being edited.
+            if let id { EditorMemory.slide[presentationID] = id; ui.selectedSlideID = id }
         }
         .onChange(of: store.shown(presentationID)) { old, _ in record(old) }
         .onChange(of: slideID) { _, _ in selection = soleBuiltBox(); previewStart = nil }

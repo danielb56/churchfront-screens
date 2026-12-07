@@ -151,10 +151,6 @@ struct FormatBar: View {
         let boldNow: Bool = partial ? (run.bold ?? (box.weight >= 600)) : st.weight >= 600
         let italicNow: Bool = partial ? (run.italic == true || box.italic) : st.italic
         let colorNow: RGBA = partial ? (run.color ?? box.color) : st.color
-        if partial {
-            Text("Selected words").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.accent).fixedSize()
-                .help("Changes only the selected words")
-        }
         group {
             Menu {
                 Menu("Font") { ForEach(Self.families, id: \.self) { f in Button(f) { setFont(f) } } }
@@ -229,6 +225,11 @@ struct FormatBar: View {
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help("Outline, bar or shadow")
+        }
+        // After the buttons, so none of them moves when words are selected.
+        if partial {
+            Text("Selected words").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.accent).fixedSize()
+                .help("Changes only the selected words")
         }
     }
 
