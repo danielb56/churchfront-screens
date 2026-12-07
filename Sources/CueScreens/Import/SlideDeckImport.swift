@@ -228,7 +228,8 @@ enum SlideDeckImport {
         }, characters: { s in
             if inRun, fallback == 0 { paragraph? += s }
         })
-        return read ? (out, hidden) : nil
+        guard read else { return nil }
+        return (out, hidden)
     }
 
     /// Walks one XML part, element by element. Elements are named without their prefix (p:sp is "sp"), since

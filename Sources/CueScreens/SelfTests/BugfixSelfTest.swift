@@ -1074,17 +1074,16 @@ enum BugfixSelfTest {
         // The show order is slide2, slide1, slide3: not the order of the file names.
         put("ppt/presentation.xml", #"<p:presentation \#(names)><p:sldIdLst><p:sldId id="257" r:id="rId3"/><p:sldId id="256" r:id="rId2"/><p:sldId id="258" r:id="rId4"/></p:sldIdLst></p:presentation>"#)
         put("ppt/_rels/presentation.xml.rels", #"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="\#(links)/slide" Target="slides/slide1.xml"/><Relationship Id="rId3" Type="\#(links)/slide" Target="slides/slide2.xml"/><Relationship Id="rId4" Type="\#(links)/slide" Target="/ppt/slides/slide3.xml"/><Relationship Id="rId9" Type="\#(links)/hyperlink" Target="https://example.com" TargetMode="External"/></Relationships>"#)
-        put("ppt/slides/slide2.xml", part(
-            shape("body", para(words("Line one") + "<a:br/>" + words("Line ") + words("two")) + para(words("Next paragraph")))
-            + shape("ctrTitle", para(words("Welcome")))
-            + shape("sldNum", para(words("7")))
-            + "<mc:AlternateContent><mc:Choice>" + shape(nil, para(words("Chosen"))) + "</mc:Choice><mc:Fallback>" + shape(nil, para(words("Older copy"))) + "</mc:Fallback></mc:AlternateContent>"))
+        let body = [para([words("Line one"), "<a:br/>", words("Line "), words("two")].joined()), para(words("Next paragraph"))].joined()
+        let choice = ["<mc:AlternateContent><mc:Choice>", shape(nil, para(words("Chosen"))), "</mc:Choice><mc:Fallback>",
+                      shape(nil, para(words("Older copy"))), "</mc:Fallback></mc:AlternateContent>"].joined()
+        put("ppt/slides/slide2.xml", part([shape("body", body), shape("ctrTitle", para(words("Welcome"))), shape("sldNum", para(words("7"))), choice].joined()))
         put("ppt/slides/_rels/slide2.xml.rels", #"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="\#(links)/notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>"#)
-        put("ppt/notesSlides/notesSlide1.xml", "<p:notes \(names)><p:cSld><p:spTree>" + shape("sldNum", para(words("1"))) + shape("body", para(words("Remember the offering"))) + "</p:spTree></p:cSld></p:notes>")
-        put("ppt/slides/slide1.xml", part(
-            shape(nil, para(words("Second slide")))
-            + "<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody>" + para(words("Left")) + "</a:txBody></a:tc><a:tc><a:txBody>"
-            + para(words("Right")) + "</a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>"))
+        put("ppt/notesSlides/notesSlide1.xml", ["<p:notes \(names)><p:cSld><p:spTree>", shape("sldNum", para(words("1"))),
+                                                 shape("body", para(words("Remember the offering"))), "</p:spTree></p:cSld></p:notes>"].joined())
+        let table = ["<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody>", para(words("Left")), "</a:txBody></a:tc><a:tc><a:txBody>",
+                     para(words("Right")), "</a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>"].joined()
+        put("ppt/slides/slide1.xml", part(shape(nil, para(words("Second slide"))) + table))
         put("ppt/slides/slide3.xml", part(shape("title", para(words("Not shown"))), show: false))
 
         let deck = work.appendingPathComponent("Sunday Deck.pptx")
