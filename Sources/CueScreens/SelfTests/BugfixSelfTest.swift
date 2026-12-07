@@ -2017,6 +2017,7 @@ enum BugfixSelfTest {
         check("service.pencil", opened && ui.editing && ui.presentationID == song.id && ui.playlistID == pl.id && ui.itemIndex == 3
               && !ServiceItems.edit(UUID(), in: pl.id, at: 0))
         ui.editing = keepEditing
+        check("service.header.rename", HeaderBand.renamed("  Welcome  ", from: "Start") == "Welcome" && HeaderBand.renamed("   ", from: "Start") == "Start")
         check("service.plus.shows", ServiceItems.addShows(in: .program, gate: .locked) && ServiceItems.addShows(in: .operate, gate: .open)
               && !ServiceItems.addShows(in: .operate, gate: .locked) && !ServiceItems.addShows(in: .operate, gate: .hidden)
               && !ServiceItems.addShows(in: .engineer, gate: .open))

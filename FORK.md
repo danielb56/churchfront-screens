@@ -100,7 +100,8 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   is saved. `Sources/CueScreens/UI/SlideDraft.swift`.
 - Show mode closes the slide editor, on the item that is on air.
 - A service item under the pointer shows a pencil at its right, in Show mode as in Edit: a presentation's
-  opens its slides in the editor, a picture or video's opens how it plays. The + under the service shows in
+  opens its slides in the editor, a picture or video's opens how it plays. A header's turns its name into
+  a box to type in. The + under the service shows in
   Show mode too. Both follow Show mode's locks for slides and for the service.
 - A video can go on by itself. Beside Loop, Hold and Clear, a video's ending can be "Go to the next item":
   the service's next presentation goes live on its first slide (or its next picture or video plays), past

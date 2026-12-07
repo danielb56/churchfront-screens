@@ -1037,35 +1037,57 @@ struct HeaderBand: View {
     var color: RGBA?
     @State private var editing = false
     @State private var draft = ""
+    @State private var hovering = false
     @FocusState private var focused: Bool
 
     var body: some View {
         Group {
             if editing {
+                // The name as a box to type in: Return or a click elsewhere keeps it.
                 TextField("Header", text: $draft)
                     .textFieldStyle(.plain)
                     .focused($focused)
                     .onSubmit(finish)
                     .onChange(of: focused) { _, f in if !f { finish() } }
                     .onAppear { focused = true }
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised))
+                    .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.accent))
             } else {
                 Text(name.isEmpty ? "Header" : name).lineLimit(1)
             }
         }
-        .font(Signal.sans(10, .bold)).tracking(0.8).textCase(.uppercase).foregroundStyle(Signal.inkMuted)
+        .font(Signal.sans(10, .bold)).tracking(0.8).textCase(.uppercase).foregroundStyle(editing ? Signal.ink : Signal.inkMuted)
         .padding(.leading, 14).padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .leading) { Circle().fill(color?.color ?? Signal.inkSubtle).frame(width: 6, height: 6) }   // a dot, not a band
+        // Under the pointer, a pencil at its right starts the rename, as a double-click does.
+        .overlay(alignment: .trailing) {
+            if hovering, !editing, UIState.shared.gate(.editPlaylist) == .open {
+                Button(action: rename) {
+                    Image(systemName: "pencil").font(.system(size: 12)).frame(width: 20, height: 18).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(Signal.inkMuted).help("Rename this header")
+            }
+        }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { draft = name; editing = true }
-        .help("Double-click to rename. Right-click for the header color.")
+        .onHover { hovering = $0 }
+        .onTapGesture(count: 2, perform: rename)
+        .help("Double-click or use the pencil to rename. Right-click for the header color.")
     }
+
+    private func rename() { draft = name; editing = true }
 
     private func finish() {
         guard editing else { return }
         editing = false
-        let v = draft.trimmingCharacters(in: .whitespaces)
-        if !v.isEmpty { name = v }
+        name = Self.renamed(draft, from: name)
+    }
+
+    /// The name a rename leaves: what was typed without the spaces around it, or the old name when nothing was.
+    static func renamed(_ typed: String, from old: String) -> String {
+        let v = typed.trimmingCharacters(in: .whitespaces)
+        return v.isEmpty ? old : v
     }
 }
 
