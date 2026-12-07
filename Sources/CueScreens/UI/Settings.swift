@@ -853,11 +853,23 @@ struct PropCanvasEditor: View {
 
 struct GeneralSettings: View {
     var store = Store.shared
+    @AppStorage(LyricParser.importLinesPerSlideKey) private var importLinesPerSlide = 0
     var body: some View {
         Form {
             Section("Service times") { ServiceTimesEditor() }
             Section("Transitions") {
                 ShowTransitions()
+            }
+            Section("Songs") {
+                Picker("Lines per slide for imported songs", selection: Binding(
+                    get: { (0...6).contains(importLinesPerSlide) ? importLinesPerSlide : 0 },
+                    set: { importLinesPerSlide = $0 }
+                )) {
+                    Text("As written").tag(0)
+                    ForEach(1...6, id: \.self) { Text("\($0)").tag($0) }
+                }
+                Text("Used for imported text, ChordPro and Planning Center songs, and as the starting choice when pasting lyrics. Kept on this Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             HStack {
                 Text("Logo: \(store.show.logo?.name ?? "none")")

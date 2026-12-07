@@ -164,7 +164,7 @@ enum PlanningCenter {
 
     /// The library's copy of a song, or one built from Planning Center's
     /// lyrics. Either way the plan's key and the arrangement's order apply.
-    private static func songPresentation(name: String, song: [String: Any], arrangement: [String: Any], key: String?) -> (Presentation?, String) {
+    static func songPresentation(name: String, song: [String: Any], arrangement: [String: Any], key: String?) -> (Presentation?, String) {
         let store = Store.shared
         let want = ChordCharts.loose(name)
         var notes: [String] = []
@@ -174,7 +174,7 @@ enum PlanningCenter {
             notes.append("in the library")
         } else if let lyrics = arrangement["lyrics"] as? String, !lyrics.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             p = Presentation(name: name, kind: .song)
-            p.groups = LyricParser.parse(lyrics)
+            p.groups = LyricParser.parse(lyrics, linesPerSlide: LyricParser.importLinesPerSlide)
             p.themeID = nil   // follows its type's theme
             if let author = song["author"] as? String { p.ccli.author = author }
             if let n = song["ccli_number"] { p.ccli.songNumber = "\(n)" }

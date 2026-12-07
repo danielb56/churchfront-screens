@@ -863,9 +863,11 @@ func pickFile(images: Bool = false) -> String? {
 struct LyricPasteSheet: View {
     @Environment(\.dismiss) private var dismiss
     var store = Store.shared
+    static var defaultLines: Int { LyricParser.importLinesPerSlide }
+
     @State private var name = ""
     @State private var text = ""
-    @State private var lines = 2
+    @State private var lines = LyricPasteSheet.defaultLines
     @State private var ccli = ""
     @State private var author = ""
 

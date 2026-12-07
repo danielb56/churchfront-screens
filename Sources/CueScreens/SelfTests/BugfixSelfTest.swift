@@ -42,6 +42,7 @@ enum BugfixSelfTest {
             await securityGuards(check)
             await compatibility(check)
             bibleTranslations(check)
+            importLinesPerSlide(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1041,6 +1042,65 @@ enum BugfixSelfTest {
         try? fm.removeItem(at: file)
         check("bible.choice.gone", Bible.chosen.uppercased() == "KJV" && Bible.current.abbreviation == "KJV")
         if let keep { Bible.choose(keep) } else { UserDefaults.standard.removeObject(forKey: Bible.choiceKey) }
+    }
+
+    // Lines per slide for imported songs: kept in UserDefaults on this Mac, used by plain text, ChordPro
+    // and Planning Center imports, and read as the starting choice in the paste-lyrics sheet.
+    private static func importLinesPerSlide(_ check: (String, Bool) -> Void) {
+        let store = Store.shared
+        let defaults = UserDefaults.standard
+        let key = LyricParser.importLinesPerSlideKey
+        let keep = defaults.object(forKey: key)
+        defer {
+            if let keep { defaults.set(keep, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+
+        // Public-domain hymn stanza.
+        let plain = """
+        [Verse 1]
+        Praise God from whom all blessings flow
+        Praise Him all creatures here below
+        Praise Him above ye heavenly host
+        Praise Father, Son and Holy Ghost
+        """
+        let chordPro = """
+        {title: Doxology}
+        {start_of_verse}
+        [G]Praise God from [D]whom all blessings flow
+        [Em]Praise Him all [C]creatures here below
+        [G]Praise Him a[D]bove ye heavenly host
+        [C]Praise Father, [D]Son and Holy [G]Ghost
+        {end_of_verse}
+        """
+        func lineCounts(_ p: Presentation?) -> [Int] {
+            p?.groups.first?.slides.map { $0.plainText.components(separatedBy: "\n").count } ?? []
+        }
+
+        defaults.removeObject(forKey: key)
+        check("importLines.defaultAsWritten", LyricParser.importLinesPerSlide == 0 && LyricPasteSheet.defaultLines == 0)
+        check("importLines.plain.asWritten", lineCounts(TextImport.plain(plain, title: "Doxology")) == [4])
+        check("importLines.chordPro.asWritten", lineCounts(TextImport.chordPro(chordPro, fallbackTitle: "Doxology")) == [4])
+        let pcoWritten = PlanningCenter.songPresentation(name: "Import Lines Test Written", song: [:], arrangement: ["lyrics": plain], key: nil).0
+        check("importLines.pco.asWritten", lineCounts(pcoWritten) == [4])
+
+        LyricParser.importLinesPerSlide = 2
+        check("importLines.saved", LyricParser.importLinesPerSlide == 2 && defaults.integer(forKey: key) == 2 && LyricPasteSheet.defaultLines == 2)
+        check("importLines.plain.two", lineCounts(TextImport.plain(plain, title: "Doxology")) == [2, 2])
+        check("importLines.chordPro.two", lineCounts(TextImport.chordPro(chordPro, fallbackTitle: "Doxology")) == [2, 2])
+        let pcoTwo = PlanningCenter.songPresentation(name: "Import Lines Test Two", song: [:], arrangement: ["lyrics": plain], key: nil).0
+        check("importLines.pco.two", lineCounts(pcoTwo) == [2, 2])
+
+        LyricParser.importLinesPerSlide = 3
+        check("importLines.plain.three", lineCounts(TextImport.plain(plain, title: "Doxology")) == [3, 1])
+
+        defaults.set(9, forKey: key)
+        let tooHigh = LyricParser.importLinesPerSlide
+        defaults.set(-2, forKey: key)
+        let tooLow = LyricParser.importLinesPerSlide
+        check("importLines.outOfRangeFallsBack", tooHigh == 0 && tooLow == 0)
+
+        if let id = pcoWritten?.id { store.delete(id) }
+        if let id = pcoTwo?.id { store.delete(id) }
     }
 
 }

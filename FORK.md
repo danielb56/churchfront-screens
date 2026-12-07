@@ -62,3 +62,6 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   (`NIV.json`) and laid out like `Resources/Bibles/KJV.json`: `translation`, `abbreviation`, and `books`, each
   with a `name` and its `chapters` as lists of verses (a verse the translation leaves out is `""`). Add only
   text your church has the right to show. `Tools/fork/make_bibles.py` makes the built in files.
+- Lines per slide for imported songs. A setting in Settings, General (As written, or 1 to 6, kept on this Mac)
+  sets how plain text, ChordPro and Planning Center song imports split stanzas into slides, and sets the
+  starting choice in the paste-lyrics sheet.

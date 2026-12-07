@@ -9,6 +9,20 @@ import Foundation
 ///
 /// `linesPerSlide` splits long stanzas (0 keeps each stanza whole).
 enum LyricParser {
+    /// Default lines per slide for imported songs (0 keeps stanzas as written; 1 to 6 splits them),
+    /// kept on this Mac rather than in the library.
+    static let importLinesPerSlideKey = "importLinesPerSlide"
+
+    static var importLinesPerSlide: Int {
+        get {
+            let v = UserDefaults.standard.integer(forKey: importLinesPerSlideKey)
+            return (0...6).contains(v) ? v : 0
+        }
+        set {
+            UserDefaults.standard.set((0...6).contains(newValue) ? newValue : 0, forKey: importLinesPerSlideKey)
+        }
+    }
+
     static let sectionWords = ["verse", "chorus", "pre-chorus", "prechorus", "pre chorus", "bridge", "tag",
                                "intro", "outro", "ending", "interlude", "instrumental", "vamp", "refrain",
                                "turnaround", "title", "hook"]
