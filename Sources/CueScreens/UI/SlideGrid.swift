@@ -236,8 +236,9 @@ struct SlideGrid: View {
 
     var body: some View {
         // The assistant can replace or delete the presentation on screen while
-        // it works; show nothing for that moment rather than crash.
-        if let p = store.presentation(presentationID) {
+        // it works; show nothing for that moment rather than crash. A slide with unsaved changes is drawn
+        // with them, so what is typed in the slide panel shows on its tile.
+        if let p = store.shown(presentationID) {
             if item != nil { section(p) } else { grid(p) }
         } else {
             Text("This presentation was removed.").font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)

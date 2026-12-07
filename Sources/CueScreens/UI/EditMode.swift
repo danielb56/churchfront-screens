@@ -71,7 +71,7 @@ struct SlidePanel: View {
 
     /// The slide clicked last in the open presentation, else the live one, else its first.
     private var target: (Presentation, PlaySlide)? {
-        guard let pid = ui.presentationID ?? live.slide?.presentationID, let p = store.presentation(pid) else { return nil }
+        guard let pid = ui.presentationID ?? live.slide?.presentationID, let p = store.shown(pid) else { return nil }
         let o = p.ordered()
         if let sid = ui.selectedSlideID, let ps = o.first(where: { $0.slide.id == sid }) { return (p, ps) }
         if let c = live.slide, c.presentationID == pid, o.indices.contains(c.index) { return (p, o[c.index]) }
@@ -92,6 +92,7 @@ struct SlidePanel: View {
                         Text("ON AIR").font(Signal.sans(10, .bold)).tracking(1.2).foregroundStyle(Signal.program)
                     }
                 }
+                HeldSlideBar(slide: sid, presentation: p.id)
                 words(p, ps)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -99,13 +100,15 @@ struct SlidePanel: View {
                         Spacer()
                         ByBadge(by: ps.slide.actions.isEmpty ? nil : ps.slide.cuesBy)
                     }
-                    StepList(actions: Binding(get: { store.presentation(p.id).flatMap { slide(sid, in: $0) }?.actions ?? [] },
-                                              set: { new in store.editSlide(sid, in: p.id) { $0.actions = new } }),
+                    StepList(actions: Binding(get: { store.shown(p.id).flatMap { slide(sid, in: $0) }?.actions ?? [] },
+                                              set: { new in store.editSlide(sid, in: p.id, held: true) { $0.actions = new } }),
                              numbered: false, empty: "Nothing extra. The words change; the screens stay as they are.")
                 }
                 timed(p, ps)
             }
             .id(sid)
+            // The panel moving to another slide (the live one moved on, say) lets this one's unsaved changes go.
+            .onDisappear { if !ui.editing { store.dropHeldSlide(unless: target?.1.slide.id) } }
         } else {
             Text("Open a song or presentation and click a slide to see what it does.")
                 .font(Signal.sans(13)).foregroundStyle(Signal.inkSubtle)
@@ -119,15 +122,15 @@ struct SlidePanel: View {
         if let ei = ps.slide.elements.firstIndex(where: { $0.kind == .text }) {
             VStack(alignment: .leading, spacing: 6) {
                 Caps("Words")
-                TextEditor(text: Binding(get: { store.presentation(p.id).flatMap { slide(sid, in: $0) }?.elements[safe: ei]?.text ?? "" },
-                                         set: { t in store.editSlide(sid, in: p.id) { if $0.elements.indices.contains(ei) { $0.elements[ei].text = t } } }))
+                TextEditor(text: Binding(get: { store.shown(p.id).flatMap { slide(sid, in: $0) }?.elements[safe: ei]?.text ?? "" },
+                                         set: { t in store.editSlide(sid, in: p.id, held: true) { if $0.elements.indices.contains(ei) { $0.elements[ei].text = t } } }))
                     .font(Signal.sans(14)).scrollContentBackground(.hidden)
                     .padding(6).frame(minHeight: 70, maxHeight: 130)
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised))
                     .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.lineStrong))
                 Text(ps.slide.elements.filter { $0.kind == .text }.count > 1
                      ? "This slide has more text boxes; the editor (Edit, or double-click) has them all."
-                     : "Typing here changes every place this slide is used, live ones included.")
+                     : "Press Save to keep what you type. It then changes every place this slide is used.")
                     .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
             }
         }
@@ -144,10 +147,10 @@ struct SlidePanel: View {
                 Image(systemName: "timer").font(.system(size: 11)).foregroundStyle(Signal.inkMuted).frame(width: 16)
                 Toggle("Moves on by itself after", isOn: Binding(
                     get: { ps.slide.autoAdvance != nil },
-                    set: { on in store.editSlide(sid, in: p.id) { $0.autoAdvance = on ? ($0.autoAdvance ?? 10) : nil } }))
+                    set: { on in store.editSlide(sid, in: p.id, held: true) { $0.autoAdvance = on ? ($0.autoAdvance ?? 10) : nil } }))
                     .toggleStyle(.checkbox).font(Signal.sans(12))
                 if let t = ps.slide.autoAdvance {
-                    TextField("", value: Binding(get: { t }, set: { v in store.editSlide(sid, in: p.id) { $0.autoAdvance = max(0.5, v) } }),
+                    TextField("", value: Binding(get: { t }, set: { v in store.editSlide(sid, in: p.id, held: true) { $0.autoAdvance = max(0.5, v) } }),
                               format: .number.precision(.fractionLength(0...1)))
                         .textFieldStyle(.roundedBorder).frame(width: 52).font(Signal.mono(12))
                     Text("s").font(Signal.sans(12)).foregroundStyle(Signal.inkMuted)

@@ -154,9 +154,17 @@ struct MediaAdjust: Codable, Hashable {
         var title: String { switch self { case .fill: "Fill"; case .fit: "Fit"; case .stretch: "Stretch" } }
     }
     enum End: String, Codable, CaseIterable, Identifiable {
-        case loop, hold, clear
+        /// `next` goes on to the service's next item (a countdown into the first song), and clears when there is none.
+        case loop, hold, clear, next
         var id: String { rawValue }
-        var title: String { switch self { case .loop: "Loop"; case .hold: "Hold the last frame"; case .clear: "Clear the media layer" } }
+        var title: String {
+            switch self {
+            case .loop: "Loop"
+            case .hold: "Hold the last frame"
+            case .clear: "Clear the media layer"
+            case .next: "Go to the next item"
+            }
+        }
     }
 
     var scaling: Scaling = .fill

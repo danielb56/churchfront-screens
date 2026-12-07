@@ -92,6 +92,17 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   connector's, make a numbered copy straight away. Copies from before, named "… copy" and matching their
   original, go to the Trash when the app opens, and their place in a service uses the original.
   `Sources/CueScreens/UI/Versions.swift`.
+- Slides are saved with Save. A change to what is in a slide (its words, its boxes, how they look, what goes
+  with it), made in the editor or the slide panel, is held until Save is pressed (or Command-S). Until then
+  the library keeps the slide as it was, so the screens and the stream do too, and clicking another slide,
+  closing the editor or switching to Show mode puts it back. A slide added, moved or removed, the name and
+  the look are saved as they are made. A duplicate in a service becomes a version of its own when its slide
+  is saved. `Sources/CueScreens/UI/SlideDraft.swift`.
+- Show mode closes the slide editor, on the item that is on air.
+- A video can go on by itself. Beside Loop, Hold and Clear, a video's ending can be "Go to the next item":
+  the service's next presentation goes live on its first slide (or its next picture or video plays), past
+  headers and placeholders. A video item in a service has it as a switch in its right-click menu; it loops
+  otherwise. The connector sets it with `at_end: next`.
 - A folder that keeps the media bin in step. A folder shown in the media or audio browser can be given a
   rule, from its right-click menu (Sync to the media bin) or as it is chosen: its pictures, videos and
   sounds, and those in the folders inside it, go in the media bin as they arrive, and a file that leaves the

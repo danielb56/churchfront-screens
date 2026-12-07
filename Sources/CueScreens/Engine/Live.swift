@@ -421,6 +421,58 @@ final class Live {
         return nil
     }
 
+    /// Where a video that has ended is in a service, and the item after it that can go live: the next
+    /// presentation with slides or the next picture or video, past headers and placeholders. The video is
+    /// looked for in the service the operator is in, from the live item on when it is in there twice; a
+    /// video that isn't an item (a slide's background) counts from the live slide's item.
+    func itemAfter(_ m: MediaRef) -> (playlist: UUID, index: Int)? {
+        guard let plid = slide?.playlistID ?? focusPlaylistID, let pl = store.playlist(plid) else { return nil }
+        func isIt(_ i: Int) -> Bool {
+            if case .media(let x) = pl.items[i].kind { return x.id == m.id || x.path == m.path }
+            return false
+        }
+        let near = slide?.playlistID == plid ? slide?.itemIndex : nil
+        let ahead = pl.items.indices.first(where: { $0 >= (near ?? 0) && isIt($0) })
+        guard let from = ahead ?? pl.items.indices.first(where: isIt) ?? near else { return nil }
+        for j in pl.items.indices where j > from {
+            switch pl.items[j].kind {
+            case .presentation(let pid):
+                if let p = store.presentation(pid), p.kind != .announcement, firstEnabled(in: pid, from: 0, dir: 1) != nil { return (plid, j) }
+            case .media(let x):
+                if x.kind != .audio { return (plid, j) }
+            case .header, .placeholder:
+                continue
+            }
+        }
+        return nil
+    }
+
+    /// Goes on from a video that has ended to the service's next item. A presentation goes live on its first
+    /// slide and the video leaves the media layer unless that slide brought media of its own; a picture or
+    /// video takes its place. False when there is nothing to go on to.
+    @discardableResult
+    func goOn(after m: MediaRef) -> Bool {
+        guard let next = itemAfter(m), let pl = store.playlist(next.playlist), pl.items.indices.contains(next.index) else { return false }
+        let item = pl.items[next.index]
+        switch item.kind {
+        case .presentation(let pid):
+            guard let first = firstEnabled(in: pid, from: 0, dir: 1) else { return false }
+            applyArrangement(item, to: pid)
+            trigger(Cue(presentationID: pid, index: first, playlistID: next.playlist, itemIndex: next.index))
+            if media?.id == m.id {
+                mediaTransitionNow = store.show.mediaTransition
+                stopMedia()
+            }
+            log("\(m.name) ended: on to \(store.presentation(pid)?.name ?? "the next item")")
+        case .media(let x):
+            playMedia(x)
+            log("\(m.name) ended: on to \(x.name)")
+        case .header, .placeholder:
+            return false
+        }
+        return true
+    }
+
     private func goItem(by dir: Int) {
         let base = slide ?? focusCue()
         guard let plid = base?.playlistID ?? focusPlaylistID else { return }
@@ -489,6 +541,8 @@ final class Live {
         case .video:
             MediaDeck.shared.start(m, overlap: overlap) { [weak self] ended in
                 guard let self, self.media?.id == ended.id else { return }
+                // A video set to go on does so; with nothing to go on to, it clears like any other.
+                if ended.endBehavior == .next, self.goOn(after: ended) { return }
                 self.mediaTransitionNow = self.store.show.mediaTransition
                 self.stopMedia()
             }

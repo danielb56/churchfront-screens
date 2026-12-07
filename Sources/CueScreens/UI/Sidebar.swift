@@ -547,6 +547,13 @@ struct Sidebar: View {
                                     Divider()
                                 }
                                 if case .presentation(let pid) = item.kind, let p = store.presentation(pid) { typeMenu(p) }
+                                // A video in the service loops unless it is told to go on when it ends (a countdown).
+                                if case .media(let m) = item.kind, m.kind == .video {
+                                    Toggle("Go to the next item when it ends", isOn: Binding(
+                                        get: { m.endBehavior == .next },
+                                        set: { on in editItem(item.id) { ServiceItems.goesOn(&$0, on) } }))
+                                    Divider()
+                                }
                                 Button("Duplicate") {
                                     if ui.allows(.editPlaylist), ui.allows(.editLibrary) { ServiceItems.duplicate(item.id, in: pl.id) }
                                 }
@@ -1108,6 +1115,16 @@ enum ServiceItems {
             s.playlists[i].items.insert(contentsOf: new, at: at)
         }
         return new.map(\.id)
+    }
+
+    /// Sets whether a video item goes on to the service's next item when it ends. Off, it loops.
+    static func goesOn(_ item: inout PlaylistItem, _ on: Bool) {
+        guard case .media(var m) = item.kind, m.kind == .video else { return }
+        var a = m.adjust ?? MediaAdjust()
+        a.end = on ? .next : .loop
+        m.adjust = a
+        m.loop = !on
+        item.kind = .media(m)
     }
 
     /// An item again, placed under it. A presentation is not copied: the same one is in the service twice,

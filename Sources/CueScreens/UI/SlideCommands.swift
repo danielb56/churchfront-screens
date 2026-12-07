@@ -65,12 +65,14 @@ extension Store {
     }
 
     /// Changes one slide in place.
-    func editSlide(_ slideID: UUID, in presentationID: UUID, _ body: (inout Slide) -> Void) {
-        guard var p = presentation(presentationID) else { return }
+    /// Changes one slide. With `held`, the change waits for Save (the slide panel's changes to the slide it
+    /// shows); without, it is saved now unless that slide already has changes waiting, which it then joins.
+    func editSlide(_ slideID: UUID, in presentationID: UUID, held: Bool = false, _ body: (inout Slide) -> Void) {
+        guard var p = shown(presentationID) else { return }
         for gi in p.groups.indices {
             if let si = p.groups[gi].slides.firstIndex(where: { $0.id == slideID }) {
                 body(&p.groups[gi].slides[si])
-                update(p)
+                edit(p, slide: held ? slideID : nil)
                 return
             }
         }

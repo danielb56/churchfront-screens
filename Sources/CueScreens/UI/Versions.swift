@@ -88,6 +88,8 @@ enum Versions {
             s.playlists[a].items[b].forksOnEdit = nil
         }
         split = (p.id, own.id, Date())
+        // A slide of it with unsaved changes goes with the new version.
+        if store.heldSlide?.presentation == p.id { store.heldSlide?.presentation = own.id }
         ui.presentationID = own.id
         return own
     }

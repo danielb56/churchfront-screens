@@ -51,6 +51,8 @@ enum BugfixSelfTest {
             biblePicking(check)
             await versions(check)
             folderSync(check)
+            slideSaving(check)
+            videoGoesOn(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1848,6 +1850,169 @@ enum BugfixSelfTest {
             s.mediaFolders = keepFolders
         }
         try? fm.removeItem(at: root)
+    }
+
+    // What is in a slide waits for Save. Until then the library, and so the screens, hold the slide as it was;
+    // the editor and the slide panel show it as it stands. Leaving the slide lets the change go. Anything else
+    // (a name, a slide added) is saved as it is made, and Show mode closes the editor.
+    private static func slideSaving(_ check: (String, Bool) -> Void) {
+        let store = Store.shared, ui = UIState.shared
+        let keepUI = (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex, ui.sidebar)
+        let keepEditing = ui.editing, keepMode = ui.mode
+        let keepPlaylists = store.show.playlists
+        ui.editing = false
+        store.heldSlide = nil
+        let song = Presentation(name: "Save Test Song", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("one"), .text("two")])])
+        store.update(song)
+        let a = song.groups[0].slides[0].id, b = song.groups[0].slides[1].id
+        func words(_ p: Presentation?, _ i: Int) -> String {
+            guard let slides = p?.groups.first?.slides, slides.indices.contains(i) else { return "" }
+            return slides[i].plainText
+        }
+        func saved(_ i: Int) -> String { words(store.presentation(song.id), i) }
+        func seen(_ i: Int) -> String { words(store.shown(song.id), i) }
+        func put(_ text: String, in slide: inout Slide) {
+            if let i = slide.elements.firstIndex(where: { $0.kind == .text }) { slide.elements[i].text = text }
+        }
+        func write(_ text: String, on slide: UUID) { store.editSlide(slide, in: song.id, held: true) { put(text, in: &$0) } }
+        ui.playlistID = nil
+        ui.presentationID = song.id
+        ui.selectedSlideID = a
+
+        // The slide panel: typing is held, and the library keeps the slide as it was.
+        write("one, changed", on: a)
+        check("save.held", store.holds(a, in: song.id) && saved(0) == "one" && seen(0) == "one, changed")
+        write("one", on: a)
+        check("save.typedBack", store.heldSlide == nil && seen(0) == "one")
+        // Clicking another slide puts it back.
+        write("one, changed", on: a)
+        ui.selectedSlideID = b
+        check("save.clickOff", store.heldSlide == nil && saved(0) == "one" && seen(0) == "one")
+        // Save keeps it; with nothing held there is nothing to save.
+        ui.selectedSlideID = a
+        write("one, kept", on: a)
+        let kept = store.saveHeldSlide()
+        check("save.saved", kept && store.heldSlide == nil && saved(0) == "one, kept" && !store.saveHeldSlide())
+        // A change from somewhere that isn't working on the slide is saved as before.
+        store.editSlide(b, in: song.id) { put("two, at once", in: &$0) }
+        check("save.elsewhere", store.heldSlide == nil && saved(1) == "two, at once")
+
+        // The editor, on its second slide.
+        ui.editing = true
+        let editor = store.binding(song.id, editing: b)
+        var draft = editor.wrappedValue
+        put("two, changed", in: &draft.groups[0].slides[1])
+        editor.wrappedValue = draft
+        check("save.editor.held", store.holds(b, in: song.id) && saved(1) == "two, at once" && words(editor.wrappedValue, 1) == "two, changed")
+        // The name is saved as it is changed, and the slide stays held.
+        var renamed = editor.wrappedValue
+        renamed.name = "Save Test Song (renamed)"
+        editor.wrappedValue = renamed
+        let nameNow: String = store.presentation(song.id)?.name ?? ""
+        check("save.editor.other", nameNow == "Save Test Song (renamed)" && saved(1) == "two, at once" && store.holds(b, in: song.id) && seen(1) == "two, changed")
+        // A change to a slide the editor isn't on is saved, and the held one still waits.
+        var other = editor.wrappedValue
+        put("one, from the strip", in: &other.groups[0].slides[0])
+        editor.wrappedValue = other
+        check("save.editor.otherSlide", saved(0) == "one, from the strip" && saved(1) == "two, at once" && store.holds(b, in: song.id))
+        // A change made from the held slide (it is split in two) takes its words with it.
+        var split = editor.wrappedValue
+        put("two, first half", in: &split.groups[0].slides[1])
+        split.groups[0].slides.append(.text("second half"))
+        editor.wrappedValue = split
+        let slideCount = store.presentation(song.id)?.groups.first?.slides.count ?? 0
+        check("save.editor.madeFromIt", store.heldSlide == nil && slideCount == 3 && saved(1) == "two, first half" && saved(2) == "second half")
+        // Closing the editor without Save puts the slide back.
+        var closing = editor.wrappedValue
+        put("two, never saved", in: &closing.groups[0].slides[1])
+        editor.wrappedValue = closing
+        let wasHeld = store.holds(b, in: song.id)
+        ui.editing = false
+        check("save.editor.closed", wasHeld && store.heldSlide == nil && saved(1) == "two, first half")
+        // Show mode closes the editor and leaves nothing half changed.
+        ui.mode = .program
+        ui.editing = true
+        var show = editor.wrappedValue
+        put("two, mid service", in: &show.groups[0].slides[1])
+        editor.wrappedValue = show
+        ui.mode = .operate
+        check("save.showMode", !ui.editing && store.heldSlide == nil && saved(1) == "two, first half")
+        ui.mode = keepMode
+
+        // A duplicate in a service becomes a presentation of its own when its slide is saved, not while it is typed.
+        let first = PlaylistItem(kind: .presentation(song.id))
+        let pl = Playlist(name: "Save Test Service", items: [first])
+        store.editShow { $0.playlists.append(pl) }
+        ServiceItems.duplicate(first.id, in: pl.id)
+        ui.sidebar = .playlists
+        ui.playlistID = pl.id
+        ui.presentationID = song.id
+        ui.itemIndex = 1
+        ui.selectedSlideID = a
+        let count = store.presentations.count
+        write("one, for the second time through", on: a)
+        let waiting = store.presentations.count == count && store.holds(a, in: song.id)
+        store.saveHeldSlide()
+        var ownID: UUID?
+        if let item = store.playlist(pl.id)?.items.last, case .presentation(let id) = item.kind { ownID = id }
+        let ownWords = words(store.presentation(ownID), 0)
+        check("save.version", waiting && store.presentations.count == count + 1 && ownID != song.id
+              && ownWords == "one, for the second time through" && saved(0) == "one, from the strip")
+
+        store.heldSlide = nil
+        if let ownID, ownID != song.id { store.delete(ownID) }
+        store.delete(song.id)
+        store.editShow { $0.playlists = keepPlaylists }
+        (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex, ui.sidebar) = keepUI
+        ui.editing = keepEditing
+    }
+
+    // A video can go on to the service's next item when it ends: the choice, its switch on a service item,
+    // which item is next, and going there.
+    private static func videoGoesOn(_ check: (String, Bool) -> Void) {
+        let store = Store.shared, live = Live.shared, ui = UIState.shared
+        let keepPlaylists = store.show.playlists
+        let keepUI = (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex)
+        live.perform(.clear(.slide), source: "test")
+        let countdown = MediaRef(path: "/tmp/ending-test-countdown.mp4", kind: .video)
+        let title = MediaRef(path: "/tmp/ending-test-title.png", kind: .image, loop: false)
+        let elsewhere = MediaRef(path: "/tmp/ending-test-elsewhere.mp4", kind: .video)
+        let listed = MediaAdjust.End.allCases.contains(.next) && MediaAdjust.End(rawValue: "next") == .next
+        check("ending.choice", listed && countdown.endBehavior == .loop)
+
+        var item = PlaylistItem(kind: .media(countdown))
+        ServiceItems.goesOn(&item, true)
+        var goes = countdown
+        if case .media(let m) = item.kind { goes = m }
+        var back = item
+        ServiceItems.goesOn(&back, false)
+        var loops = countdown
+        if case .media(let m) = back.kind { loops = m }
+        var header = PlaylistItem(kind: .header("Start"))
+        ServiceItems.goesOn(&header, true)
+        check("ending.switch", goes.endBehavior == .next && !goes.loop && loops.endBehavior == .loop && loops.loop && header.kind == .header("Start"))
+
+        let song = Presentation(name: "Ending Test Song", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("one"), .text("two")])])
+        store.update(song)
+        let items = [item, PlaylistItem(kind: .header("Worship")), PlaylistItem(kind: .placeholder("Welcome")),
+                     PlaylistItem(kind: .presentation(song.id)), PlaylistItem(kind: .media(title))]
+        let pl = Playlist(name: "Ending Test Service", items: items)
+        store.editShow { $0.playlists.append(pl) }
+        ui.playlistID = pl.id
+        // Past the header and the placeholder, to the song.
+        let next = live.itemAfter(goes)
+        check("ending.next", next?.playlist == pl.id && next?.index == 3)
+        let went = live.goOn(after: goes)
+        let at = live.slide
+        check("ending.goes", went && at?.presentationID == song.id && at?.index == 0 && at?.playlistID == pl.id && at?.itemIndex == 3)
+        // A video that isn't an item counts from the live item; the last item has nothing after it.
+        let fromLive = live.itemAfter(elsewhere)
+        check("ending.fromLive", fromLive?.index == 4 && live.itemAfter(title) == nil && !live.goOn(after: title))
+
+        live.perform(.clearAll, source: "test")
+        store.delete(song.id)
+        store.editShow { $0.playlists = keepPlaylists }
+        (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex) = keepUI
     }
 
 }

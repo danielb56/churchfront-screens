@@ -310,7 +310,8 @@ struct CueScreensCommands: Commands {
             }
             .keyboardShortcut("w")
             Divider()
-            Button("Save") { Store.shared.saveNow() }       // the library saves itself; this saves now
+            // The library saves itself; this saves now, and keeps the slide being changed in the editor.
+            Button("Save") { Store.shared.saveHeldSlide(); Store.shared.saveNow() }
                 .keyboardShortcut("s")
         }
         CommandGroup(replacing: .help) {

@@ -158,6 +158,8 @@ final class UIState {
     var sidebar: SidebarMode = .playlists          // opens on the playlist
     var presentationID: UUID? {
         didSet {
+            // Leaving a presentation lets its unsaved slide go.
+            if let h = Store.shared.heldSlide, h.presentation != presentationID { Store.shared.heldSlide = nil }
             Live.shared.focusPresentationID = presentationID
             // Keep the playlist spot honest when a song is opened some other way.
             if let id = presentationID, let i = itemIndex,
@@ -168,7 +170,8 @@ final class UIState {
     }
     var playlistID: UUID? { didSet { Live.shared.focusPlaylistID = playlistID } }
     var itemIndex: Int? { didSet { Live.shared.focusItemIndex = itemIndex } }
-    var editing = false
+    /// The slide editor is open. Closing it lets an unsaved slide go.
+    var editing = false { didSet { if !editing { Store.shared.dropHeldSlide() } } }
     /// Customizing Show mode: every part shows with a badge to change it.
     var customizingShow = false { didSet { if !customizingShow { fitToShowMode() } } }
     /// Edit mode when Customize Show Mode began: Done goes back to it.
@@ -225,6 +228,17 @@ final class UIState {
             UserDefaults.standard.set(mode.rawValue, forKey: "uiMode")
             UserDefaults.standard.set(mode == .operate, forKey: "showMode")
             if mode != .operate { customizingShow = false }
+            // Show mode leaves editing behind: the editor closes, on what is on air, and nothing is left half changed.
+            if mode == .operate {
+                Store.shared.dropHeldSlide()
+                if editing {
+                    editing = false
+                    if let c = Live.shared.slide, presentationID != c.presentationID {
+                        presentationID = c.presentationID
+                        if let pl = c.playlistID { playlistID = pl; itemIndex = c.itemIndex }
+                    }
+                }
+            }
             // Programmer opens its drawer on the macros the first time, so dragging them onto slides is in reach.
             if mode == .program && !UserDefaults.standard.bool(forKey: "programmerDockSeeded") {
                 UserDefaults.standard.set(true, forKey: "programmerDockSeeded")
@@ -305,8 +319,9 @@ final class UIState {
         didSet { if playlistScroll != nil { playlistScrollTick &+= 1 } }
     }
     var playlistScrollTick = 0
-    /// The slide last clicked in the grid: what Copy, Paste and New slide work from.
-    var selectedSlideID: UUID?
+    /// The slide last clicked in the grid: what Copy, Paste and New slide work from. Clicking another slide
+    /// lets an unsaved one go; inside the editor, the editor's own slide decides that.
+    var selectedSlideID: UUID? { didSet { if !editing { Store.shared.dropHeldSlide(unless: selectedSlideID) } } }
     /// Set to show the New slide sheet, after this slide (nil: at the end).
     var newSlideAfter: NewSlideRequest?
     var search = ""
@@ -380,10 +395,12 @@ final class UIState {
 }
 
 extension Store {
-    func binding(_ id: UUID) -> Binding<Presentation> {
-        Binding(get: { self.presentation(Versions.current(id)) ?? Presentation(id: id, name: "") },
+    /// A presentation for its editor: read with the slide being changed as it stands, and written through
+    /// `edit`, which holds a change to what is in the slide named by `editing` until Save.
+    func binding(_ id: UUID, editing slide: UUID? = nil) -> Binding<Presentation> {
+        Binding(get: { self.shown(Versions.current(id)) ?? Presentation(id: id, name: "") },
                 // An edit to one that has since been removed must not bring back a blank copy.
-                set: { if self.presentation(id) != nil { self.update($0) } })
+                set: { if self.presentation(id) != nil { self.edit($0, slide: slide) } })
     }
 
     var showBinding: Binding<ShowConfig> {

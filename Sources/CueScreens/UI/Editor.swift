@@ -38,7 +38,8 @@ struct EditorView: View {
         var id: String { switch self { case .slideBackground: "bg"; case .element(let e): e.uuidString } }
     }
 
-    private var p: Binding<Presentation> { store.binding(presentationID) }
+    /// The presentation as the editor shows it. A change to what is in the open slide waits for Save.
+    private var p: Binding<Presentation> { store.binding(presentationID, editing: slideID) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -76,8 +77,16 @@ struct EditorView: View {
                 slideID = groups.first?.slides.first?.id
             }
         }
-        .onChange(of: slideID) { _, id in if let id { EditorMemory.slide[presentationID] = id } }
-        .onChange(of: store.presentation(presentationID)) { old, _ in record(old) }
+        .onChange(of: slideID) { _, id in
+            if let id { EditorMemory.slide[presentationID] = id }
+            // Clicking off a slide with unsaved changes puts it back as it was, and the steps that led there go too.
+            if let h = store.heldSlide, h.slide.id != id {
+                store.heldSlide = nil
+                undoStack = []; redoStack = []
+                restoring = true
+            }
+        }
+        .onChange(of: store.shown(presentationID)) { old, _ in record(old) }
         .onChange(of: slideID) { _, _ in selection = soleBuiltBox(); previewStart = nil }
         // Edit > Undo, Redo and Select All reach the editor while it is open.
         .onAppear {
@@ -332,8 +341,22 @@ struct EditorView: View {
             asText = v
         })).toggleStyle(.switch).fixedSize()
             .help("Edit all the words as plain text, then Apply to rebuild the slides")
-        PillButton(title: "Done", prominent: true) { ui.editing = false }
-            .help("Close the editor and go back to the slides")
+        if store.heldSlide?.presentation == presentationID {
+            HStack(spacing: 5) {
+                Circle().fill(Signal.warning).frame(width: 7, height: 7)
+                Text("Not saved").font(Signal.sans(12, .semibold)).foregroundStyle(Signal.ink)
+            }
+            .help("This slide has changes the screens don't show yet. Clicking another slide without saving puts it back as it was.")
+            PillButton(title: "Revert") { store.dropHeldSlide() }
+                .help("Put the slide back as it was")
+            PillButton(title: "Save", prominent: true) { store.saveHeldSlide() }
+                .help("Keep this slide's changes (Command-S). The screens show them once they are saved.")
+            PillButton(title: "Close without saving") { ui.editing = false }
+                .help("Close the editor and put the slide back as it was")
+        } else {
+            PillButton(title: "Done", prominent: true) { ui.editing = false }
+                .help("Close the editor and go back to the slides")
+        }
     }
 
     // MARK: Text mode

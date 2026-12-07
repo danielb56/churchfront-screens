@@ -84,7 +84,7 @@ final class MediaDeck {
                     s.player.rate = Float(m.adjust?.speed ?? 1)
                 case .hold:
                     break                       // paused on its last frame
-                case .clear:
+                case .clear, .next:
                     if self.slots[self.active] === s { onEnd(m) }
                 }
             }
