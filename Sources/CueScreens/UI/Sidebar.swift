@@ -581,16 +581,16 @@ struct Sidebar: View {
     }
 
     /// Under the service while editing: a + that adds to this service, below the selected item, or at the end
-    /// when nothing is selected. A song, slides and scripture are picked from what the library has, with a way
-    /// to make a new one; a picture or video is picked from the media bin or from disk; a header and a
-    /// placeholder are named first.
+    /// when nothing is selected. A song and slides are picked from what the library has, with a way to make a
+    /// new one; scripture opens the Bible window; a picture or video is picked from the media bin or from
+    /// disk; a header and a placeholder are named first.
     private var serviceBar: some View {
         HStack {
             Menu {
                 if currentPlaylist != nil {
                     Button { addRequest = .song } label: { Label("Add song…", systemImage: "music.note") }
                     Button { addRequest = .slides } label: { Label("Add slides…", systemImage: "rectangle.on.rectangle") }
-                    Button { addRequest = .scripture } label: { Label("Add scripture…", systemImage: "book") }
+                    Button { addScripture() } label: { Label("Add scripture…", systemImage: "book") }
                     Button { addRequest = .media } label: { Label("Add media…", systemImage: "photo") }
                     Divider()
                     Button { addRequest = .header } label: { Label("Add header…", systemImage: "rectangle.topthird.inset.filled") }
@@ -625,7 +625,7 @@ struct Sidebar: View {
             return nil
         })
         switch what {
-        case .song, .slides, .scripture:
+        case .song, .slides:
             ServiceAddPicker(what: what, inService: inService, add: addExisting,
                              makeNew: { kind in addRequest = nil; addNew { NewItems.presentation(kind) } },
                              done: { addRequest = nil })
@@ -639,6 +639,14 @@ struct Sidebar: View {
                               },
                               cancel: { addRequest = nil })
         }
+    }
+
+    /// Opens the Bible window for this service: what is added there goes under the selected item, and each
+    /// reading after it under the one before.
+    private func addScripture() {
+        guard let pl = currentPlaylist, ui.allows(.editPlaylist), ui.allows(.editLibrary) else { return }
+        ServiceItems.scriptureTarget = (pl.id, selectedItem)
+        ui.showBible = true
     }
 
     /// Puts a picture or video in the service as an item of its own: clicked, it shows on the media layer.
@@ -1049,6 +1057,25 @@ enum NewItems {
 enum ServiceItems {
     static var store: Store { Store.shared }
 
+    /// Where the Bible window puts scripture while the Service tab's + has it open: the service, and the item
+    /// to go under (nil for the end). The window clears it when it closes.
+    static var scriptureTarget: (playlist: UUID, after: UUID?)?
+
+    /// Puts scripture in the service the + opened the Bible window for, under the target, selects it, and
+    /// moves the target onto it so the next reading goes below. The same passage can go in more than once.
+    /// Returns the service's name, or nil when the window wasn't opened from a service.
+    static func placeScripture(_ presentation: UUID) -> String? {
+        guard let t = scriptureTarget, let pl = store.playlist(t.playlist) else { return nil }
+        let placed = insert([PlaylistItem(kind: .presentation(presentation))], into: t.playlist, after: t.after, skipExisting: false)
+        guard let item = placed.last else { return nil }
+        scriptureTarget = (t.playlist, item)
+        if let i = store.playlist(t.playlist)?.items.firstIndex(where: { $0.id == item }) {
+            UIState.shared.playlistID = t.playlist
+            UIState.shared.itemIndex = i
+        }
+        return pl.name
+    }
+
     /// Puts items in a playlist, under the item given, or at the end when it is nil or gone. With
     /// `skipExisting`, a presentation already in the playlist is left out (something just made may have put
     /// itself in). Returns the ids of the items that went in.
@@ -1120,18 +1147,21 @@ extension ServiceItems {
 
 /// What the Service tab's + can add.
 enum ServiceAdd: String, Identifiable {
-    case song, slides, scripture, media, header, placeholder
+    case song, slides, media, header, placeholder
     var id: String { rawValue }
 
-    /// The library's types a picker lists. Slides are everything that isn't a song or scripture.
+    /// The library's types a picker lists. Slides are everything that isn't a song, scripture made before
+    /// included.
     var kinds: [PresentationKind] {
         switch self {
         case .song: [.song]
-        case .slides: [.message, .announcement, .other]
-        case .scripture: [.scripture]
+        case .slides: [.message, .announcement, .scripture, .other]
         case .media, .header, .placeholder: []
         }
     }
+
+    /// The types a picker's New button makes. New scripture has its own place in the + menu.
+    var newKinds: [PresentationKind] { kinds.filter { $0 != .scripture } }
 }
 
 /// The Service tab's picker: what the library already has of a kind, narrowed as you type, each added with a
@@ -1159,10 +1189,10 @@ struct ServiceAddPicker: View {
     }
 
     private var title: String {
-        switch what { case .song: "Add a song"; case .scripture: "Add scripture"; default: "Add slides" }
+        what == .song ? "Add a song" : "Add slides"
     }
     private var prompt: String {
-        switch what { case .song: "Search songs and lyrics"; case .scripture: "Search scripture"; default: "Search slides and their words" }
+        what == .song ? "Search songs and lyrics" : "Search slides and their words"
     }
 
     var body: some View {
@@ -1204,10 +1234,9 @@ struct ServiceAddPicker: View {
             HStack {
                 switch what {
                 case .song: Button("New song…") { makeNew(.song) }
-                case .scripture: Button("New scripture…") { makeNew(.scripture) }
                 default:
                     Menu("New slides") {
-                        ForEach(what.kinds, id: \.self) { k in
+                        ForEach(what.newKinds, id: \.self) { k in
                             Button { makeNew(k) } label: { Label(k.title, systemImage: k.icon) }
                         }
                     }

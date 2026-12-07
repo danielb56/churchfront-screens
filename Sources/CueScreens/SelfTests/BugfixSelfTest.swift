@@ -48,6 +48,7 @@ enum BugfixSelfTest {
             await appTool(check)
             await importLinesPerSlide(check)
             await appToolMore(check)
+            biblePicking(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1194,7 +1195,8 @@ enum BugfixSelfTest {
         check("service.duplicate.gone", ServiceItems.duplicate(UUID(), in: pl.id) == nil)
 
         // The picker: a song already in the service can go in again, the library is narrowed by name or by the
-        // words on its slides, slides are everything but songs and scripture, and headers are offered by use.
+        // words on its slides, slides are everything but songs (scripture made before included, though a new
+        // one is not made from there), and headers are offered by use.
         let before = items().count
         let repeated = ServiceItems.insert([PlaylistItem(kind: .presentation(song.id))], into: pl.id, after: nil, skipExisting: false)
         check("service.picker.again", repeated.count == 1 && items().count == before + 1 && items().last?.id == repeated.first)
@@ -1207,8 +1209,9 @@ enum BugfixSelfTest {
         ]
         check("service.picker.songs", ServiceAddPicker.matches(library, kinds: ServiceAdd.song.kinds, query: "").map(\.name) == ["Abide", "Zion Hymn"])
         check("service.picker.byWords", ServiceAddPicker.matches(library, kinds: ServiceAdd.song.kinds, query: " EVENTIDE ").map(\.name) == ["Abide"])
-        check("service.picker.slides", ServiceAddPicker.matches(library, kinds: ServiceAdd.slides.kinds, query: "").map(\.name) == ["Notices", "Sermon"])
-        check("service.picker.noMatch", ServiceAddPicker.matches(library, kinds: ServiceAdd.scripture.kinds, query: "abide").isEmpty)
+        check("service.picker.slides", ServiceAddPicker.matches(library, kinds: ServiceAdd.slides.kinds, query: "").map(\.name) == ["Notices", "Reading", "Sermon"])
+        check("service.picker.newKinds", ServiceAdd.slides.newKinds == [.message, .announcement, .other] && ServiceAdd.song.newKinds == [.song])
+        check("service.picker.noMatch", ServiceAddPicker.matches(library, kinds: ServiceAdd.slides.kinds, query: "abide").isEmpty)
         let services = [
             Playlist(name: "One", items: [PlaylistItem(kind: .header("Worship")), PlaylistItem(kind: .header("Message")), PlaylistItem(kind: .header("Header"))]),
             Playlist(name: "Two", items: [PlaylistItem(kind: .header("Message")), PlaylistItem(kind: .placeholder("Later"))]),
@@ -1537,6 +1540,81 @@ enum BugfixSelfTest {
         let quiet = await AssistantTools.run("update_presentation", ["presentation": notices.name, "kind": "announcement", "loop": false]) { _ in true }
         check("more.announcement.loopOff", !quiet.isError && store.presentation(notices.id)?.loops == false)
         store.delete(notices.id)
+    }
+
+    // The Bible window: a passage picked from lists, with the end following the start until it is set by hand;
+    // a slide for each verse; and scripture added from the Service tab's + going under the item it was opened
+    // on, each reading under the one before.
+    private static func biblePicking(_ check: (String, Bool) -> Void) {
+        let store = Store.shared, ui = UIState.shared
+        let kjv = Bible.kjv
+        guard let john = kjv.bookIndex("John"), let psalms = kjv.bookIndex("Psalms") else {
+            check("biblePick.books", false)
+            return
+        }
+        var pick = BiblePick()
+        pick.fit(to: kjv)
+        check("biblePick.start", pick.passage(in: kjv)?.reference == "Genesis 1:1")
+        pick.setBook(john, in: kjv)
+        pick.setChapter(3, in: kjv)
+        pick.setVerse(16, in: kjv)
+        check("biblePick.endFollows", pick.toChapter == 3 && pick.toVerse == 16 && pick.passage(in: kjv)?.reference == "John 3:16")
+        pick.setToVerse(18, in: kjv)
+        let typed = (try? kjv.passages("John 3:16-18"))?.first
+        check("biblePick.range", pick.passage(in: kjv)?.verses.count == 3 && pick.passage(in: kjv)?.reference == typed?.reference)
+        check("biblePick.sameAsTyped", typed != nil && pick.passage(in: kjv)?.verses == typed?.verses)
+        pick.setVerse(17, in: kjv)
+        check("biblePick.endKept", pick.toVerse == 18 && !pick.endFollows)
+        pick.setVerse(20, in: kjv)
+        check("biblePick.endNotBeforeStart", pick.toChapter == 3 && pick.toVerse == 20)
+        pick.setToChapter(4, in: kjv)
+        let across = pick.passage(in: kjv)
+        check("biblePick.acrossChapters", pick.toVerse == 1 && pick.endVerses(in: kjv).lowerBound == 1
+              && across?.verses.first?.verse == 20 && across?.verses.last?.chapter == 4 && across?.verses.last?.verse == 1)
+        pick.setChapter(5, in: kjv)
+        check("biblePick.newChapterResets", pick.verse == 1 && pick.toChapter == 5 && pick.toVerse == 1 && pick.endFollows)
+        pick.setBook(psalms, in: kjv)
+        pick.setChapter(999, in: kjv)
+        pick.setVerse(999, in: kjv)
+        check("biblePick.keptInside", pick.chapter == 150 && pick.verse == 6 && pick.endChapters(in: kjv) == 150...150)
+
+        // A slide for each verse, however long; gathered only when a size is asked for.
+        if let passage = typed {
+            let each = kjv.slides(for: passage)
+            check("bible.verseASlide", each.count == 3 && each.map { $0.label } == ["John 3:16", "John 3:17", "John 3:18"]
+                  && each.first?.text == passage.verses.first?.text)
+            check("bible.verseASlide.numbered", kjv.slides(for: passage, verseNumbers: true).last?.text.hasPrefix("18 ") == true)
+            check("bible.gathered", kjv.slides(for: passage, maxChars: 4000).count == 1)
+        }
+        if let long = (try? kjv.passages("Esther 8:9"))?.first {
+            check("bible.longVerse", kjv.slides(for: long).count == 1 && kjv.slides(for: long, maxChars: 220).count > 1)
+        }
+
+        // The bible tool makes a slide a verse too, and scripture from the service's + lands under its item.
+        let keepUI = (ui.playlistID, ui.itemIndex)
+        let made = try? BibleTools.run(["action": "slides", "reference": "Psalm 117", "translation": "KJV", "name": "Bible Pick Test"])
+        let saved = store.presentations.first { $0.name == "Bible Pick Test" }
+        check("bible.tool.verseASlide", made != nil && saved?.groups.first?.slides.count == 2)
+        let pl = Playlist(name: "Bible Pick Service", items: [PlaylistItem(kind: .header("Start")), PlaylistItem(kind: .header("End"))])
+        store.editShow { $0.playlists.append(pl) }
+        if let saved {
+            func holds(_ item: PlaylistItem) -> Bool {
+                if case .presentation(let id) = item.kind { return id == saved.id }
+                return false
+            }
+            ServiceItems.scriptureTarget = (pl.id, pl.items[0].id)
+            let first = ServiceItems.placeScripture(saved.id)
+            let second = ServiceItems.placeScripture(saved.id)
+            let items = store.playlist(pl.id)?.items ?? []
+            check("bible.service.placed", first == pl.name && second == pl.name && items.count == 4 && holds(items[1]) && holds(items[2])
+                  && ServiceItems.scriptureTarget?.after == items[2].id && ui.playlistID == pl.id && ui.itemIndex == 2)
+            ServiceItems.scriptureTarget = nil
+            check("bible.service.noTarget", ServiceItems.placeScripture(saved.id) == nil && store.playlist(pl.id)?.items.count == 4)
+            store.delete(saved.id)
+        }
+        ServiceItems.scriptureTarget = nil
+        store.editShow { $0.playlists.removeAll { $0.id == pl.id } }
+        (ui.playlistID, ui.itemIndex) = keepUI
     }
 
 }

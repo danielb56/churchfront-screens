@@ -181,10 +181,13 @@ final class Bible: @unchecked Sendable {
 
     // MARK: Slides
 
-    /// Verses gathered onto slides: whole verses, a slide filling to about
-    /// `maxChars`; a verse too long for one slide is split at a sentence or
-    /// clause. Each slide's label is the reference it covers.
-    func slides(for p: Passage, maxChars: Int = 220, verseNumbers: Bool = false) -> [(text: String, label: String)] {
+    /// Verses onto slides. With no `maxChars`, a slide per verse, however long the verse (the theme sizes the
+    /// words to fit). With one, whole verses gathered so a slide fills to about that many characters, and a
+    /// verse too long for one slide split at a sentence or clause. Each slide's label is the reference it covers.
+    func slides(for p: Passage, maxChars: Int? = nil, verseNumbers: Bool = false) -> [(text: String, label: String)] {
+        guard let maxChars else {
+            return p.verses.map { v in (verseNumbers ? "\(v.verse) \(v.text)" : v.text, reference(books[v.book].name, [v])) }
+        }
         var out: [(String, String)] = []
         var cur: [String] = [], curVerses: [Verse] = []
         func flush() {
@@ -221,11 +224,12 @@ final class Bible: @unchecked Sendable {
         return parts
     }
 
-    /// A scripture presentation: a group per passage, a slide per screenful,
+    /// A scripture presentation: a group per passage, a slide per verse (or per
+    /// screenful, when `maxChars` is given),
     /// the reference on each slide's label and, for the stage, the whole
     /// passage in the first slide's notes.
     @MainActor
-    func presentation(_ passages: [Passage], name: String? = nil, maxChars: Int = 220, verseNumbers: Bool = false) -> Presentation {
+    func presentation(_ passages: [Passage], name: String? = nil, maxChars: Int? = nil, verseNumbers: Bool = false) -> Presentation {
         var p = Presentation(name: name ?? passages.map(\.reference).joined(separator: "; ") + " (\(abbreviation))", kind: .scripture)
         for passage in passages {
             var g = SlideGroup(name: passage.reference, color: SlideGroup.defaultColor(for: "Scripture"))

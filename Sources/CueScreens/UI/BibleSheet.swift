@@ -1,24 +1,45 @@
 import SwiftUI
 import AppKit
 
-/// The Bible: type a reference, see the verses, make
-/// slides, with no setup.
+/// The Bible: pick a passage from lists or type its reference, see the verses, make slides, with no setup.
+/// Each verse is a slide of its own.
 struct BibleSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var reference = ""
     @State private var verseNumbers = false
-    @State private var maxChars = 220.0
     @State private var note: String?
     @State private var translation = Bible.chosen
+    /// How the passage is given, kept on this Mac: picked from lists, or typed.
+    @AppStorage(BibleSheet.entryKey) private var entry = Entry.pick.rawValue
+    @State private var pick = BibleSheet.lastPick
+    /// The Service tab's + opened the window, so what is added goes under the item it was opened on
+    /// (`ServiceItems.scriptureTarget`), and Return adds to the service.
+    @State private var forService = ServiceItems.scriptureTarget != nil
     @FocusState private var focused: Bool
     var store = Store.shared
+
+    enum Entry: String, CaseIterable {
+        case pick, type
+        var title: String { self == .pick ? "Pick" : "Type" }
+    }
+    static let entryKey = "bibleEntry"
+    /// Where the lists were left, so the next reading starts from the last while the app is open.
+    static var lastPick = BiblePick()
 
     /// The translation picked in this window. The pick is kept as the default for next time, for typed commands
     /// and for the assistant.
     private var bible: Bible { Bible.named(translation) ?? Bible.kjv }
 
+    private var picking: Bool { entry != Entry.type.rawValue }
+
     private var lookup: Result<[Bible.Passage], Error> {
-        Result { try bible.passages(reference) }
+        if picking {
+            guard let p = pick.passage(in: bible) else {
+                return .failure(Bible.Problem(message: "The \(bible.abbreviation) leaves that out."))
+            }
+            return .success([p])
+        }
+        return Result { try bible.passages(reference) }
     }
 
     var body: some View {
@@ -31,20 +52,23 @@ struct BibleSheet: View {
                     ForEach(Bible.available(), id: \.self) { short in Text(short).tag(short) }
                 }
                 .labelsHidden().fixedSize()
-                .onChange(of: translation) { _, short in Bible.choose(short) }
+                .onChange(of: translation) { _, short in
+                    Bible.choose(short)
+                    pick.fit(to: bible)
+                }
                 Button("Add…") { addTranslation() }
                     .help("Opens the Bibles folder in your library. Put a translation's file there and it appears in this list.")
             }
-            TextField("John 3:16, Psalm 23, 1 Cor 13:4-7; Matthew 11:28-30", text: $reference)
-                .textFieldStyle(.roundedBorder).font(Signal.sans(16)).focused($focused)
-                .onSubmit { make(addToService: false, show: false) }
+            if picking {
+                pickers
+            } else {
+                TextField("John 3:16, Psalm 23, 1 Cor 13:4-7; Matthew 11:28-30", text: $reference)
+                    .textFieldStyle(.roundedBorder).font(Signal.sans(16)).focused($focused)
+                    .onSubmit { make(addToService: forService, show: false) }
+            }
             HStack(spacing: 16) {
                 Toggle("Verse numbers", isOn: $verseNumbers).toggleStyle(.checkbox)
-                HStack(spacing: 6) {
-                    Text("Words a slide")
-                    Slider(value: $maxChars, in: 100...420, step: 20).frame(width: 140)
-                    Text(maxChars < 180 ? "Fewer" : (maxChars > 300 ? "More" : "Standard")).foregroundStyle(Signal.inkMuted)
-                }
+                Text("Each verse is a slide of its own.").foregroundStyle(Signal.inkMuted)
             }
             .font(Signal.bodySm)
 
@@ -53,21 +77,77 @@ struct BibleSheet: View {
             if let note { Text(note).font(Signal.bodySm).foregroundStyle(Signal.inkMuted) }
             HStack(spacing: 10) {
                 Button("Close") { dismiss() }
+                Picker("How the passage is given", selection: $entry) {
+                    ForEach(Entry.allCases, id: \.rawValue) { e in Text(e.title).tag(e.rawValue) }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .help("Pick the book, chapter and verses from lists, or type the reference")
+                .onChange(of: entry) { _, _ in focused = !picking }
                 Spacer()
                 Button("Show now") { make(addToService: false, show: true) }.disabled(!ok)
-                Button("Add to service") { make(addToService: true, show: false) }.disabled(!ok)
-                Button("Make slides") { make(addToService: false, show: false) }.keyboardShortcut(.defaultAction).disabled(!ok)
+                // Opened from the service's +, Return adds to the service; otherwise it makes the slides.
+                Button("Add to service") { make(addToService: true, show: false) }
+                    .keyboardShortcut(returnKey(forService)).disabled(!ok)
+                Button("Make slides") { make(addToService: false, show: false) }
+                    .keyboardShortcut(returnKey(!forService)).disabled(!ok)
             }
         }
         .padding(20)
         .frame(width: 640)
-        .onAppear { focused = true }
+        .onAppear {
+            pick.fit(to: bible)
+            focused = !picking
+        }
+        .onDisappear {
+            BibleSheet.lastPick = pick
+            ServiceItems.scriptureTarget = nil
+        }
     }
 
-    private var ok: Bool { if case .success = lookup, !reference.trimmingCharacters(in: .whitespaces).isEmpty { return true } else { return false } }
+    /// The lists: a book, the chapter and verse it starts at, and the chapter and verse it runs to. Each offers
+    /// only what the translation has, and the end only what comes at or after the start.
+    private var pickers: some View {
+        let b = bible
+        return HStack(spacing: 6) {
+            Picker("Book", selection: Binding(get: { pick.book }, set: { pick.setBook($0, in: b) })) {
+                ForEach(Array(b.books.enumerated()), id: \.offset) { i, book in Text(book.name).tag(i) }
+            }
+            .frame(width: 190)
+            Picker("Chapter", selection: Binding(get: { pick.chapter }, set: { pick.setChapter($0, in: b) })) {
+                ForEach(1...max(1, BiblePick.chapters(b, pick.book)), id: \.self) { n in Text("\(n)").tag(n) }
+            }
+            .frame(width: 72)
+            Text(":")
+            Picker("Verse", selection: Binding(get: { pick.verse }, set: { pick.setVerse($0, in: b) })) {
+                ForEach(1...max(1, BiblePick.verses(b, pick.book, pick.chapter)), id: \.self) { n in Text("\(n)").tag(n) }
+            }
+            .frame(width: 72)
+            Text("to").foregroundStyle(Signal.inkMuted).padding(.horizontal, 4)
+            Picker("To chapter", selection: Binding(get: { pick.toChapter }, set: { pick.setToChapter($0, in: b) })) {
+                ForEach(pick.endChapters(in: b), id: \.self) { n in Text("\(n)").tag(n) }
+            }
+            .frame(width: 72)
+            Text(":")
+            Picker("To verse", selection: Binding(get: { pick.toVerse }, set: { pick.setToVerse($0, in: b) })) {
+                ForEach(pick.endVerses(in: b), id: \.self) { n in Text("\(n)").tag(n) }
+            }
+            .frame(width: 72)
+            Spacer()
+        }
+        .labelsHidden()
+        .font(Signal.sans(14))
+    }
+
+    /// Return, for the one button it presses.
+    private func returnKey(_ on: Bool) -> KeyboardShortcut? { on ? .defaultAction : nil }
+
+    private var ok: Bool {
+        guard case .success = lookup else { return false }
+        return picking || !reference.trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
     @ViewBuilder private var preview: some View {
-        if reference.trimmingCharacters(in: .whitespaces).isEmpty {
+        if !picking, reference.trimmingCharacters(in: .whitespaces).isEmpty {
             Text("Type a reference. Book names can be short (jn, ps, 1 cor), and several passages go together with a semicolon.")
                 .font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -80,12 +160,12 @@ struct BibleSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         ForEach(Array(passages.enumerated()), id: \.offset) { _, p in
-                            let slides = bible.slides(for: p, maxChars: Int(maxChars), verseNumbers: verseNumbers)
+                            let slides = bible.slides(for: p, verseNumbers: verseNumbers)
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     LabelText(p.reference, size: 11).foregroundStyle(Signal.accent)
                                     Spacer()
-                                    Text("\(p.verses.count) verse\(p.verses.count == 1 ? "" : "s"), \(slides.count) slide\(slides.count == 1 ? "" : "s")")
+                                    Text("\(slides.count) slide\(slides.count == 1 ? "" : "s"), a verse each")
                                         .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                                 }
                                 ForEach(Array(slides.enumerated()), id: \.offset) { i, s in
@@ -105,13 +185,25 @@ struct BibleSheet: View {
     }
 
     private func make(addToService: Bool, show: Bool) {
-        guard case .success(let passages) = lookup else { return }
-        let p = bible.presentation(passages, maxChars: Int(maxChars), verseNumbers: verseNumbers)
-        let saved = BibleTools.save(p, addToService: addToService)
+        guard ok, case .success(let passages) = lookup else { return }
+        let p = bible.presentation(passages, verseNumbers: verseNumbers)
+        let ui = UIState.shared
+        let saved: Presentation
+        var placedIn: String?
+        if addToService, ServiceItems.scriptureTarget != nil, ui.allows(.editPlaylist) {
+            // From the service's +: under the selected item, or under the reading added before this one.
+            saved = BibleTools.save(p, addToService: false)
+            placedIn = ServiceItems.placeScripture(saved.id)
+        } else {
+            saved = BibleTools.save(p, addToService: addToService)
+            if addToService { placedIn = store.currentPlaylist?.name ?? "the service" }
+        }
         if show { Live.shared.perform(.triggerSlide(presentation: saved.id, index: 0)) }
-        UIState.shared.presentationID = saved.id
-        note = "\(saved.name): \(saved.groups.reduce(0) { $0 + $1.slides.count }) slides" + (addToService ? ", added to \(store.currentPlaylist?.name ?? "the service")" : "") + (show ? ", on screen" : "") + "."
-        if !show { dismiss() }
+        ui.presentationID = saved.id
+        let count = saved.groups.reduce(0) { $0 + $1.slides.count }
+        note = "\(saved.name): \(count) slide\(count == 1 ? "" : "s")" + (placedIn.map { ", added to \($0)" } ?? "") + (show ? ", on screen" : "") + "."
+        // Added to the service or put on screen, the window stays, ready for the next reading.
+        if !show && !addToService { dismiss() }
     }
 
     /// Shows the library's Bibles folder, made on first use, and says what goes in it.
@@ -150,7 +242,7 @@ enum BibleTools {
             English Bible are built in, and the church can add its own. translations lists them by short name and says \
             which one the operator chose as the default. lookup returns the verses for a reference \
             ("John 3:16", "Psalm 23", "1 Cor 13:4-7; Matthew 11:28-30"). slides makes a scripture presentation \
-            (a slide per screenful, the reference on each), optionally added to the upcoming service or shown now. \
+            (a slide per verse, the reference on each), optionally added to the upcoming service or shown now. \
             Both use the default unless translation names another. For a translation that isn't on hand the church \
             provides the text.
             """,
@@ -160,7 +252,7 @@ enum BibleTools {
             "translation": ["type": "string", "description": "Short name, such as KJV, BSB or WEB; the operator's default when left out"],
             "name": ["type": "string", "description": "Presentation name; defaults to the reference"],
             "verse_numbers": ["type": "boolean"],
-            "max_chars": ["type": "integer", "description": "About how many characters a slide holds; 220 by default"],
+            "max_chars": ["type": "integer", "description": "Leave out for a slide per verse. Given, verses are gathered or split so a slide holds about this many characters"],
             "add_to_service": ["type": "boolean"],
             "show": ["type": "boolean"],
         ], "required": ["action"]],
@@ -181,7 +273,7 @@ enum BibleTools {
         let ref = input["reference"] as? String ?? ""
         let passages = try bible.passages(ref)
         if input["action"] as? String == "slides" {
-            let p = bible.presentation(passages, name: input["name"] as? String, maxChars: input["max_chars"] as? Int ?? 220,
+            let p = bible.presentation(passages, name: input["name"] as? String, maxChars: input["max_chars"] as? Int,
                                            verseNumbers: input["verse_numbers"] as? Bool ?? false)
             let saved = save(p, addToService: input["add_to_service"] as? Bool ?? false)
             if input["show"] as? Bool ?? false { Live.shared.perform(.triggerSlide(presentation: saved.id, index: 0), source: "assistant") }

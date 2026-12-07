@@ -62,6 +62,11 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   (`NIV.json`) and laid out like `Resources/Bibles/KJV.json`: `translation`, `abbreviation`, and `books`, each
   with a `name` and its `chapters` as lists of verses (a verse the translation leaves out is `""`). Add only
   text your church has the right to show. `Tools/fork/make_bibles.py` makes the built in files.
+- The Bible window. A passage is picked from lists (book, chapter and verse, to a chapter and verse; the end
+  stays on the start until it is changed) or typed, switched at the bottom left and remembered. Every verse
+  is a slide of its own, in the window, in typed commands and from the connector's `bible` tool (which still
+  takes `max_chars` to gather verses by size). Add to service leaves the window open for the next reading.
+  `Sources/CueScreens/Bible/BiblePick.swift`.
 - PowerPoint and Google Slides. A `.pptx` file, a Google Slides link (shared as anyone with the link) or a
   `.gslides` shortcut comes in from the Import window, a drop on the Library, or the connector's
   `import_library`, in the way picked in the Import window: as pictures (each slide drawn as it was made) or
@@ -69,9 +74,11 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   PowerPoint file is done by Keynote on the Mac, which asks for permission the first time; Google draws its
   own decks. A deck whose name is taken is numbered, so a newer copy of this week's slides comes in beside
   the old one. `Sources/CueScreens/Import/SlideDeckImport.swift`.
-- The Service tab, in Edit: a + under the service adds to it, under the selected item. Add song, Add slides
-  (messages, announcements and the rest) and Add scripture each open a list of what the library already has,
-  narrowed as you type by name or by the words on the slides, with a button to make a new one; Add media
+- The Service tab, in Edit: a + under the service adds to it, under the selected item. Add song and Add slides
+  (messages, announcements, scripture made before and the rest) each open a list of what the library already
+  has, narrowed as you type by name or by the words on the slides, with a button to make a new one; Add
+  scripture opens the Bible window, and what is added there goes under the selected item, each reading
+  under the one before; Add media
   lists the media bin's pictures and videos the same way, or takes a file from disk, and puts one in as an
   item of its own; a header or a placeholder is named before it goes in, with the header names the church already uses offered. A
   right-click on an item has Duplicate, which puts a copy under it (a presentation is copied too, so the
