@@ -2065,6 +2065,10 @@ enum BugfixSelfTest {
         let noHeader = !ServiceItems.openPanel(header.id, in: pl.id) && !ServiceItems.hasPanel(header)
         check("panel.kinds", noHeader && ServiceItems.hasPanel(songItem) && ServiceItems.hasPanel(mediaItem) && ui.itemPanel == songItem.id)
         check("panel.firstLine", SlidesItemPanel.firstLine(first) == "one" && ItemPanel.meta(first) == "Song · 1 slide")
+        // A click on a row of the swap list opens it to show its slides, three across; a click on the open one closes it.
+        let rowA = UUID(), rowB = UUID()
+        let opens = SlidesItemPanel.toggled(nil, rowA) == rowA && SlidesItemPanel.toggled(rowA, rowB) == rowB
+        check("panel.row.opens", opens && SlidesItemPanel.toggled(rowA, rowA) == nil && SlidesItemPanel.previewColumns == 3)
 
         // Swapped, it keeps its place and its id, and what belonged to the old song goes.
         let swapped = ServiceItems.swap(songItem.id, in: pl.id, to: second.id)

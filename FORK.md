@@ -102,7 +102,9 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
 - A service item under the pointer shows a pencil at its right, in Show mode as in Edit. It opens the
   item's panel where the slides are (also "Swap or edit…" in its right-click menu). From the panel the item
   is swapped for another the library already has, keeping its place in the service, or opened to be
-  changed: a song or slides in the editor, a picture or video in its player settings. A video swapped for a
+  changed: a song or slides in the editor, a picture or video in its player settings. A click on a row of
+  the swap list opens it to show every slide of that presentation, three across, before it is swapped in.
+  A video swapped for a
   video keeps the sound and the ending the one before it had. A reading's panel opens on its verses, read
   back from its name and groups, which are picked again and kept with Update verses; a reading no other
   item uses is made again where it is, and one that is used elsewhere or is on screen is left alone while

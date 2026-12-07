@@ -423,6 +423,8 @@ struct SlidesItemPanel: View {
     var ui = UIState.shared
     @State private var query = ""
     @State private var hovered: UUID?
+    /// The row that is open, showing every slide of its presentation before it is swapped in.
+    @State private var opened: UUID?
     /// The last swap made here: what it said, and the item as it was.
     @State private var swapped: (text: String, was: PlaylistItem)?
     @State private var question: ItemPanelQuestion?
@@ -433,6 +435,12 @@ struct SlidesItemPanel: View {
     private var kinds: [PresentationKind] { isSong ? ServiceAdd.song.kinds : ServiceAdd.slides.kinds }
     private var canSwap: Bool { ui.gate(.editPlaylist) == .open }
     private var canEdit: Bool { ui.gate(.editSlides) == .open }
+
+    /// How many slides a row's preview shows across.
+    static let previewColumns = 3
+
+    /// The row that is open after a click on one: the one clicked, or none when it was the open one.
+    static func toggled(_ open: UUID?, _ clicked: UUID) -> UUID? { open == clicked ? nil : clicked }
 
     /// The first words of a presentation, to tell one from another in the list.
     static func firstLine(_ p: Presentation) -> String {
@@ -495,6 +503,7 @@ struct SlidesItemPanel: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(found) { p in
                     row(p, inService: inService.contains(p.id))
+                    if opened == p.id { slides(of: p) }
                     Hairline()
                 }
                 if found.isEmpty {
@@ -508,10 +517,15 @@ struct SlidesItemPanel: View {
         .frame(maxHeight: .infinity)
     }
 
+    /// A row of the list. A click opens it to show its slides; Swap is on the row under the pointer and on
+    /// the open one.
     private func row(_ p: Presentation, inService: Bool) -> some View {
         let here = p.id == presentation.id
-        let over = hovered == p.id && !here
+        let open = opened == p.id
+        let over = (hovered == p.id || open) && !here
         return HStack(spacing: 10) {
+            Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(Signal.inkSubtle).frame(width: 10)
             Image(systemName: Sidebar.icon(p)).font(.system(size: 12)).foregroundStyle(Signal.inkSubtle).frame(width: 16)
             Text(p.name).font(Signal.sans(13)).foregroundStyle(Signal.ink).lineLimit(1).frame(width: 240, alignment: .leading)
             Text(Self.firstLine(p)).font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle).lineLimit(1)
@@ -526,9 +540,46 @@ struct SlidesItemPanel: View {
             }
         }
         .padding(.horizontal, 10).frame(height: 34)
-        .background(over ? Signal.surfaceRaised : Color.clear)
+        .background(hovered == p.id || open ? Signal.surfaceRaised : Color.clear)
         .contentShape(Rectangle())
+        .onTapGesture { opened = Self.toggled(opened, p.id) }
         .onHover { inside in hovered = inside ? p.id : (hovered == p.id ? nil : hovered) }
+        .help(open ? "Click to close" : "Click to see its slides")
+    }
+
+    /// Every slide of a presentation, in the order it plays, three across, under its open row.
+    private func slides(of p: Presentation) -> some View {
+        let all = p.ordered()
+        let theme = store.theme(for: p)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: Self.previewColumns)
+        return VStack(alignment: .leading, spacing: 8) {
+            if all.isEmpty {
+                Text("It has no slides yet.").font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
+            }
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                ForEach(all) { ps in slide(ps, theme: theme) }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Signal.bg)
+    }
+
+    private func slide(_ ps: PlaySlide, theme: Theme) -> some View {
+        let label: String = ps.slide.label.isEmpty ? ps.group.name : ps.slide.label
+        return VStack(alignment: .leading, spacing: 4) {
+            CanvasFit(transparent: true) { SlideCanvas(slide: ps.slide, theme: theme, showsSlideMedia: true) }
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Signal.line, lineWidth: 1))
+            HStack(spacing: 6) {
+                Text("\(ps.index + 1)").font(Signal.mono(10, .medium)).foregroundStyle(Signal.inkSubtle)
+                Circle().fill(ps.group.color.color).frame(width: 6, height: 6)
+                Text(label).font(Signal.sans(11, .semibold)).foregroundStyle(Signal.inkMuted).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+        }
+        .opacity(ps.slide.enabled ? 1 : 0.35)
     }
 
     private func editSlides() {
