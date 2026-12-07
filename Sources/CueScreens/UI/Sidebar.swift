@@ -547,6 +547,9 @@ struct Sidebar: View {
                                     Divider()
                                 }
                                 if case .presentation(let pid) = item.kind, let p = store.presentation(pid) { typeMenu(p) }
+                                Button("Duplicate") {
+                                    if ui.allows(.editPlaylist), ui.allows(.editLibrary) { ServiceItems.duplicate(item.id, in: pl.id) }
+                                }
                                 Button("Remove from playlist", role: .destructive) { let id = item.id; editPlaylist { $0.items.removeAll { $0.id == id } } }
                             }
                     }
@@ -568,8 +571,79 @@ struct Sidebar: View {
             } else {
                 Spacer()
             }
+            if ui.mode == .program { serviceBar }
         }
         .onAppear { if ui.playlistID == nil { ui.playlistID = store.currentPlaylist?.id } }
+        // What the + started is put in the service when its sheet closes.
+        .onChange(of: ui.showLyricPaste) { _, open in if !open { finishAdding() } }
+        .onChange(of: ui.showBible) { _, open in if !open { finishAdding() } }
+        .onChange(of: ui.showImport) { _, open in if !open { finishAdding() } }
+    }
+
+    /// Under the service while editing: a + that makes something new and puts it in this service, below the
+    /// selected item, or at the end when nothing is selected.
+    private var serviceBar: some View {
+        HStack {
+            Menu {
+                if currentPlaylist != nil {
+                    ForEach(PresentationKind.allCases, id: \.self) { k in
+                        Button { addNew { NewItems.presentation(k) } } label: { Label("New \(k.title)", systemImage: k.icon) }
+                    }
+                    Divider()
+                    Button { addItem(.header("Header")) } label: { Label("Header", systemImage: "rectangle.topthird.inset.filled") }
+                    Button { addItem(.placeholder("Placeholder")) } label: { Label("Placeholder", systemImage: "rectangle.dashed") }
+                    Divider()
+                    Button { addNew { ui.showImport = true } } label: { Label("Import files…", systemImage: "square.and.arrow.down") }
+                    Divider()
+                }
+                Button("New playlist") { newPlaylist() }
+            } label: { Image(systemName: "plus") }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Add to this service: a new song, message, announcement, scripture or other presentation, a header, a placeholder or imported files")
+            Spacer()
+            if let pl = currentPlaylist {
+                Text("\(pl.items.filter { !$0.isHeader }.count)").font(Brand.font(11)).foregroundStyle(Brand.dim)
+            }
+        }
+        .buttonStyle(.borderless)
+        .padding(10)
+    }
+
+    /// What the + is making, until it is done: the service it goes in, the item it goes under, and the
+    /// presentations there were before, so the new ones can be told apart.
+    @State private var adding: (playlist: UUID, after: UUID?, before: Set<UUID>)?
+
+    /// The selected item of the service on show, which new items go under.
+    private var selectedItem: UUID? {
+        guard let pl = currentPlaylist, ui.playlistID == pl.id || ui.playlistID == nil,
+              let i = ui.itemIndex, pl.items.indices.contains(i) else { return nil }
+        return pl.items[i].id
+    }
+
+    private func addItem(_ kind: PlaylistItemKind) {
+        guard let pl = currentPlaylist, ui.allows(.editPlaylist) else { return }
+        ServiceItems.insert([PlaylistItem(kind: kind)], into: pl.id, after: selectedItem)
+    }
+
+    /// Starts something new for this service. A song, scripture and imported files are made in a sheet, and
+    /// go in when it closes; the rest are made at once.
+    private func addNew(_ start: () -> Void) {
+        guard let pl = currentPlaylist, ui.allows(.editPlaylist), ui.allows(.editLibrary) else { return }
+        adding = (pl.id, selectedItem, Set(store.presentations.map(\.id)))
+        start()
+        if !(ui.showLyricPaste || ui.showBible || ui.showImport) { finishAdding() }
+    }
+
+    private func finishAdding() {
+        guard let a = adding else { return }
+        adding = nil
+        let new = store.presentations.filter { !a.before.contains($0.id) }.map(\.id)
+        let placed = ServiceItems.insert(new.map { PlaylistItem(kind: .presentation($0)) }, into: a.playlist, after: a.after)
+        // The service stays open, on the first new item.
+        if let first = placed.first, let i = store.playlist(a.playlist)?.items.firstIndex(where: { $0.id == first }) {
+            ui.playlistID = a.playlist
+            ui.itemIndex = i
+        }
     }
 
     private var currentPlaylist: Playlist? {
@@ -907,6 +981,57 @@ enum NewItems {
         store.editShow { $0.playlists.append(pl) }
         ui.playlistID = pl.id; ui.itemIndex = nil
         ui.sidebar = .playlists
+    }
+}
+
+/// Changes to the items of a service, from the Service tab's + and right-click menus.
+@MainActor
+enum ServiceItems {
+    static var store: Store { Store.shared }
+
+    /// Puts items in a playlist, under the item given, or at the end when it is nil or gone. A presentation
+    /// already in the playlist is left out. Returns the ids of the items that went in.
+    @discardableResult
+    static func insert(_ items: [PlaylistItem], into playlist: UUID, after: UUID?) -> [UUID] {
+        guard let pl = store.playlist(playlist) else { return [] }
+        let there = Set(pl.items.compactMap { item -> UUID? in
+            if case .presentation(let id) = item.kind { return id }
+            return nil
+        })
+        let new = items.filter { item in
+            if case .presentation(let id) = item.kind { return !there.contains(id) }
+            return true
+        }
+        guard !new.isEmpty else { return [] }
+        store.editShow { s in
+            guard let i = s.playlists.firstIndex(where: { $0.id == playlist }) else { return }
+            let at = s.playlists[i].items.firstIndex(where: { $0.id == after }).map { $0 + 1 } ?? s.playlists[i].items.count
+            s.playlists[i].items.insert(contentsOf: new, at: at)
+        }
+        return new.map(\.id)
+    }
+
+    /// A copy of an item, placed under it. A presentation is copied too (named "copy"), so the copy can be
+    /// changed without changing the original; a header, placeholder or media item is copied as it is.
+    /// Returns the new item's id.
+    @discardableResult
+    static func duplicate(_ item: UUID, in playlist: UUID) -> UUID? {
+        guard let original = store.playlist(playlist)?.items.first(where: { $0.id == item }) else { return nil }
+        var copy = original
+        copy.id = UUID()
+        if case .presentation(let pid) = original.kind {
+            guard var p = store.presentation(pid) else { return nil }
+            p.id = UUID(); p.name += " copy"
+            store.update(p)
+            copy.kind = .presentation(p.id)
+            copy.label = nil             // the copy goes by its own name
+        }
+        store.editShow { s in
+            guard let i = s.playlists.firstIndex(where: { $0.id == playlist }) else { return }
+            let at = s.playlists[i].items.firstIndex(where: { $0.id == item }).map { $0 + 1 } ?? s.playlists[i].items.count
+            s.playlists[i].items.insert(copy, at: at)
+        }
+        return copy.id
     }
 }
 

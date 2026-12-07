@@ -43,6 +43,7 @@ enum BugfixSelfTest {
             await compatibility(check)
             bibleTranslations(check)
             await slideDecks(check)
+            serviceItems(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1151,6 +1152,44 @@ enum BugfixSelfTest {
         SlideDeckImport.mode = .text
         check("deck.mode.kept", SlideDeckImport.mode == .text)
         if let keep { UserDefaults.standard.set(keep, forKey: SlideDeckImport.modeKey) } else { UserDefaults.standard.removeObject(forKey: SlideDeckImport.modeKey) }
+    }
+
+    // The Service tab's + and Duplicate: a new item goes under the one given or at the end, a presentation isn't
+    // put in twice, and a duplicated presentation is a copy of its own, placed under the original.
+    private static func serviceItems(_ check: (String, Bool) -> Void) {
+        let store = Store.shared
+        let keep = store.show.playlists
+        let song = Presentation(name: "Service Item Song", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("one")])])
+        store.update(song)
+        let a = PlaylistItem(kind: .header("Start")), b = PlaylistItem(kind: .presentation(song.id)), c = PlaylistItem(kind: .placeholder("Later"))
+        let pl = Playlist(name: "Service Item Test", items: [a, b, c])
+        store.editShow { $0.playlists.append(pl) }
+        func items() -> [PlaylistItem] { store.playlist(pl.id)?.items ?? [] }
+
+        let middle = PlaylistItem(kind: .header("Middle"))
+        ServiceItems.insert([middle], into: pl.id, after: a.id)
+        check("service.insertUnder", items().map(\.id) == [a.id, middle.id, b.id, c.id])
+        let last = PlaylistItem(kind: .placeholder("End"))
+        ServiceItems.insert([last], into: pl.id, after: nil)
+        check("service.insertAtEnd", items().last?.id == last.id)
+        let again = ServiceItems.insert([PlaylistItem(kind: .presentation(song.id))], into: pl.id, after: nil)
+        check("service.notTwice", again.isEmpty && items().count == 5)
+
+        let count = store.presentations.count
+        let copyID = ServiceItems.duplicate(b.id, in: pl.id)
+        let now = items()
+        let under = (now.firstIndex { $0.id == b.id } ?? now.count) + 1
+        var copied: Presentation?
+        if now.indices.contains(under), case .presentation(let id) = now[under].kind { copied = store.presentation(id) }
+        check("service.duplicate.under", copyID != nil && now.indices.contains(under) && now[under].id == copyID)
+        check("service.duplicate.ownCopy", store.presentations.count == count + 1 && copied != nil && copied?.id != song.id
+              && copied?.name == "Service Item Song copy" && copied?.groups.first?.slides.first?.plainText == "one")
+        let headerCopy = ServiceItems.duplicate(a.id, in: pl.id)
+        let startHeaders = items().prefix(2)
+        check("service.duplicate.header", headerCopy != nil && startHeaders.map(\.kind) == [.header("Start"), .header("Start")]
+              && startHeaders.last?.id == headerCopy && store.presentations.count == count + 1)
+        check("service.duplicate.gone", ServiceItems.duplicate(UUID(), in: pl.id) == nil)
+        store.editShow { $0.playlists = keep }
     }
 
 }

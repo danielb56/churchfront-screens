@@ -69,3 +69,7 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   PowerPoint file is done by Keynote on the Mac, which asks for permission the first time; Google draws its
   own decks. A deck whose name is taken is numbered, so a newer copy of this week's slides comes in beside
   the old one. `Sources/CueScreens/Import/SlideDeckImport.swift`.
+- The Service tab, in Edit: a + under the service adds a new song, message, announcement, scripture or other
+  presentation, a header, a placeholder or imported files to the service, under the selected item; and a
+  right-click on an item has Duplicate, which puts a copy under it (a presentation is copied too, so the
+  copy can be changed on its own).
