@@ -106,7 +106,7 @@ struct PlaylistSlides: View {
             EmptyView()
         case .media(let m):
             HStack(spacing: 8) {
-                Image(systemName: m.kind == .audio ? "waveform" : "film").foregroundStyle(Signal.inkMuted)
+                Image(systemName: m.kind == .audio ? "waveform" : Sidebar.icon(m.kind)).foregroundStyle(Signal.inkMuted)
                 Text(m.name).font(Signal.sans(13, .semibold))
                 Spacer()
                 PillButton(title: "Play", quiet: true, height: 24) { live.perform(.playMedia(m)) }

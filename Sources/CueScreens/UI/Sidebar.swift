@@ -279,7 +279,7 @@ struct Sidebar: View {
 
     private func playlistLibraryRow(_ pl: Playlist) -> some View {
         let running = (ui.playlistID ?? store.currentPlaylist?.id) == pl.id
-        let onAir = live.slide?.playlistID == pl.id
+        let onAir = live.slide?.playlistID == pl.id || (running && live.mediaItemIndex(in: pl) != nil)
         return HStack(spacing: 8) {
             Circle().fill(onAir ? Signal.program : .clear).frame(width: 6, height: 6)
             Text("\(store.playlistNumber(pl.id) ?? 0)").font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
@@ -513,7 +513,7 @@ struct Sidebar: View {
                 // Native selection, not a tap handler: in a reorderable list a
                 // tap can be taken for the start of a drag and lost.
                 List(selection: Binding<UUID?>(
-                    get: { ui.playlistID == pl.id ? ui.itemIndex.flatMap { pl.items.indices.contains($0) ? pl.items[$0].id : nil } : nil },
+                    get: { Self.selectedItem(in: pl, ui) },
                     set: { id in
                         guard let i = pl.items.firstIndex(where: { $0.id == id }) else { return }
                         tapItem(pl, i, pl.items[i])
@@ -820,14 +820,20 @@ struct Sidebar: View {
             .onHover { hover(item.id, $0) }
         case .media(let m):
             // On screen, it is marked as a live song is; with its panel open, as a selected one is.
-            let on = live.media?.path == m.path
+            let on = isLive(pl, i)
+            let next = !on && nextItem(pl) == i
             let panelOpen = ui.itemPanel == item.id
             HStack(spacing: 9) {
                 Image(systemName: Self.icon(m.kind)).font(.system(size: 12))
-                    .foregroundStyle(on ? Signal.program : Signal.inkSubtle).frame(width: 16)
+                    .foregroundStyle(on ? Signal.program : next ? Signal.success : Signal.inkSubtle).frame(width: 16)
                 Text(m.name).font(Signal.sans(13, panelOpen || on ? .semibold : .regular))
                     .foregroundStyle(panelOpen ? Signal.accent : Signal.ink).lineLimit(1)
                 Spacer(minLength: 4)
+                if on {
+                    Text("On air").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.program)
+                } else if next {
+                    Text("Next").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.success)
+                }
                 if hoveredItem == item.id || panelOpen, m.kind == .image || m.kind == .video, ui.gate(.editPlaylist) == .open {
                     pencil(m.kind == .video ? "Swap it for another, or edit how it plays" : "Swap it for another, or edit how it looks",
                            on: panelOpen) { ServiceItems.openPanel(item.id, in: pl.id) }
@@ -838,13 +844,26 @@ struct Sidebar: View {
         }
     }
 
-    private func isLive(_ pl: Playlist, _ i: Int) -> Bool { live.slide?.playlistID == pl.id && live.slide?.itemIndex == i }
+    /// On the screens: its slide is live, or its picture or video is showing.
+    private func isLive(_ pl: Playlist, _ i: Int) -> Bool { live.itemOnAir(i, in: pl) }
 
-    /// The next presentation after the live one in this playlist.
+    /// The next presentation after the live one in this playlist. With no slide live from here and a picture
+    /// or video of this service showing, the item a video would go on to.
     private func nextItem(_ pl: Playlist) -> Int? {
-        guard live.slide?.playlistID == pl.id, let i = live.slide?.itemIndex else { return nil }
+        guard live.slide?.playlistID == pl.id, let i = live.slide?.itemIndex else {
+            guard let m = live.media, live.mediaItemIndex(in: pl) != nil, let after = live.itemAfter(m), after.playlist == pl.id else { return nil }
+            return after.index
+        }
         for j in pl.items.indices where j > i { if case .presentation = pl.items[j].kind { return j } }
         return nil
+    }
+
+    /// The row the list shows as selected: the item whose panel is open, else the one the window is on.
+    static func selectedItem(in pl: Playlist, _ ui: UIState) -> UUID? {
+        guard ui.playlistID == pl.id else { return nil }
+        if let open = ui.itemPanel, pl.items.contains(where: { $0.id == open }) { return open }
+        guard let i = ui.itemIndex, pl.items.indices.contains(i) else { return nil }
+        return pl.items[i].id
     }
 
     /// A service row's icon for a picture, a video or a sound.

@@ -2248,10 +2248,41 @@ enum BugfixSelfTest {
         let own = Sidebar.rowSelected(song, at: 0, in: list, ui)
         let otherRow = Sidebar.rowSelected(song, at: 1, in: list, ui) || Sidebar.rowSelected(song, at: 0, in: UUID(), ui)
         check("row.selected", alone && !elsewhere && own && !otherRow)
+        // The list's own selection follows the open panel too, so a picture's row is the highlighted one.
+        let title = MediaRef(path: "/tmp/plain-words-title.png", kind: .image)
+        let songRow = PlaylistItem(kind: .presentation(UUID()))
+        let titleRow = PlaylistItem(kind: .media(title))
+        let closing = PlaylistItem(kind: .media(MediaRef(path: "/tmp/plain-words-closing.png", kind: .image)))
+        let service = Playlist(name: "Plain Words Order", items: [songRow, titleRow, closing])
+        ui.playlistID = service.id
+        ui.itemIndex = 0
+        ui.itemPanel = nil
+        let onSong = Sidebar.selectedItem(in: service, ui) == songRow.id
+        ui.itemPanel = titleRow.id
+        let onPicture = Sidebar.selectedItem(in: service, ui) == titleRow.id
+        ui.itemPanel = UUID()
+        let strayPanel = Sidebar.selectedItem(in: service, ui) == songRow.id
+        ui.itemPanel = nil
+        check("row.selection.panel", onSong && onPicture && strayPanel && Sidebar.selectedItem(in: Playlist(name: "Other"), ui) == nil)
+
+        // A picture on the screens marks its own item as on air, and no other.
+        let live = Live.shared
+        live.perform(.clearAll, source: "test")
+        let quietBefore = live.mediaItemIndex(in: service) == nil && !live.itemOnAir(1, in: service)
+        live.perform(.playMedia(title), source: "test")
+        let marked = live.mediaItemIndex(in: service) == 1 && live.itemOnAir(1, in: service)
+        let others = live.itemOnAir(0, in: service) || live.itemOnAir(2, in: service)
+        live.perform(.clearAll, source: "test")
+        check("row.media.onAir", quietBefore && marked && !others && live.mediaItemIndex(in: service) == nil)
+
         ui.itemPanel = nil
         ui.playlistID = keepUI.0
         ui.itemIndex = keepUI.1
         ui.itemPanel = keepUI.2
+
+        // A small window drops the top bar's name first, then its clock, then the words beside icons.
+        let fits: [[Bool]] = Toolbar.Fit.allCases.map { [$0.name, $0.clock, $0.words] }
+        check("toolbar.fit", fits == [[true, true, true], [false, true, true], [false, false, true], [false, false, false]])
 
         // The Changes list: nothing changed is no entry; a switch on an item is not a change of order.
         var base = Store.shared.show

@@ -100,7 +100,8 @@ struct PlaylistBin: View {
 
     private func row(_ pl: Playlist, indent: CGFloat) -> some View {
         let on = pl.id == current
-        let isLive = Live.shared.slide?.playlistID == pl.id
+        // A picture or video of the service on show counts, as a live slide from any service does.
+        let isLive = Live.shared.slide?.playlistID == pl.id || (on && Live.shared.mediaItemIndex(in: pl) != nil)
         return HStack(spacing: 7) {
             Image(systemName: pl.date != nil ? "calendar" : "list.bullet")
                 .font(.system(size: 11)).foregroundStyle(on ? Signal.accent : Signal.inkSubtle).frame(width: 14)

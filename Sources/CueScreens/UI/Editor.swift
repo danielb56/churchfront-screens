@@ -182,8 +182,10 @@ struct EditorView: View {
 
     private var header: some View {
         // One row when there is room; on a laptop, the settings fold under the name rather than cut off.
-        // Save, Revert and Close without saving are wider than Done: when they don't fit beside the name they
-        // take the second row, so the header never grows wider than the window gives it.
+        // Each form is narrower than the one before: Save, Revert and Close without saving are wider than
+        // Done, and a small window leaves the column little more than its name. The last form is three
+        // short rows. The header takes the width it is given and no more, so it can never push the
+        // column wider than its place and shift what is under it.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) { headerIdentity; middle; Spacer(); headerTools; headerClose }
             VStack(alignment: .leading, spacing: 8) {
@@ -194,7 +196,14 @@ struct EditorView: View {
                 HStack(spacing: 10) { headerIdentity; Spacer(minLength: 0); headerTools }
                 HStack(spacing: 10) { middle; Spacer(minLength: 0); headerClose }
             }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) { headerIdentity; Spacer(minLength: 0) }
+                HStack(spacing: 10) { headerTools; middle; Spacer(minLength: 0) }
+                HStack(spacing: 10) { Spacer(minLength: 0); headerClose }
+            }
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .font(Brand.font(12))
         .padding(.horizontal, 14).padding(.vertical, 10)
     }

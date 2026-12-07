@@ -99,7 +99,9 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   the look are saved as they are made. A duplicate in a service becomes a version of its own when its slide
   is saved, and the words box says so, with the name it will take, before Save is pressed. In the editor's
   header Revert, Save and Close without saving go to a second row when the window is too narrow for them,
-  so the header no longer grows wider than its column. `Sources/CueScreens/UI/SlideDraft.swift`.
+  and in a small window the header folds to three short rows; it takes the width it is given and no more,
+  so it no longer pushes its column wider and shifts what is under it. The top bar does the same in a small
+  window: the app's name goes first, then the clock, then the words beside icons (`Toolbar.Fit`). `Sources/CueScreens/UI/SlideDraft.swift`.
 - Show mode closes the slide editor, on the item that is on air.
 - A service item under the pointer shows a pencil at its right, in Show mode as in Edit. It opens the
   item's panel where the slides are (also "Swap or edit…" in its right-click menu). From the panel the item
@@ -110,7 +112,8 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   video keeps the sound and the ending the one before it had. A picture's panel and pencil use a picture's
   words (how it looks, not how it plays), and the note after a media swap says the one that left is still in
   the media bin when it is. In the service list a picture has a picture's icon, a picture or video that is
-  on screen is marked as a live song is, and while a panel is open its row is the one marked. Edit mode's
+  on screen is marked as a live song is (its row, "On air", the service's dot, and Next on the item a video
+  would go on to), and while a panel is open its row is the one selected. Edit mode's
   Changes list names a change to one service item as that ("Changed a service item"), keeps "the service
   order" for something added, removed or moved, and lists nothing when a settings window is closed as it
   was opened (`Model/ChangeLog.swift`). A reading's panel opens on its verses, read

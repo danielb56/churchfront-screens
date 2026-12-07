@@ -100,40 +100,63 @@ struct Toolbar: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        HStack(spacing: 0) {
-            HStack(spacing: 12) {
-                HStack(spacing: 7) {
-                    CueScreensLogo().frame(width: 18, height: 19)
-                    Text("SCREENS").font(Signal.sans(13, .bold)).tracking(13 * 0.09)   // the logo says Churchfront
-                }
-                .padding(.leading, 76)          // clear of the window buttons
-                Hairline(vertical: true).frame(height: 16)
-                ModeSwitch()                    // always here, so it never moves
-                if ui.mode == .operate { CustomizeShowButton() }
-                lookMenu.showGate(.lookMenu, compact: true)
-            }
-            .fixedSize()
-            Spacer(minLength: 16)
-            transport
-            Spacer(minLength: 16)
-            HStack(spacing: 12) {
-                paneButtons
-                Hairline(vertical: true).frame(height: 16)
-                monitorsButton.showGate(.monitors, compact: true)
-                screensButton.showGate(.screensButton, compact: true)
-                outputs.showGate(.outputsSwitch, compact: true)
-                Text(StageItemView.clock("h:mm:ss").string(from: live.now)).font(Brand.mono(13, .semibold))
-                    .foregroundStyle(Brand.dim).frame(width: 74, alignment: .trailing)
-                SettingsLink { Image(systemName: "slider.horizontal.3").foregroundStyle(Brand.dim) }
-                    .buttonStyle(.plain).help("Settings").padding(.trailing, 14)
-            }
-            .fixedSize()
+        // A small window has no room for all of it. What goes first is what the operator needs least: the
+        // app's name, then the clock, then the words beside icons. The buttons all stay.
+        ViewThatFits(in: .horizontal) {
+            bar(.all)
+            bar(.noName)
+            bar(.noClock)
+            bar(.icons)
         }
         .frame(height: 48)
         .background { ZStack { Signal.chrome; TitleBarArea() } }    // drag to move, double click to zoom
     }
 
-    private var lookMenu: some View {
+    /// How much of the top bar is shown, from all of it down to its buttons alone.
+    enum Fit: Int, CaseIterable {
+        case all, noName, noClock, icons
+        var name: Bool { self == .all }
+        var clock: Bool { rawValue < Fit.noClock.rawValue }
+        var words: Bool { rawValue < Fit.icons.rawValue }
+    }
+
+    private func bar(_ fit: Fit) -> some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 12) {
+                HStack(spacing: 7) {
+                    CueScreensLogo().frame(width: 18, height: 19)
+                    if fit.name {
+                        Text("SCREENS").font(Signal.sans(13, .bold)).tracking(13 * 0.09)   // the logo says Churchfront
+                    }
+                }
+                .padding(.leading, 76)          // clear of the window buttons
+                Hairline(vertical: true).frame(height: 16)
+                ModeSwitch()                    // always here, so it never moves
+                if ui.mode == .operate { CustomizeShowButton() }
+                lookMenu(caption: fit.words).showGate(.lookMenu, compact: true)
+            }
+            .fixedSize()
+            Spacer(minLength: fit.words ? 16 : 8)
+            transport
+            Spacer(minLength: fit.words ? 16 : 8)
+            HStack(spacing: 12) {
+                paneButtons
+                Hairline(vertical: true).frame(height: 16)
+                monitorsButton.showGate(.monitors, compact: true)
+                screensButton(word: fit.words).showGate(.screensButton, compact: true)
+                outputs.showGate(.outputsSwitch, compact: true)
+                if fit.clock {
+                    Text(StageItemView.clock("h:mm:ss").string(from: live.now)).font(Brand.mono(13, .semibold))
+                        .foregroundStyle(Brand.dim).frame(width: 74, alignment: .trailing)
+                }
+                SettingsLink { Image(systemName: "slider.horizontal.3").foregroundStyle(Brand.dim) }
+                    .buttonStyle(.plain).help("Settings").padding(.trailing, 14)
+            }
+            .fixedSize()
+        }
+    }
+
+    private func lookMenu(caption: Bool) -> some View {
         Menu {
             ForEach(store.show.looks) { l in
                 Button(l.name) { live.perform(.setLook(l.id)) }
@@ -142,7 +165,7 @@ struct Toolbar: View {
             Button("Edit looks, themes and stage…") { DesignWindow.open(.look(nil)) }
         } label: {
             HStack(spacing: 5) {
-                Caps("Look")
+                if caption { Caps("Look") }
                 Text(store.currentLook.name).font(Signal.sans(13, .semibold))
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Brand.dim)
             }
@@ -190,12 +213,12 @@ struct Toolbar: View {
         .accessibilityLabel(ui.monitorsOff ? "Show monitors" : "Hide monitors")
     }
 
-    private var screensButton: some View {
+    private func screensButton(word: Bool) -> some View {
         Button { openWindow(id: "screens") } label: {
             HStack(spacing: 6) {
                 Image(systemName: "display.2").font(.system(size: 12))
                 // The word goes when four modes need the room; the icon and its help stay.
-                if UIState.Mode.visible.count < 4 { LabelText("Screens", size: 11) }
+                if word, UIState.Mode.visible.count < 4 { LabelText("Screens", size: 11) }
                 if !hasPresentationScreen || DisplayCheck.needsLook { Circle().fill(Signal.warning).frame(width: 6, height: 6) }
             }
             .foregroundStyle(Signal.inkMuted)
