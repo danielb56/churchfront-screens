@@ -1,0 +1,61 @@
+name: HSHWVersion
+
+# Builds this version on every push: gives the checkout its own name (Tools/fork/apply_name.py), runs the
+# self-tests, and makes the app. A branch push replaces the "test-build" download; a tag named hshw-v<version>
+# publishes a release.
+on:
+  push:
+    branches: ['**']
+    tags: ['hshw-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hshwversion-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # macOS 26: the app uses the macOS 26 SDK, so the runner needs Xcode 26. The app still runs on macOS 14 and later.
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: |
+          xcodebuild -version
+          swift --version
+          xcrun --show-sdk-version
+      - name: Apply this version's name
+        run: python3 Tools/fork/apply_name.py
+      - name: Debug build (with self-tests)
+        run: swift build
+      - name: Self-tests (main regression suite, on a throwaway library)
+        run: LIMIT=600 zsh Tools/dev/run_selftests.sh
+      - name: App (release, Apple silicon)
+        run: FAST=1 zsh Tools/make_app.sh release
+      - name: Zip the app
+        run: |
+          codesign --verify --deep --strict "Release/HSHWVersion.app"
+          ditto -c -k --sequesterRsrc --keepParent "Release/HSHWVersion.app" HSHWVersion.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HSHWVersion
+          path: HSHWVersion.zip
+      - name: Replace the test-build download
+        if: github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete test-build --yes --cleanup-tag || true
+          gh release create test-build HSHWVersion.zip --prerelease --target "$GITHUB_SHA" \
+            --title "Test build ($GITHUB_REF_NAME, $(date -u +%Y-%m-%d\ %H:%M) UTC)" \
+            --notes "The newest build from the $GITHUB_REF_NAME branch, for trying changes. Not signed with an Apple Developer ID: the first time, open it, then allow it under System Settings, Privacy & Security, Open Anyway."
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" HSHWVersion.zip --title "HSHWVersion ${GITHUB_REF_NAME#hshw-v}" \
+            --notes "Not signed with an Apple Developer ID: the first time, open it, then allow it under System Settings, Privacy & Security, Open Anyway."

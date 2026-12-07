@@ -25,3 +25,13 @@ or endorsement is implied.
 
 "Churchfront" is a registered trademark of Churchfront LLC. The Apache 2.0
 license does not grant permission to use it (section 6).
+
+---
+
+HSHWVersion
+
+HSHWVersion is a modified version of Churchfront Screens. It is not made, supported or
+endorsed by Churchfront LLC. The files changed and added are recorded in this repository's
+history (https://github.com/danielb56/churchfront-screens) and summarised in FORK.md. Builds
+also have the app's name, app ID, folders, connector name and icon changed by
+Tools/fork/apply_name.py.

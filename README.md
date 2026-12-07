@@ -1,3 +1,7 @@
+> **This repository is HSHWVersion, a modified version of Churchfront Screens.** It is not made, supported or
+> endorsed by Churchfront. See [FORK.md](FORK.md) for what is different and where to download it. The rest of
+> this page is upstream's.
+
 # Churchfront Screens
 
 [![Build](https://github.com/Churchfront/churchfront-screens/actions/workflows/build.yml/badge.svg)](https://github.com/Churchfront/churchfront-screens/actions/workflows/build.yml)
