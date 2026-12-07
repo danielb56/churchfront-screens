@@ -160,6 +160,11 @@ final class UIState {
         didSet {
             // Leaving a presentation lets its unsaved slide go.
             if let h = Store.shared.heldSlide, h.presentation != presentationID { Store.shared.heldSlide = nil }
+            // A panel open on a service item closes when the window moves to another presentation.
+            if let open = itemPanel, let item = Store.shared.playlist(playlistID)?.items.first(where: { $0.id == open }),
+               case .presentation(let shown) = item.kind, shown != presentationID {
+                itemPanel = nil
+            }
             Live.shared.focusPresentationID = presentationID
             // Keep the playlist spot honest when a song is opened some other way.
             if let id = presentationID, let i = itemIndex,
@@ -168,10 +173,18 @@ final class UIState {
             }
         }
     }
-    var playlistID: UUID? { didSet { Live.shared.focusPlaylistID = playlistID } }
+    var playlistID: UUID? {
+        didSet {
+            Live.shared.focusPlaylistID = playlistID
+            if playlistID != oldValue { itemPanel = nil }
+        }
+    }
     var itemIndex: Int? { didSet { Live.shared.focusItemIndex = itemIndex } }
-    /// The slide editor is open. Closing it lets an unsaved slide go.
-    var editing = false { didSet { if !editing { Store.shared.dropHeldSlide() } } }
+    /// The slide editor is open. Closing it lets an unsaved slide go. Opening it closes a service item's panel.
+    var editing = false { didSet { if editing { itemPanel = nil } else { Store.shared.dropHeldSlide() } } }
+    /// The service item whose panel is open in the middle of the window, from its pencil: swap it for
+    /// another, or go on to edit it (`ItemPanel`).
+    var itemPanel: UUID?
     /// Customizing Show mode: every part shows with a badge to change it.
     var customizingShow = false { didSet { if !customizingShow { fitToShowMode() } } }
     /// Edit mode when Customize Show Mode began: Done goes back to it.
@@ -231,6 +244,7 @@ final class UIState {
             // Show mode leaves editing behind: the editor closes, on what is on air, and nothing is left half changed.
             if mode == .operate {
                 Store.shared.dropHeldSlide()
+                itemPanel = nil
                 if editing {
                     editing = false
                     if let c = Live.shared.slide, presentationID != c.presentationID {

@@ -7,12 +7,21 @@ struct SlideArea: View {
     var body: some View {
         VStack(spacing: 0) {
             content
-            if !ui.editing, ui.presentationID != nil || ui.playlistID != nil { SlideSizeBar() }
+            if !ui.editing, panelItem == nil, ui.presentationID != nil || ui.playlistID != nil { SlideSizeBar() }
         }
     }
 
+    /// The service item whose panel is open, while the Service tab is showing and it is still in that service.
+    private var panelItem: (playlist: UUID, item: UUID)? {
+        guard ui.sidebar == .playlists, let id = ui.itemPanel, let pl = store.playlist(ui.playlistID),
+              pl.items.contains(where: { $0.id == id }) else { return nil }
+        return (pl.id, id)
+    }
+
     @ViewBuilder private var content: some View {
-        if ui.editing, let id = ui.presentationID, store.presentation(id) != nil {
+        if let open = panelItem {
+            ItemPanel(playlistID: open.playlist, itemID: open.item).id(open.item)
+        } else if ui.editing, let id = ui.presentationID, store.presentation(id) != nil {
             EditorView(presentationID: id).id(id)
         } else if let plid = ui.playlistID, let pl = store.playlist(plid), inPlaylist(pl) {
             // From a playlist: every item's slides in one scroll.

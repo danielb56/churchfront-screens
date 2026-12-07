@@ -53,6 +53,7 @@ enum BugfixSelfTest {
             folderSync(check)
             slideSaving(check)
             videoGoesOn(check)
+            itemPanel(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -2026,6 +2027,139 @@ enum BugfixSelfTest {
         store.delete(song.id)
         store.editShow { $0.playlists = keepPlaylists }
         (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex) = keepUI
+    }
+
+    /// A service item's pencil opens its panel: swapped for another it keeps its place, a video keeps how the
+    /// one before it was set to play, and a reading's verses are read back and changed.
+    private static func itemPanel(_ check: (String, Bool) -> Void) {
+        let store = Store.shared, live = Live.shared, ui = UIState.shared
+        let keepPlaylists = store.show.playlists
+        let keepUI = (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex)
+        let keepEditing = ui.editing, keepSidebar = ui.sidebar
+        let before = Set(store.presentations.map(\.id))
+        live.perform(.clearAll, source: "test")
+        ui.editing = false
+        ui.sidebar = .playlists
+
+        let first = Presentation(name: "Panel Test First", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("one\ntwo")])])
+        let second = Presentation(name: "Panel Test Second", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("three")])])
+        store.update(first)
+        store.update(second)
+        var songItem = PlaylistItem(kind: .presentation(first.id))
+        songItem.label = "Opening"
+        songItem.forksOnEdit = true
+        songItem.arrangementID = UUID()
+        let loop = MediaRef(path: "/tmp/panel-test-countdown.mp4", kind: .video)
+        var mediaItem = PlaylistItem(kind: .media(loop))
+        ServiceItems.goesOn(&mediaItem, true)
+        let header = PlaylistItem(kind: .header("Worship"))
+        let pl = Playlist(name: "Panel Test Service", items: [header, songItem, mediaItem])
+        store.editShow { $0.playlists.append(pl) }
+        func item(_ id: UUID) -> PlaylistItem? { store.playlist(pl.id)?.items.first(where: { $0.id == id }) }
+        func index(_ id: UUID) -> Int? { store.playlist(pl.id)?.items.firstIndex(where: { $0.id == id }) }
+
+        // The pencil: the panel opens on the item, selected as that item, and not on a header.
+        let opened = ServiceItems.openPanel(songItem.id, in: pl.id)
+        let onItem = ui.itemPanel == songItem.id && ui.presentationID == first.id && ui.playlistID == pl.id && ui.itemIndex == 1
+        check("panel.opens", opened && onItem && !ui.editing)
+        let noHeader = !ServiceItems.openPanel(header.id, in: pl.id) && !ServiceItems.hasPanel(header)
+        check("panel.kinds", noHeader && ServiceItems.hasPanel(songItem) && ServiceItems.hasPanel(mediaItem) && ui.itemPanel == songItem.id)
+        check("panel.firstLine", SlidesItemPanel.firstLine(first) == "one" && ItemPanel.meta(first) == "Song · 1 slide")
+
+        // Swapped, it keeps its place and its id, and what belonged to the old song goes.
+        let swapped = ServiceItems.swap(songItem.id, in: pl.id, to: second.id)
+        let now = item(songItem.id)
+        let kept = now?.kind == .presentation(second.id) && index(songItem.id) == 1
+        let cleared = now?.label == nil && now?.forksOnEdit == nil && now?.arrangementID == nil
+        check("panel.swap", swapped && kept && cleared)
+        check("panel.swap.follows", ui.presentationID == second.id && ui.itemPanel == songItem.id)
+        let again = ServiceItems.swap(songItem.id, in: pl.id, to: second.id), nowhere = ServiceItems.swap(songItem.id, in: pl.id, to: UUID())
+        check("panel.swap.nothing", !again && !nowhere && !ServiceItems.swap(header.id, in: pl.id, to: first.id))
+        let back = ServiceItems.restore(songItem, in: pl.id)
+        check("panel.swap.undo", back && item(songItem.id) == songItem && ui.presentationID == first.id && ui.itemPanel == songItem.id)
+
+        // What is on screen is known, so the panel can ask first.
+        live.perform(.triggerSlide(presentation: first.id, index: 0), source: "test")
+        let showing = live.slide?.presentationID == first.id
+        check("panel.live", showing && ServiceItems.isLive(songItem.id, in: pl.id) && !ServiceItems.isLive(mediaItem.id, in: pl.id))
+        live.perform(.clearAll, source: "test")
+
+        // The editor opening, or the window moving to another presentation, closes the panel.
+        let edited = ServiceItems.edit(first.id, in: pl.id, at: 1)
+        check("panel.closes.editor", edited && ui.editing && ui.itemPanel == nil)
+        ui.editing = false
+        ServiceItems.openPanel(songItem.id, in: pl.id)
+        ui.presentationID = second.id
+        check("panel.closes.elsewhere", ui.itemPanel == nil)
+
+        // A video in a video's place plays as that one was set to; a picture comes as it is.
+        let other = MediaRef(path: "/tmp/panel-test-other.mp4", kind: .video)
+        let still = MediaRef(path: "/tmp/panel-test-title.png", kind: .image, loop: false)
+        let mediaOpened = ServiceItems.openPanel(mediaItem.id, in: pl.id)
+        let swappedMedia = ServiceItems.swap(mediaItem.id, in: pl.id, toMedia: other)
+        var playing = loop
+        if let found = item(mediaItem.id), case .media(let m) = found.kind { playing = m }
+        let carried = playing.path == other.path && playing.endBehavior == .next && !playing.loop
+        check("panel.media", mediaOpened && ui.itemPanel == mediaItem.id && swappedMedia && carried && index(mediaItem.id) == 2)
+        let sameAgain = ServiceItems.swap(mediaItem.id, in: pl.id, toMedia: other)
+        let picture = ServiceItems.carried(still, from: playing)
+        check("panel.media.edges", !sameAgain && picture == still && MediaItemPanel.summary(playing).contains("next item"))
+        ui.itemPanel = nil
+
+        // A reading: its verses are read back from it, and changed.
+        let kjv = Bible.kjv
+        let one = (try? kjv.passages("Nahum 1:7")) ?? [], three = (try? kjv.passages("Nahum 1:7-9")) ?? []
+        if let short = ScriptureItem.translation(kjv.abbreviation), let single = one.first, let range = three.first {
+            let reading = kjv.presentation(one)
+            store.update(reading)
+            let readingItem = PlaylistItem(kind: .presentation(reading.id))
+            let secondUse = PlaylistItem(kind: .presentation(reading.id))
+            store.editShow { s in
+                if let a = s.playlists.firstIndex(where: { $0.id == pl.id }) { s.playlists[a].items.append(readingItem) }
+            }
+            let source = ScriptureItem.source(of: reading)
+            check("reading.source", source == ScriptureItem.Source(translation: short, reference: single.reference, verseNumbers: false))
+            let numbered = ScriptureItem.source(of: kjv.presentation(three, verseNumbers: true))
+            check("reading.source.range", numbered?.reference == range.reference && numbered?.verseNumbers == true && ScriptureItem.source(of: first) == nil)
+            let lists = ScriptureItem.pick(for: range)
+            let sameVerses = lists.passage(in: kjv)?.verses == range.verses
+            check("reading.pick", sameVerses && !lists.endFollows && ScriptureItem.pick(for: single).endFollows)
+
+            // The only item that uses it: made again where it is.
+            let inPlace = ScriptureItem.update(readingItem.id, in: pl.id, to: three, bible: kjv, verseNumbers: false)
+            let remade = store.presentation(reading.id)
+            let threeSlides = remade?.groups.first?.slides.count == 3 && ScriptureItem.source(of: remade ?? reading)?.reference == range.reference
+            check("reading.update.inPlace", inPlace == reading.id && threeSlides && item(readingItem.id)?.kind == .presentation(reading.id))
+
+            // Used twice: the item gets a reading of its own, and the other keeps its verses.
+            store.editShow { s in
+                if let a = s.playlists.firstIndex(where: { $0.id == pl.id }) { s.playlists[a].items.append(secondUse) }
+            }
+            let own = ScriptureItem.update(readingItem.id, in: pl.id, to: one, bible: kjv, verseNumbers: false)
+            let ownReading = store.presentation(own)
+            let apart = own != nil && own != reading.id && item(readingItem.id)?.kind == ownReading.map { PlaylistItemKind.presentation($0.id) }
+            let untouched = store.presentation(reading.id)?.groups.first?.slides.count == 3
+            check("reading.update.own", apart && untouched && ownReading.flatMap { ScriptureItem.source(of: $0) }?.reference == single.reference)
+            // The library already has those verses: the other item shows the same reading, and no second one is made.
+            let count = store.presentations.count
+            let reused = ScriptureItem.update(secondUse.id, in: pl.id, to: one, bible: kjv, verseNumbers: false)
+            check("reading.update.reuse", reused == own && store.presentations.count == count)
+
+            var reworded = ownReading ?? reading
+            if !reworded.groups.isEmpty, !reworded.groups[0].slides.isEmpty { reworded.groups[0].slides[0] = .text("In the beginning") }
+            let plain = ownReading.map { !ScriptureItem.changedByHand($0) } ?? false
+            check("reading.byHand", plain && ScriptureItem.changedByHand(reworded) && ScriptureItem.uses(of: reading.id) == 0)
+        } else {
+            check("reading.setup", false)
+        }
+
+        live.perform(.clearAll, source: "test")
+        ui.itemPanel = nil
+        store.editShow { $0.playlists = keepPlaylists }
+        for p in store.presentations where !before.contains(p.id) { store.delete(p.id) }
+        ui.sidebar = keepSidebar
+        (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex) = keepUI
+        ui.editing = keepEditing
     }
 
 }

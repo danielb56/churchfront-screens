@@ -60,7 +60,7 @@ struct BibleSheet: View {
                     .help("Opens the Bibles folder in your library. Put a translation's file there and it appears in this list.")
             }
             if picking {
-                pickers
+                BiblePickRow(pick: $pick, bible: bible)
             } else {
                 TextField("John 3:16, Psalm 23, 1 Cor 13:4-7; Matthew 11:28-30", text: $reference)
                     .textFieldStyle(.roundedBorder).font(Signal.sans(16)).focused($focused)
@@ -102,40 +102,6 @@ struct BibleSheet: View {
             BibleSheet.lastPick = pick
             ServiceItems.scriptureTarget = nil
         }
-    }
-
-    /// The lists: a book, the chapter and verse it starts at, and the chapter and verse it runs to. Each offers
-    /// only what the translation has, and the end only what comes at or after the start.
-    private var pickers: some View {
-        let b = bible
-        return HStack(spacing: 6) {
-            Picker("Book", selection: Binding(get: { pick.book }, set: { pick.setBook($0, in: b) })) {
-                ForEach(Array(b.books.enumerated()), id: \.offset) { i, book in Text(book.name).tag(i) }
-            }
-            .frame(width: 190)
-            Picker("Chapter", selection: Binding(get: { pick.chapter }, set: { pick.setChapter($0, in: b) })) {
-                ForEach(1...max(1, BiblePick.chapters(b, pick.book)), id: \.self) { n in Text("\(n)").tag(n) }
-            }
-            .frame(width: 72)
-            Text(":")
-            Picker("Verse", selection: Binding(get: { pick.verse }, set: { pick.setVerse($0, in: b) })) {
-                ForEach(1...max(1, BiblePick.verses(b, pick.book, pick.chapter)), id: \.self) { n in Text("\(n)").tag(n) }
-            }
-            .frame(width: 72)
-            Text("to").foregroundStyle(Signal.inkMuted).padding(.horizontal, 4)
-            Picker("To chapter", selection: Binding(get: { pick.toChapter }, set: { pick.setToChapter($0, in: b) })) {
-                ForEach(pick.endChapters(in: b), id: \.self) { n in Text("\(n)").tag(n) }
-            }
-            .frame(width: 72)
-            Text(":")
-            Picker("To verse", selection: Binding(get: { pick.toVerse }, set: { pick.setToVerse($0, in: b) })) {
-                ForEach(pick.endVerses(in: b), id: \.self) { n in Text("\(n)").tag(n) }
-            }
-            .frame(width: 72)
-            Spacer()
-        }
-        .labelsHidden()
-        .font(Signal.sans(14))
     }
 
     /// Return, for the one button it presses.
@@ -212,6 +178,45 @@ struct BibleSheet: View {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSWorkspace.shared.open(folder)
         note = "Put a translation's .json file in the Bibles folder that just opened, named for its short name (NIV.json), then open this window again. Add only text your church has the right to show."
+    }
+}
+
+/// The lists a passage is picked from: a book, the chapter and verse it starts at, and the chapter and verse it
+/// runs to. Each offers only what the translation has, and the end only what comes at or after the start.
+struct BiblePickRow: View {
+    @Binding var pick: BiblePick
+    var bible: Bible
+
+    var body: some View {
+        let b = bible
+        HStack(spacing: 6) {
+            Picker("Book", selection: Binding(get: { pick.book }, set: { pick.setBook($0, in: b) })) {
+                ForEach(Array(b.books.enumerated()), id: \.offset) { i, book in Text(book.name).tag(i) }
+            }
+            .frame(width: 190)
+            Picker("Chapter", selection: Binding(get: { pick.chapter }, set: { pick.setChapter($0, in: b) })) {
+                ForEach(1...max(1, BiblePick.chapters(b, pick.book)), id: \.self) { n in Text("\(n)").tag(n) }
+            }
+            .frame(width: 72)
+            Text(":")
+            Picker("Verse", selection: Binding(get: { pick.verse }, set: { pick.setVerse($0, in: b) })) {
+                ForEach(1...max(1, BiblePick.verses(b, pick.book, pick.chapter)), id: \.self) { n in Text("\(n)").tag(n) }
+            }
+            .frame(width: 72)
+            Text("to").foregroundStyle(Signal.inkMuted).padding(.horizontal, 4)
+            Picker("To chapter", selection: Binding(get: { pick.toChapter }, set: { pick.setToChapter($0, in: b) })) {
+                ForEach(pick.endChapters(in: b), id: \.self) { n in Text("\(n)").tag(n) }
+            }
+            .frame(width: 72)
+            Text(":")
+            Picker("To verse", selection: Binding(get: { pick.toVerse }, set: { pick.setToVerse($0, in: b) })) {
+                ForEach(pick.endVerses(in: b), id: \.self) { n in Text("\(n)").tag(n) }
+            }
+            .frame(width: 72)
+            Spacer()
+        }
+        .labelsHidden()
+        .font(Signal.sans(14))
     }
 }
 

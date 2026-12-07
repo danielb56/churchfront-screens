@@ -99,10 +99,16 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   the look are saved as they are made. A duplicate in a service becomes a version of its own when its slide
   is saved. `Sources/CueScreens/UI/SlideDraft.swift`.
 - Show mode closes the slide editor, on the item that is on air.
-- A service item under the pointer shows a pencil at its right, in Show mode as in Edit: a presentation's
-  opens its slides in the editor, a picture or video's opens how it plays. A header's turns its name into
-  a box to type in. The + under the service shows in
-  Show mode too. Both follow Show mode's locks for slides and for the service.
+- A service item under the pointer shows a pencil at its right, in Show mode as in Edit. It opens the
+  item's panel where the slides are (also "Swap or edit…" in its right-click menu). From the panel the item
+  is swapped for another the library already has, keeping its place in the service, or opened to be
+  changed: a song or slides in the editor, a picture or video in its player settings. A video swapped for a
+  video keeps the sound and the ending the one before it had. A reading's panel opens on its verses, read
+  back from its name and groups, which are picked again and kept with Update verses; a reading no other
+  item uses is made again where it is, and one that is used elsewhere or is on screen is left alone while
+  the item gets its own. Swapping or updating what is on screen asks first. A header's pencil turns its
+  name into a box to type in. The + under the service shows in Show mode too. All of it follows Show
+  mode's locks for slides and for the service. `Sources/CueScreens/UI/ItemPanel.swift`.
 - A video can go on by itself. Beside Loop, Hold and Clear, a video's ending can be "Go to the next item":
   the service's next presentation goes live on its first slide (or its next picture or video plays), past
   headers and placeholders. A video item in a service has it as a switch in its right-click menu; it loops
