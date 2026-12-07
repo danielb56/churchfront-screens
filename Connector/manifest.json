@@ -90,7 +90,7 @@
     },
     {
       "name": "import_library",
-      "description": "Bring songs over from ProPresenter or lyric files"
+      "description": "Bring songs over from ProPresenter or lyric files, and decks from PowerPoint or Google Slides"
     },
     {
       "name": "set_look",

@@ -62,3 +62,10 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   (`NIV.json`) and laid out like `Resources/Bibles/KJV.json`: `translation`, `abbreviation`, and `books`, each
   with a `name` and its `chapters` as lists of verses (a verse the translation leaves out is `""`). Add only
   text your church has the right to show. `Tools/fork/make_bibles.py` makes the built in files.
+- PowerPoint and Google Slides. A `.pptx` file, a Google Slides link (shared as anyone with the link) or a
+  `.gslides` shortcut comes in from the Import window, a drop on the Library, or the connector's
+  `import_library`, in the way picked in the Import window: as pictures (each slide drawn as it was made) or
+  as text (each slide's words, taking the library's theme). Speaker notes come in either way. Drawing a
+  PowerPoint file is done by Keynote on the Mac, which asks for permission the first time; Google draws its
+  own decks. A deck whose name is taken is numbered, so a newer copy of this week's slides comes in beside
+  the old one. `Sources/CueScreens/Import/SlideDeckImport.swift`.

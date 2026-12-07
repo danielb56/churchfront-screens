@@ -20,6 +20,8 @@
 	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Churchfront Screens asks Keynote to draw a PowerPoint file's slides when you import one as pictures.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_cuescreens._tcp</string>

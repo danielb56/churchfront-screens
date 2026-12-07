@@ -14,16 +14,26 @@ enum Importer {
 
     /// Imports files and folders. A presentation whose name is already in the
     /// library is skipped, so importing twice never duplicates; a deck of
-    /// pictures is numbered instead, since its name is only a guess.
+    /// pictures is numbered instead, since its name is only a guess. So is a PowerPoint or Google Slides
+    /// deck, which comes in as pictures or as text (`decks`; the operator's own choice when nil); a Google
+    /// Slides deck can be given by its link in place of a file.
     @MainActor
-    static func run(_ urls: [URL]) async -> Result {
+    static func run(_ urls: [URL], decks: SlideDeckImport.Mode? = nil) async -> Result {
         let media = Store.shared.mediaDir
+        let deckMode = decks ?? SlideDeckImport.mode
         let bundles = urls.filter { $0.pathExtension.lowercased() == LibraryBundle.fileExtension }
         let rest = urls.filter { $0.pathExtension.lowercased() != LibraryBundle.fileExtension }
         let found: [(URL, Swift.Result<Presentation, Error>, Bool)] = await Task.detached {
             var out: [(URL, Swift.Result<Presentation, Error>, Bool)] = []
             var loose: [URL] = []
+            func attempt(_ work: () async throws -> Presentation) async -> Swift.Result<Presentation, Error> {
+                do { return .success(try await work()) } catch { return .failure(error) }
+            }
             for url in rest {
+                if !url.isFileURL {
+                    out.append((url, await attempt { try await SlideDeckImport.google(link: url.absoluteString, mode: deckMode, media: media) }, true))
+                    continue
+                }
                 var isDir: ObjCBool = false
                 FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
                 let ext = url.pathExtension.lowercased()
@@ -46,6 +56,10 @@ enum Importer {
                         guard !pictures.isEmpty else { throw ImportError.unsupported(url.lastPathComponent) }
                         return try ImageImport.presentation(named: url.deletingPathExtension().lastPathComponent, images: pictures, media: media)
                     }, true))
+                } else if ext == "gslides" {
+                    out.append((url, await attempt { try await SlideDeckImport.google(shortcut: url, mode: deckMode, media: media) }, true))
+                } else if SlideDeckImport.isPowerPoint(url) {
+                    out.append((url, Swift.Result { try SlideDeckImport.powerPoint(url, mode: deckMode, media: media) }, true))
                 } else {
                     out.append((url, Swift.Result { try TextImport.any(url: url) }, false))
                 }
@@ -75,7 +89,7 @@ enum Importer {
                 r.added.append(p.name)
                 r.addedIDs.append(p.id)
             case .failure(let e):
-                r.failed.append("\(url.lastPathComponent): \(e.localizedDescription)")
+                r.failed.append("\(url.isFileURL ? url.lastPathComponent : "Google Slides link"): \(e.localizedDescription)")
             }
         }
         for url in bundles {
@@ -113,6 +127,8 @@ struct ImportSheet: View {
     @State private var result: Importer.Result?
     @State private var liveReport: String?
     @State private var targeted = false
+    @AppStorage(SlideDeckImport.modeKey) private var deckMode = SlideDeckImport.Mode.pictures.rawValue
+    @State private var link = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -133,6 +149,24 @@ struct ImportSheet: View {
                 .help("Reads the ProPresenter open on this Mac through its network API. Nothing in ProPresenter changes.")
             }
             .disabled(working)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("PowerPoint and Google Slides come in as").font(Brand.font(13, .semibold))
+                    Picker("", selection: $deckMode) {
+                        ForEach(SlideDeckImport.Mode.allCases, id: \.rawValue) { Text($0.title).tag($0.rawValue) }
+                    }
+                    .labelsHidden().pickerStyle(.segmented).fixedSize()
+                }
+                Text(deckMode == SlideDeckImport.Mode.text.rawValue
+                     ? "Each slide's words and speaker notes come in and take this library's look, ready to edit. Pictures and layout are left behind."
+                     : "Each slide comes in as a picture of how it was made, with its speaker notes. A PowerPoint file is drawn by Keynote on this Mac, which asks for permission the first time.")
+                    .font(Brand.font(11)).foregroundStyle(Brand.dim)
+                HStack {
+                    TextField("Google Slides link, shared as anyone with the link", text: $link).onSubmit(importLink)
+                    Button("Import link", action: importLink)
+                        .disabled(working || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
             PraiseChartsSearch()
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(targeted ? Brand.refresh : Brand.line, style: StrokeStyle(lineWidth: 2, dash: [6]))
@@ -169,6 +203,19 @@ struct ImportSheet: View {
             panel.directoryURL = Importer.proPresenterLibraries
         }
         if panel.runModal() == .OK { go(panel.urls) }
+    }
+
+    private func importLink() {
+        let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !working else { return }
+        guard let url = SlideDeckImport.webURL(in: text) else {
+            var r = Importer.Result()
+            r.failed = ["That is not a Google Slides link. Copy the deck's address from the browser and paste it here."]
+            result = r
+            return
+        }
+        link = ""
+        go([url])
     }
 
     private func go(_ urls: [URL]) {

@@ -128,8 +128,9 @@ enum AssistantTools {
                   "split": bool, "delete": bool,
                   "play": ["type": "string", "description": "Media to play on the canvas now: a media bin name or a file path (added to the media bin); \"clear\" stops it"]],
                  ["name"]),
-            tool("import_library", "Bring songs and sermons in from ProPresenter or lyric files. With no path, imports the ProPresenter workspace that is open on this Mac: its whole library and its playlists. A ProPresenter workspace folder does the same. Presentations and playlists already here by name are skipped. ProPresenter's own files are only read, never changed.",
-                 ["path": ["type": "string", "description": "A .pro, .txt, .cho or .xml file, a folder, or a ProPresenter workspace folder; omit for the open ProPresenter workspace"]]),
+            tool("import_library", "Bring songs and sermons in from ProPresenter or lyric files. With no path, imports the ProPresenter workspace that is open on this Mac: its whole library and its playlists. A ProPresenter workspace folder does the same. Presentations and playlists already here by name are skipped. ProPresenter's own files are only read, never changed. Also brings in a PowerPoint .pptx file or a Google Slides deck (its docs.google.com link, shared as anyone with the link, or its .gslides shortcut), as pictures or as text; a deck whose name is taken is numbered.",
+                 ["path": ["type": "string", "description": "A .pro, .txt, .cho, .xml or .pptx file, a folder, a ProPresenter workspace folder, or a Google Slides link; omit for the open ProPresenter workspace"],
+                  "slides_as": ["type": "string", "enum": SlideDeckImport.Mode.allCases.map(\.rawValue), "description": "For PowerPoint and Google Slides. pictures: each slide drawn as it was made (a PowerPoint file needs Keynote on this Mac). text: each slide's words, taking this library's theme. Either way the speaker notes come in. Omit for the operator's own choice."]]),
             tool("collect_media", "Copy the images, videos and sounds the library uses (from ProPresenter's folders or anywhere else) into this library's own Media folder, point every slide at the copies, and add them to the media bin. The originals are left where they are.", [:]),
             tool("read_document", "Read the words in a document on this Mac: Pages, Word, RTF, PDF, text, or a Google Docs shortcut or link. Use it for sermon notes and scripts the operator points you to by path.",
                  ["path": ["type": "string", "description": "Full path to the file, or a docs.google.com link"]], ["path"]),
@@ -409,11 +410,18 @@ enum AssistantTools {
                 return Outcome(text: json(["copied": r.copied, "presentations_updated": r.presentations, "added_to_media_bin": r.addedToBin, "missing": r.missing]),
                                summary: "Collected \(r.copied.count) media files" + (r.missing.isEmpty ? "" : ", \(r.missing.count) missing"))
             case "import_library":
+                let decks = SlideDeckImport.Mode(rawValue: input["slides_as"] as? String ?? "")
+                // A Google Slides deck by its link.
+                if let link = SlideDeckImport.webURL(in: input["path"] as? String ?? "") {
+                    let r = await Importer.run([link], decks: decks)
+                    return Outcome(text: json(["added": r.added, "failed": r.failed] as [String: Any]), isError: r.added.isEmpty,
+                                   summary: r.added.isEmpty ? "Couldn't import the Google Slides deck" : "Imported \(r.added.joined(separator: ", "))")
+                }
                 let path = (input["path"] as? String).map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath) } ?? ProPresenterPlaylists.activeWorkspace
                 guard FileManager.default.fileExists(atPath: path.path) else { throw ToolError(message: "Nothing at \(path.path).") }
                 // A whole workspace: its libraries, then its playlists.
                 let workspace = ProPresenterPlaylists.isWorkspace(path)
-                let r = await Importer.run([workspace ? path.appendingPathComponent("Libraries") : path])
+                let r = await Importer.run([workspace ? path.appendingPathComponent("Libraries") : path], decks: decks)
                 let playlists = workspace ? await ProPresenterPlaylists.importPlaylists(workspace: path) : []
                 var out: [String: Any] = ["added": r.added, "skipped_already_in_library": r.skipped, "failed": r.failed]
                 if workspace { out["workspace"] = path.lastPathComponent; out["playlists"] = playlists }

@@ -42,6 +42,7 @@ enum BugfixSelfTest {
             await securityGuards(check)
             await compatibility(check)
             bibleTranslations(check)
+            await slideDecks(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1041,6 +1042,115 @@ enum BugfixSelfTest {
         try? fm.removeItem(at: file)
         check("bible.choice.gone", Bible.chosen.uppercased() == "KJV" && Bible.current.abbreviation == "KJV")
         if let keep { Bible.choose(keep) } else { UserDefaults.standard.removeObject(forKey: Bible.choiceKey) }
+    }
+
+    // PowerPoint and Google Slides: a .pptx's words come in slide by slide in show order, with titles first,
+    // speaker notes kept, and hidden slides, slide numbers and the copy kept for older apps left out.
+    private static func slideDecks(_ check: (String, Bool) -> Void) async {
+        let store = Store.shared, fm = FileManager.default
+        let work = fm.temporaryDirectory.appendingPathComponent("deck-test-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: work) }
+        let package = work.appendingPathComponent("package")
+        func put(_ path: String, _ text: String) {
+            let file = package.appendingPathComponent(path)
+            try? fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data(text.utf8).write(to: file)
+        }
+        let names = #"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006""#
+        let links = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        func shape(_ placeholder: String?, _ paragraphs: String) -> String {
+            let ph = placeholder.map { #"<p:nvPr><p:ph type="\#($0)"/></p:nvPr>"# } ?? "<p:nvPr/>"
+            return "<p:sp><p:nvSpPr>\(ph)</p:nvSpPr><p:txBody>\(paragraphs)</p:txBody></p:sp>"
+        }
+        func part(_ shapes: String, show: Bool = true) -> String {
+            let hide = show ? "" : #" show="0""#
+            return "<p:sld \(names)\(hide)><p:cSld><p:spTree>\(shapes)</p:spTree></p:cSld></p:sld>"
+        }
+        func para(_ runs: String) -> String { "<a:p>\(runs)</a:p>" }
+        func words(_ text: String) -> String { "<a:r><a:t>\(text)</a:t></a:r>" }
+
+        put("_rels/.rels", #"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="\#(links)/officeDocument" Target="ppt/presentation.xml"/></Relationships>"#)
+        // The show order is slide2, slide1, slide3: not the order of the file names.
+        put("ppt/presentation.xml", #"<p:presentation \#(names)><p:sldIdLst><p:sldId id="257" r:id="rId3"/><p:sldId id="256" r:id="rId2"/><p:sldId id="258" r:id="rId4"/></p:sldIdLst></p:presentation>"#)
+        put("ppt/_rels/presentation.xml.rels", #"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="\#(links)/slide" Target="slides/slide1.xml"/><Relationship Id="rId3" Type="\#(links)/slide" Target="slides/slide2.xml"/><Relationship Id="rId4" Type="\#(links)/slide" Target="/ppt/slides/slide3.xml"/><Relationship Id="rId9" Type="\#(links)/hyperlink" Target="https://example.com" TargetMode="External"/></Relationships>"#)
+        put("ppt/slides/slide2.xml", part(
+            shape("body", para(words("Line one") + "<a:br/>" + words("Line ") + words("two")) + para(words("Next paragraph")))
+            + shape("ctrTitle", para(words("Welcome")))
+            + shape("sldNum", para(words("7")))
+            + "<mc:AlternateContent><mc:Choice>" + shape(nil, para(words("Chosen"))) + "</mc:Choice><mc:Fallback>" + shape(nil, para(words("Older copy"))) + "</mc:Fallback></mc:AlternateContent>"))
+        put("ppt/slides/_rels/slide2.xml.rels", #"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="\#(links)/notesSlide" Target="../notesSlides/notesSlide1.xml"/></Relationships>"#)
+        put("ppt/notesSlides/notesSlide1.xml", "<p:notes \(names)><p:cSld><p:spTree>" + shape("sldNum", para(words("1"))) + shape("body", para(words("Remember the offering"))) + "</p:spTree></p:cSld></p:notes>")
+        put("ppt/slides/slide1.xml", part(
+            shape(nil, para(words("Second slide")))
+            + "<p:graphicFrame><a:graphic><a:graphicData><a:tbl><a:tr><a:tc><a:txBody>" + para(words("Left")) + "</a:txBody></a:tc><a:tc><a:txBody>"
+            + para(words("Right")) + "</a:txBody></a:tc></a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>"))
+        put("ppt/slides/slide3.xml", part(shape("title", para(words("Not shown"))), show: false))
+
+        let deck = work.appendingPathComponent("Sunday Deck.pptx")
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        zip.arguments = ["-c", "-k", "--norsrc", package.path, deck.path]
+        zip.standardOutput = FileHandle.nullDevice; zip.standardError = FileHandle.nullDevice
+        try? zip.run(); zip.waitUntilExit()
+
+        let slides = (try? SlideDeckImport.slides(inPowerPoint: deck)) ?? []
+        check("deck.showOrder", slides.count == 2 && slides.first?.title == "Welcome")
+        check("deck.titleFirst", slides.first?.text == "Welcome\n\nLine one\nLine two\nNext paragraph\n\nChosen")
+        check("deck.notes", slides.first?.notes == "Remember the offering" && slides.last?.notes == "")
+        check("deck.table", slides.last?.text == "Second slide\n\nLeft | Right")
+        check("deck.label", slides.first?.label == "Welcome" && slides.last?.label == "Second slide")
+
+        // Through the importer as text: one presentation of text slides, numbered when brought in again.
+        let first = await Importer.run([deck], decks: .text)
+        let made = store.presentation(first.addedIDs.first)
+        let madeSlides = made?.groups.flatMap { $0.slides } ?? []
+        check("deck.import", first.addedIDs.count == 1 && made?.name == "Sunday Deck" && made?.kind == .message && madeSlides.count == 2)
+        check("deck.import.words", madeSlides.first?.plainText == "Welcome\n\nLine one\nLine two\nNext paragraph\n\nChosen"
+              && madeSlides.first?.notes == "Remember the offering" && madeSlides.first?.label == "Welcome")
+        let second = await Importer.run([deck], decks: .text)
+        check("deck.import.numbered", store.presentation(second.addedIDs.first)?.name == "Sunday Deck 2")
+
+        // A deck of pictures takes the titles and notes of the slides it was drawn from, when they line up.
+        var drawn = ImageImport.deck("Drawn", [work.appendingPathComponent("Page 001.png"), work.appendingPathComponent("Page 002.png")])
+        SlideDeckImport.annotate(&drawn, with: slides)
+        check("deck.pictures.annotated", drawn.groups.first?.slides.map(\.label) == ["Welcome", "Second slide"]
+              && drawn.groups.first?.slides.first?.notes == "Remember the offering")
+        var uneven = ImageImport.deck("Uneven", [work.appendingPathComponent("Page 001.png")])
+        SlideDeckImport.annotate(&uneven, with: slides)
+        check("deck.pictures.unevenLeftAlone", uneven.groups.first?.slides.first?.label == "Page 001")
+
+        // What can't come in says why: the older format, a file that isn't a deck, a deck with no words.
+        let older = work.appendingPathComponent("Old.ppt"), broken = work.appendingPathComponent("Broken.pptx")
+        try? Data("not a deck".utf8).write(to: older)
+        try? Data("not a deck".utf8).write(to: broken)
+        let count = store.presentations.count
+        let bad = await Importer.run([older, broken], decks: .text)
+        check("deck.refused", bad.added.isEmpty && bad.failed.count == 2 && store.presentations.count == count
+              && bad.failed.contains { $0.contains("older PowerPoint format") })
+        let wordless = try? SlideDeckImport.presentation(named: "Wordless", slides: [SlideDeckImport.DeckSlide()])
+        check("deck.wordless", wordless == nil)
+
+        // Google Slides: a link gives the deck's export addresses; a link to something else is refused
+        // before anything is fetched.
+        let id = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789-_AbCd"
+        let ref = GoogleDocs.refs(in: "https://docs.google.com/presentation/d/\(id)/edit#slide=id.p").first
+        check("deck.google.link", SlideDeckImport.webURL(in: "see https://docs.google.com/presentation/d/\(id)/edit")?.absoluteString
+              == "https://docs.google.com/presentation/d/\(id)")
+        check("deck.google.export", ref.flatMap { SlideDeckImport.exportURL($0, as: "pdf") }?.absoluteString
+              == "https://docs.google.com/presentation/d/\(id)/export/pdf")
+        check("deck.google.oddID", SlideDeckImport.exportURL(GoogleDocs.Ref(kind: .presentation, id: "a/b?c"), as: "pdf") == nil)
+        if let doc = SlideDeckImport.webURL(in: "https://docs.google.com/document/d/\(id)/edit") {
+            let r = await Importer.run([doc], decks: .text)
+            check("deck.google.notSlides", r.added.isEmpty && r.failed.first?.contains("not a Google Slides deck") == true)
+        } else { check("deck.google.notSlides", false) }
+
+        // The operator's choice: pictures until changed.
+        let keep = UserDefaults.standard.string(forKey: SlideDeckImport.modeKey)
+        UserDefaults.standard.removeObject(forKey: SlideDeckImport.modeKey)
+        check("deck.mode.default", SlideDeckImport.mode == .pictures)
+        SlideDeckImport.mode = .text
+        check("deck.mode.kept", SlideDeckImport.mode == .text)
+        if let keep { UserDefaults.standard.set(keep, forKey: SlideDeckImport.modeKey) } else { UserDefaults.standard.removeObject(forKey: SlideDeckImport.modeKey) }
     }
 
 }
