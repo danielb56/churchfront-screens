@@ -578,9 +578,13 @@ struct Sidebar: View {
             } else {
                 Spacer()
             }
-            if ui.mode == .program { serviceBar }
+            if ServiceItems.addShows(in: ui.mode, gate: ui.gate(.editPlaylist)) { serviceBar }
         }
         .onAppear { if ui.playlistID == nil { ui.playlistID = store.currentPlaylist?.id } }
+        // The pencil on a picture or video item: how it is fitted, trimmed, heard and what it does at its end.
+        .sheet(isPresented: Binding(get: { editingMedia != nil }, set: { if !$0 { editingMedia = nil } })) {
+            if let id = editingMedia, let m = itemMedia(id) { MediaEditorSheet(media: m) }
+        }
         // What the + started is put in the service when its sheet closes.
         .onChange(of: ui.showLyricPaste) { _, open in if !open { finishAdding() } }
         .onChange(of: ui.showBible) { _, open in if !open { finishAdding() } }
@@ -623,6 +627,32 @@ struct Sidebar: View {
 
     /// What the + is asking for, shown beside it.
     @State private var addRequest: ServiceAdd?
+    /// The service item under the pointer, which shows its pencil.
+    @State private var hoveredItem: UUID?
+    /// The picture or video item whose pencil was clicked, while its editor is open.
+    @State private var editingMedia: UUID?
+
+    /// A row's pencil, at its right while the pointer is over it.
+    private func pencil(_ help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "pencil").font(.system(size: 12)).frame(width: 20, height: 18).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(Signal.inkMuted).help(help)
+    }
+
+    private func hover(_ id: UUID, _ inside: Bool) {
+        if inside { hoveredItem = id } else if hoveredItem == id { hoveredItem = nil }
+    }
+
+    /// A picture or video item's media, for its editor: read and written by the item's id, as the list may
+    /// have changed since the row was drawn.
+    private func itemMedia(_ id: UUID) -> Binding<MediaRef>? {
+        guard let item = currentPlaylist?.items.first(where: { $0.id == id }), case .media(let first) = item.kind else { return nil }
+        return Binding(get: {
+            if let now = currentPlaylist?.items.first(where: { $0.id == id }), case .media(let m) = now.kind { return m }
+            return first
+        }, set: { v in editItem(id) { $0.kind = .media(v) } })
+    }
     /// The last item put in while the picker is open, so the next one goes under it and they stay in order.
     @State private var lastAdded: UUID?
 
@@ -787,13 +817,25 @@ struct Sidebar: View {
                 } else if next {
                     Text("Next").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.success)
                 }
+                // Under the pointer, in Show mode as in Edit (unless Show mode has slides locked): its slides in the editor.
+                if hoveredItem == item.id, p != nil, ui.gate(.editSlides) == .open {
+                    pencil("Edit its slides") { ServiceItems.edit(pid, in: pl.id, at: i) }
+                }
             }
             .padding(.vertical, 2)
+            .contentShape(Rectangle())
+            .onHover { hover(item.id, $0) }
         case .media(let m):
             HStack(spacing: 9) {
                 Image(systemName: m.kind == .audio ? "speaker.wave.2" : "film").font(.system(size: 12)).foregroundStyle(Signal.inkSubtle).frame(width: 16)
                 Text(m.name).font(Signal.sans(13)).lineLimit(1)
+                Spacer(minLength: 4)
+                if hoveredItem == item.id, m.kind == .image || m.kind == .video, ui.gate(.editPlaylist) == .open {
+                    pencil("Edit how it plays: its fit, trim, sound and what it does when it ends") { editingMedia = item.id }
+                }
             }
+            .contentShape(Rectangle())
+            .onHover { hover(item.id, $0) }
         }
     }
 
@@ -1115,6 +1157,26 @@ enum ServiceItems {
             s.playlists[i].items.insert(contentsOf: new, at: at)
         }
         return new.map(\.id)
+    }
+
+    /// Whether the + that adds to the service shows: while editing, and in Show mode when it leaves the
+    /// service open to change.
+    static func addShows(in mode: UIState.Mode, gate: GateState) -> Bool {
+        mode == .program || (mode == .operate && gate == .open)
+    }
+
+    /// Opens a service item's slides in the editor, as that item (so a duplicate becomes its own when it is
+    /// saved). False when Show mode has slides locked or the item isn't a presentation.
+    @discardableResult
+    static func edit(_ presentation: UUID, in playlist: UUID, at index: Int) -> Bool {
+        let ui = UIState.shared
+        guard store.presentation(presentation) != nil, ui.allows(.editSlides) else { return false }
+        if presentation != ui.presentationID { ui.editing = false }
+        ui.playlistID = playlist
+        ui.presentationID = presentation
+        ui.itemIndex = index
+        ui.editing = true
+        return true
     }
 
     /// Sets whether a video item goes on to the service's next item when it ends. Off, it loops.

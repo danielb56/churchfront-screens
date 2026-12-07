@@ -2009,6 +2009,18 @@ enum BugfixSelfTest {
         let fromLive = live.itemAfter(elsewhere)
         check("ending.fromLive", fromLive?.index == 4 && live.itemAfter(title) == nil && !live.goOn(after: title))
 
+        // A service item's pencil opens its slides in the editor as that item, and the + shows in Show mode
+        // when Show mode leaves the service open to change.
+        let keepEditing = ui.editing
+        ui.editing = false
+        let opened = ServiceItems.edit(song.id, in: pl.id, at: 3)
+        check("service.pencil", opened && ui.editing && ui.presentationID == song.id && ui.playlistID == pl.id && ui.itemIndex == 3
+              && !ServiceItems.edit(UUID(), in: pl.id, at: 0))
+        ui.editing = keepEditing
+        check("service.plus.shows", ServiceItems.addShows(in: .program, gate: .locked) && ServiceItems.addShows(in: .operate, gate: .open)
+              && !ServiceItems.addShows(in: .operate, gate: .locked) && !ServiceItems.addShows(in: .operate, gate: .hidden)
+              && !ServiceItems.addShows(in: .engineer, gate: .open))
+
         live.perform(.clearAll, source: "test")
         store.delete(song.id)
         store.editShow { $0.playlists = keepPlaylists }
