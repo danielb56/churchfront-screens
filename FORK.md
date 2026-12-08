@@ -108,6 +108,16 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   the last scroll sideways instead of being cut off (`Segments`). The right column is one column for Show and
   Edit, so it keeps its width when the mode changes, and both columns go back to where they were dragged
   after a visit to Setup or Stream.
+- The middle keeps at least 560 points (`SidebarWidth.middleMinimum`) however wide a side column is dragged,
+  and is clipped to its own space, so its strips are not crushed and nothing of it shows under the right
+  column. The right column is one real container for Show and Edit (a `ZStack`; a `Group` made two columns
+  of them), a change of mode puts both columns back where they were dragged and is not itself saved as a
+  drag (`SidebarWidth.modeChanged`), and drags are saved in every mode. The fades are set in one place in
+  Edit mode, not two.
+- The Words box in Edit mode's right column is as tall as its words, up to a limit, however the slide was
+  picked. In a short editor the slide gives up height first and then the Layers, Notes and Chords boxes make
+  way (`EditorFit`), and the editor is clipped to its own space. The top bar's clock is a view of its own
+  (`ToolbarClock`), so the bar is not worked out again every second.
 - The top bar picks its own steps, starting with the clear buttons' words (`Toolbar.Fit.wide`). Before, the
   clear buttons chose for themselves, which made every step look too wide and the narrowest was always used.
 - Bold taken off one word in a bold box shows while typing, the formatting bar's "Selected words" label sits

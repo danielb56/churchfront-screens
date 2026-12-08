@@ -2362,8 +2362,17 @@ enum BugfixSelfTest {
         // The side columns drag down to 220, and open where they were left when the window has room.
         let roomy = SidebarWidth.widths(saved: (230, 240), total: 1440, divider: 1)
         let cramped = SidebarWidth.widths(saved: (150, 900), total: 1180, divider: 1)
-        let columnsOpen: Bool = roomy.left == 230 && roomy.right == 240 && cramped.left == SidebarWidth.minimum && cramped.right == 1180 - 220 - 420 - 2
+        let columnsOpen: Bool = roomy.left == 230 && roomy.right == 240 && cramped.left == SidebarWidth.minimum && cramped.right == 1180 - 220 - 560 - 2
         check("columns.widths", SidebarWidth.minimum <= 220 && SidebarWidth.inspectorMinimum <= 220 && columnsOpen)
+        // Two wide columns from before still leave the middle its minimum.
+        let greedy = SidebarWidth.widths(saved: (798, 798), total: 1440, divider: 1)
+        check("columns.middleKept", 1440 - greedy.left - greedy.right - 2 >= SidebarWidth.middleMinimum && greedy.right >= SidebarWidth.inspectorMinimum)
+        // A short editor: the slide gives way first, then the Layers, Notes and Chords boxes make way, and
+        // what is shown always fits the height there is.
+        let tallFit = EditorFit(height: 700), shortFit = EditorFit(height: 420), tinyFit = EditorFit(height: 330)
+        let fitsShort: Bool = shortFit.panels && shortFit.slide + EditorFit.strip + EditorFit.panelsMin + EditorFit.pad * 3 <= 420
+        let fitsTiny: Bool = !tinyFit.panels && tinyFit.slide + EditorFit.strip + EditorFit.pad * 3 <= 330
+        check("editor.short.fits", tallFit.panels && tallFit.slide >= 180 && fitsShort && fitsTiny)
         // Bold taken off one word of a bold box shows while typing: that word's font is not the box's bold.
         var unbold = RunLook()
         unbold.bold = false

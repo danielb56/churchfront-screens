@@ -243,6 +243,7 @@ final class UIState {
         didSet {
             UserDefaults.standard.set(mode.rawValue, forKey: "uiMode")
             UserDefaults.standard.set(mode == .operate, forKey: "showMode")
+            if mode != oldValue { SidebarWidth.modeChanged() }
             if mode != .operate { customizingShow = false }
             // Show mode leaves editing behind: the editor closes, on what is on air, and nothing is left half changed.
             if mode == .operate {

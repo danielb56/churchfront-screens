@@ -597,9 +597,10 @@ struct EditorView: View {
                 .frame(minHeight: 40)
             Divider().overlay(Brand.line)
             GeometryReader { geo in
-                let pad: CGFloat = 12, stripH: CGFloat = 128, panelsMin: CGFloat = 110
+                let pad: CGFloat = EditorFit.pad, stripH: CGFloat = EditorFit.strip
                 let slideW = max(320, geo.size.width - pad * 2)
-                let slideH = min(slideW * 9 / 16, max(180, geo.size.height - stripH - panelsMin - pad * 3))
+                let fit = EditorFit(height: geo.size.height)
+                let slideH = min(slideW * 9 / 16, fit.slide)
                 VStack(spacing: 0) {
                     SlideCanvasEditor(slide: s, theme: theme, selection: $selection, previewStart: previewStart, snapping: snapping, guides: guides)
                         .background(Color.black)
@@ -615,19 +616,25 @@ struct EditorView: View {
                     }
                     .frame(height: stripH)
                     .background(Brand.panel)
-                    Divider().overlay(Brand.line)
-                    HStack(spacing: pad) {
-                        LayersPanel(slide: s, selection: $selection)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(Brand.panel))
-                        noteBox("Notes · stage display", text: s.notes, mono: false)
-                        noteBox("Chords" + (p.wrappedValue.key.map { " · key \($0)" } ?? ""),
-                                text: Binding(get: { s.wrappedValue.chords ?? "" },
-                                              set: { s.wrappedValue.chords = $0.isEmpty ? nil : $0 }), mono: true)
+                    if fit.panels {
+                        Divider().overlay(Brand.line)
+                        HStack(spacing: pad) {
+                            LayersPanel(slide: s, selection: $selection)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(Brand.panel))
+                            noteBox("Notes · stage display", text: s.notes, mono: false)
+                            noteBox("Chords" + (p.wrappedValue.key.map { " · key \($0)" } ?? ""),
+                                    text: Binding(get: { s.wrappedValue.chords ?? "" },
+                                                  set: { s.wrappedValue.chords = $0.isEmpty ? nil : $0 }), mono: true)
+                        }
+                        .padding(pad)
+                        .frame(maxHeight: .infinity)
+                    } else {
+                        Spacer(minLength: 0)
                     }
-                    .padding(pad)
-                    .frame(maxHeight: .infinity)
                 }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
+                .clipped()                      // a short editor never draws over what is under it
             }
         } else {
             Text("Choose a slide").foregroundStyle(Brand.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1109,5 +1116,23 @@ struct AdvanceMenu: View {
         for g in presentation.groups.indices {
             for i in presentation.groups[g].slides.indices { presentation.groups[g].slides[i].autoAdvance = s }
         }
+    }
+}
+
+/// How the simple editor shares out its height: the slide, the strip of slides under it, then the Layers,
+/// Notes and Chords boxes. In a short editor (a small window, or its header on three rows while a change
+/// waits) the slide gives up height first, and when the boxes would be too short to use they make way,
+/// so nothing is squeezed to half a label or drawn over what is below.
+struct EditorFit {
+    var height: CGFloat
+    static let strip: CGFloat = 128, panelsMin: CGFloat = 110, pad: CGFloat = 12
+
+    private var roomy: Bool { height >= 180 + Self.strip + Self.panelsMin + Self.pad * 3 }
+    /// The boxes show while there is room for a slide at its smallest, the strip, and a usable row of them.
+    var panels: Bool { height >= 120 + Self.strip + Self.panelsMin + Self.pad * 3 }
+    /// The most height the slide takes.
+    var slide: CGFloat {
+        let floor: CGFloat = roomy ? 180 : 120
+        return max(floor, height - Self.strip - (panels ? Self.panelsMin : 0) - Self.pad * 3)
     }
 }

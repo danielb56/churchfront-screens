@@ -125,10 +125,19 @@ struct SlidePanel: View {
         if let ei = ps.slide.elements.firstIndex(where: { $0.kind == .text }) {
             VStack(alignment: .leading, spacing: 6) {
                 Caps("Words")
-                TextEditor(text: Binding(get: { store.shown(p.id).flatMap { slide(sid, in: $0) }?.elements[safe: ei]?.text ?? "" },
-                                         set: { t in store.editSlide(sid, in: p.id, held: true) { if $0.elements.indices.contains(ei) { $0.elements[ei].text = t } } }))
-                    .font(Signal.sans(14)).scrollContentBackground(.hidden)
-                    .padding(6).frame(minHeight: 70, maxHeight: 220)
+                let shown: String = store.shown(p.id).flatMap { slide(sid, in: $0) }?.elements[safe: ei]?.text ?? ""
+                // The box is as tall as its words, up to a limit, however the slide was picked: the words
+                // themselves, unseen, set the height and the box to type in lies over them.
+                Text(shown + "\n ").font(Signal.sans(14)).opacity(0).accessibilityHidden(true).allowsHitTesting(false)
+                    .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 11).padding(.vertical, 6)
+                    .frame(minHeight: 70, maxHeight: 240, alignment: .top).clipped()
+                    .overlay {
+                        TextEditor(text: Binding(get: { store.shown(p.id).flatMap { slide(sid, in: $0) }?.elements[safe: ei]?.text ?? "" },
+                                                 set: { t in store.editSlide(sid, in: p.id, held: true) { if $0.elements.indices.contains(ei) { $0.elements[ei].text = t } } }))
+                            .font(Signal.sans(14)).scrollContentBackground(.hidden)
+                            .padding(6)
+                    }
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised))
                     .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.lineStrong))
                 let moreBoxes: Bool = ps.slide.elements.filter { $0.kind == .text }.count > 1

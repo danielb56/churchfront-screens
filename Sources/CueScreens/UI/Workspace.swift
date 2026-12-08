@@ -52,8 +52,6 @@ struct MainView: View {
                             ResizeHandle(value: $ui.monitorHeight, range: UIState.monitorMin...max(UIState.monitorMin, total - dock - 140),
                                          reset: UIState.monitorDefault, growsDown: true)
                         }
-                        // The show's transitions, in reach. Edit mode only.
-                        if ui.mode == .program { TransitionBar(); Hairline() }
                         GateChips(gates: [.fireSlides, .editSlides])
                         SlideArea().frame(maxWidth: .infinity, maxHeight: .infinity)
                         // The service order is its own strip under the slides, apart from the media and audio browser.
@@ -65,10 +63,12 @@ struct MainView: View {
                         }
                     }
                 }
-                .frame(minWidth: 420, maxWidth: .infinity)
+                .frame(minWidth: SidebarWidth.middleMinimum, maxWidth: .infinity)
+                .clipped()                      // nothing of the middle draws under a side column
                 .layoutPriority(1)
-                // One column for both, so its width stays where it was dragged when the mode changes.
-                Group {
+                // One column for both (a real container: a Group would hand its frame to each, and make
+                // two columns of them), so its width stays where it was dragged when the mode changes.
+                ZStack {
                     if ui.mode == .program && !ui.customizingShow { ProgrammerInspector() } else { Inspector() }
                 }
                 .frame(minWidth: SidebarWidth.inspectorMinimum, idealWidth: 320, maxWidth: .infinity)
@@ -81,8 +81,6 @@ struct MainView: View {
         .font(Signal.body)
         .tint(Signal.accent)
         .onChange(of: store.show.screens) { OutputWindows.shared.sync() }
-        // Coming back from Setup or Stream the columns are built again: put them where they were dragged.
-        .onChange(of: ui.mode) { _, _ in SidebarWidth.openNarrow(after: 0.05) }
         .onAppear { SidebarWidth.openNarrow(); DesignWindow.shared.opener = openWindow; AppTools.settingsOpener = openSettings; Versions.tidyCopies(); FolderSync.shared.start() }
         .sheet(isPresented: $ui.showLyricPaste) { LyricPasteSheet() }
         .sheet(isPresented: $ui.showImport) { ImportSheet() }
@@ -158,10 +156,7 @@ struct Toolbar: View {
                 monitorsButton.showGate(.monitors, compact: true)
                 screensButton(word: fit.words).showGate(.screensButton, compact: true)
                 outputs(word: fit != .tight).showGate(.outputsSwitch, compact: true)
-                if fit.clock {
-                    Text(StageItemView.clock("h:mm:ss").string(from: live.now)).font(Brand.mono(13, .semibold))
-                        .foregroundStyle(Brand.dim).frame(width: 74, alignment: .trailing)
-                }
+                if fit.clock { ToolbarClock() }
                 SettingsLink { Image(systemName: "slider.horizontal.3").foregroundStyle(Brand.dim) }
                     .buttonStyle(.plain).help("Settings").accessibilityLabel("Settings").padding(.trailing, fit.edge)
             }
@@ -274,6 +269,16 @@ struct Toolbar: View {
             OutputWindows.shared.sync()
         }))
         .help("Outputs on or off (Command 1)").accessibilityLabel("Outputs")
+    }
+}
+
+/// The time of day in the top bar. A view of its own: it is the only part that changes every second, and
+/// as part of the bar it had the whole bar, in every width it can take, worked out again each second.
+struct ToolbarClock: View {
+    var live = Live.shared
+    var body: some View {
+        Text(StageItemView.clock("h:mm:ss").string(from: live.now)).font(Brand.mono(13, .semibold))
+            .foregroundStyle(Brand.dim).frame(width: 74, alignment: .trailing)
     }
 }
 
@@ -771,53 +776,71 @@ struct CustomizeShowButton: View {
     }
 }
 
-/// The left sidebar opens at 300 points every launch; it can be
-/// dragged between 280 and 460. SwiftUI's split view gives no handle on its dividers, so
-/// this moves the first divider of the operator window's split view directly.
-@MainActor
 /// The side columns open where the operator left them (by default:
 /// the service 300 wide, the inspector 508). HSplitView keeps no divider positions, so the split view
 /// is found after the first layout, set, and watched for drags.
+@MainActor
 enum SidebarWidth {
-    /// Both side columns drag down to this, and out as far as the middle's own minimum allows.
+    /// Both side columns drag down to this, and out until the middle is down to its own minimum.
     static let minimum: CGFloat = 220
     static let inspectorMinimum: CGFloat = 220
+    /// The least the middle is left with: enough for its slides, their header and the fades strip.
+    static let middleMinimum: CGFloat = 560
     static let opening: CGFloat = 300
     static let inspectorDefault: CGFloat = 508
     private static var observer: Any?
-    private static weak var watched: NSSplitView?
+    private static var quietUntil: Date = .distantPast
 
     /// The widths to open with: what was saved, within what the window has room for.
     static func widths(saved: (left: CGFloat, right: CGFloat), total: CGFloat, divider: CGFloat) -> (left: CGFloat, right: CGFloat) {
-        let left: CGFloat = max(minimum, saved.left)
-        let right: CGFloat = max(inspectorMinimum, min(saved.right, total - left - 420 - 2 * divider))
+        let room: CGFloat = total - middleMinimum - 2 * divider
+        let left: CGFloat = max(minimum, min(saved.left, room - inspectorMinimum))
+        let right: CGFloat = max(inspectorMinimum, min(saved.right, room - left))
         return (left, right)
     }
 
     static var sidebar: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "sidebarWidth") as? Double ?? Double(opening)) }
     static var inspector: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "inspectorWidth") as? Double ?? Double(inspectorDefault)) }
 
+    /// A change of mode lays the columns out again, and may build them again. What that does to their widths
+    /// is not a drag, so it is not saved; the columns are put back where they were dragged.
+    static func modeChanged() {
+        quietUntil = Date().addingTimeInterval(0.8)
+        openNarrow(after: 0.05)
+        openNarrow(after: 0.4)
+    }
+
     static func openNarrow(after delay: Double = 0.3) {
         // After the first layout and the first-launch window fit.
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            guard let w = NSApp.windows.first(where: { $0.title == "Churchfront Screens" }),
-                  let content = w.contentView, let split = splitView(in: content) else { return }
+            guard let split = mainSplit() else { return }
             let total = split.bounds.width, d = split.dividerThickness
             let open = widths(saved: (sidebar, inspector), total: total, divider: d)
             split.setPosition(open.left, ofDividerAt: 0)
             split.setPosition(total - open.right - d, ofDividerAt: 1)
-            // The split view is a new one each time the columns are built again; watch the one on screen.
-            if watched !== split {
-                if let old = observer { NotificationCenter.default.removeObserver(old) }
-                watched = split
-                observer = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification, object: split, queue: .main) { n in
-                    guard let s = n.object as? NSSplitView, s.arrangedSubviews.count >= 3,
-                          n.userInfo?["NSSplitViewDividerIndex"] != nil else { return }   // a drag, not a window resize
-                    UserDefaults.standard.set(Double(s.arrangedSubviews[0].frame.width), forKey: "sidebarWidth")
-                    UserDefaults.standard.set(Double(s.arrangedSubviews[2].frame.width), forKey: "inspectorWidth")
-                }
+            watch()
+        }
+    }
+
+    /// Saves the columns' widths as they are dragged. Every split view is listened to and the main window's
+    /// picked out, since the columns' split view is a new one whenever they are built again.
+    private static func watch() {
+        guard observer == nil else { return }
+        observer = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification, object: nil, queue: .main) { n in
+            guard let s = n.object as? NSSplitView, s.arrangedSubviews.count >= 3,
+                  n.userInfo?["NSSplitViewDividerIndex"] != nil else { return }   // a drag, not a window resize
+            let left = Double(s.arrangedSubviews[0].frame.width), right = Double(s.arrangedSubviews[2].frame.width)
+            MainActor.assumeIsolated {
+                guard Date() > quietUntil, s === mainSplit() else { return }
+                UserDefaults.standard.set(left, forKey: "sidebarWidth")
+                UserDefaults.standard.set(right, forKey: "inspectorWidth")
             }
         }
+    }
+
+    private static func mainSplit() -> NSSplitView? {
+        guard let w = NSApp.windows.first(where: { $0.title == "Churchfront Screens" }), let content = w.contentView else { return nil }
+        return splitView(in: content)
     }
 
     private static func splitView(in v: NSView) -> NSSplitView? {
