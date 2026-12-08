@@ -2373,6 +2373,19 @@ enum BugfixSelfTest {
         let fitsShort: Bool = shortFit.panels && shortFit.slide + EditorFit.strip + EditorFit.panelsMin + EditorFit.pad * 3 <= 420
         let fitsTiny: Bool = !tinyFit.panels && tinyFit.slide + EditorFit.strip + EditorFit.pad * 3 <= 330
         check("editor.short.fits", tallFit.panels && tallFit.slide >= 180 && fitsShort && fitsTiny)
+        // Lower still, the slide goes on giving way so the row of slides under it stays whole.
+        let lowFit = EditorFit(height: 240)
+        check("editor.low.stripWhole", !lowFit.panels && lowFit.slide + EditorFit.strip + EditorFit.pad * 3 <= 240)
+        // The strip under the slides: each form is narrower than the one before, down to no word and no slider.
+        let stripWidths: [CGFloat] = SlideSizeBar.steps.map { SlideSizeBar.extra($0) }
+        let narrowing: Bool = stripWidths.indices.dropFirst().allSatisfy { stripWidths[$0] < stripWidths[$0 - 1] }
+        check("fades.strip.steps", narrowing && stripWidths.last == 0)
+        // A text box's handles sit just outside its outline, off the words, and stay on the slide.
+        let handleBox = Box(x: 200, y: 100, w: 400, h: 200), handleSlide = CGSize(width: 960, height: 540)
+        let leftHandle: CGPoint = SlideCanvasEditor.Handle.left.place(in: handleBox, scale: 0.5, slide: handleSlide)
+        let cornerHandle: CGPoint = SlideCanvasEditor.Handle.bottomRight.place(in: handleBox, scale: 0.5, slide: handleSlide)
+        let edgeHandle: CGPoint = SlideCanvasEditor.Handle.topLeft.place(in: Box(x: 0, y: 0, w: 400, h: 200), scale: 0.5, slide: handleSlide)
+        check("handles.outside", leftHandle.x < 100 && leftHandle.y == 100 && cornerHandle.x > 300 && cornerHandle.y > 150 && edgeHandle.x >= 5 && edgeHandle.y >= 5)
         // Bold taken off one word of a bold box shows while typing: that word's font is not the box's bold.
         var unbold = RunLook()
         unbold.bold = false

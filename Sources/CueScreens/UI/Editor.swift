@@ -180,7 +180,7 @@ struct EditorView: View {
         // One row when there is room; on a laptop, the settings fold under the name rather than cut off.
         // Each form is narrower than the one before: Save, Revert and Close without saving are wider than
         // Done, and a small window leaves the column little more than its name. The last form is three
-        // short rows. The header takes the width it is given and no more, so it can never push the
+        // short rows, and the one before it two, with Done at the end of the second. The header takes the width it is given and no more, so it can never push the
         // column wider than its place and shift what is under it.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) { headerIdentity; middle; Spacer(); headerTools; headerClose }
@@ -191,6 +191,10 @@ struct EditorView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) { headerIdentity; Spacer(minLength: 0); headerTools }
                 HStack(spacing: 10) { middle; Spacer(minLength: 0); headerClose }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) { headerIdentity; Spacer(minLength: 0) }
+                HStack(spacing: 10) { headerTools; middle; Spacer(minLength: 0); headerClose }
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) { headerIdentity; Spacer(minLength: 0) }
@@ -1122,7 +1126,8 @@ struct AdvanceMenu: View {
 /// How the simple editor shares out its height: the slide, the strip of slides under it, then the Layers,
 /// Notes and Chords boxes. In a short editor (a small window, or its header on three rows while a change
 /// waits) the slide gives up height first, and when the boxes would be too short to use they make way,
-/// so nothing is squeezed to half a label or drawn over what is below.
+/// so nothing is squeezed to half a label or drawn over what is below. With the boxes gone the slide goes
+/// on giving up height, down to a strip of itself, so the row of slides under it stays whole.
 struct EditorFit {
     var height: CGFloat
     static let strip: CGFloat = 128, panelsMin: CGFloat = 110, pad: CGFloat = 12
@@ -1132,7 +1137,7 @@ struct EditorFit {
     var panels: Bool { height >= 120 + Self.strip + Self.panelsMin + Self.pad * 3 }
     /// The most height the slide takes.
     var slide: CGFloat {
-        let floor: CGFloat = roomy ? 180 : 120
+        let floor: CGFloat = roomy ? 180 : panels ? 120 : 60
         return max(floor, height - Self.strip - (panels ? Self.panelsMin : 0) - Self.pad * 3)
     }
 }

@@ -219,14 +219,14 @@ struct SlideCanvasEditor: View {
                         .allowsHitTesting(false)
                     if selection.count == 1, !e.locked, editingText != e.id {
                         ForEach(Handle.allCases, id: \.self) { hd in
-                            let p = hd.point(in: b)
+                            let p = hd.place(in: b, scale: s, slide: CGSize(width: w, height: h))
                             RoundedRectangle(cornerRadius: 2).fill(Color.white)
                                 .overlay(RoundedRectangle(cornerRadius: 2).stroke(Signal.accent, lineWidth: 1.5))
                                 .frame(width: 9, height: 9)
                                 .contentShape(Rectangle().inset(by: -3))
                                 .gesture(sizeGesture(e.id, handle: hd, scale: s))
                                 .onHover { inside in (inside ? hd.cursor : NSCursor.arrow).set() }
-                                .position(x: p.x * s, y: p.y * s)
+                                .position(x: p.x, y: p.y)
                         }
                     }
                 }
@@ -471,6 +471,17 @@ struct SlideCanvasEditor: View {
         func point(in b: Box) -> CGPoint {
             let x = movesLeft ? b.x : movesRight ? b.x + b.w : b.x + b.w / 2
             let y = movesTop ? b.y : movesBottom ? b.y + b.h : b.y + b.h / 2
+            return CGPoint(x: x, y: y)
+        }
+
+        /// Where the handle is drawn, in the editor's own points: just outside the box's outline, so it does
+        /// not sit on the words at the box's edge, and never off the slide.
+        func place(in b: Box, scale s: CGFloat, slide: CGSize) -> CGPoint {
+            let p = point(in: b), out: CGFloat = 5, half: CGFloat = 5
+            let dx: CGFloat = movesLeft ? -out : movesRight ? out : 0
+            let dy: CGFloat = movesTop ? -out : movesBottom ? out : 0
+            let x: CGFloat = min(max(p.x * s + dx, half), max(half, slide.width - half))
+            let y: CGFloat = min(max(p.y * s + dy, half), max(half, slide.height - half))
             return CGPoint(x: x, y: y)
         }
 

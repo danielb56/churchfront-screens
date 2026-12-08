@@ -118,6 +118,12 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   picked. In a short editor the slide gives up height first and then the Layers, Notes and Chords boxes make
   way (`EditorFit`), and the editor is clipped to its own space. The top bar's clock is a view of its own
   (`ToolbarClock`), so the bar is not worked out again every second.
+- The strip under the slides (fades and slide size) folds in a narrow middle: the word "Transitions" gives way
+  to its picture and the slider to its two buttons, and at the last it scrolls sideways (`SlideSizeBar.steps`).
+  A text box's handles are drawn just outside its outline, off the words (`Handle.place`). The editor's header
+  has a two-row form with Done at the end of the second row, and a very short editor keeps its row of slides
+  whole by letting the slide go lower. In Edit mode's right column ON AIR goes under the title when the
+  column is narrow.
 - The top bar picks its own steps, starting with the clear buttons' words (`Toolbar.Fit.wide`). Before, the
   clear buttons chose for themselves, which made every step look too wide and the narrowest was always used.
 - Bold taken off one word in a bold box shows while typing, the formatting bar's "Selected words" label sits

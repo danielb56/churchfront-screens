@@ -86,16 +86,24 @@ struct SlidePanel: View {
         if let (p, ps) = target {
             let sid = ps.slide.id
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(SlideGroup.isPlain(ps.group.name) ? "SLIDE \(ps.index + 1)" : "SLIDE \(ps.index + 1) · \(ps.group.name.uppercased())").font(Signal.eyebrow).tracking(1.4).foregroundStyle(Signal.accent)
-                        Text(p.name).font(Signal.sans(13)).foregroundStyle(Signal.inkMuted).lineLimit(1)
+                let title: String = SlideGroup.isPlain(ps.group.name) ? "SLIDE \(ps.index + 1)" : "SLIDE \(ps.index + 1) · \(ps.group.name.uppercased())"
+                let onAir: Bool = live.slide?.presentationID == p.id && live.slide?.index == ps.index
+                VStack(alignment: .leading, spacing: 2) {
+                    // In a narrow column ON AIR goes under the title, so the title stays on one line.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top) {
+                            Text(title).font(Signal.eyebrow).tracking(1.4).foregroundStyle(Signal.accent).lineLimit(1).fixedSize()
+                            Spacer(minLength: 8)
+                            if onAir { onAirMark }
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title).font(Signal.eyebrow).tracking(1.4).foregroundStyle(Signal.accent).lineLimit(1)
+                            if onAir { onAirMark }
+                        }
                     }
-                    Spacer()
-                    if live.slide?.presentationID == p.id && live.slide?.index == ps.index {
-                        Text("ON AIR").font(Signal.sans(10, .bold)).tracking(1.2).foregroundStyle(Signal.program)
-                    }
+                    Text(p.name).font(Signal.sans(13)).foregroundStyle(Signal.inkMuted).lineLimit(1)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 // The editor, when open, has Save and Revert in its own header.
                 if !ui.editing { HeldSlideBar(slide: sid, presentation: p.id) }
                 words(p, ps)
@@ -119,6 +127,10 @@ struct SlidePanel: View {
     }
 
     private func slide(_ id: UUID, in p: Presentation) -> Slide? { p.groups.flatMap(\.slides).first { $0.id == id } }
+
+    private var onAirMark: some View {
+        Text("ON AIR").font(Signal.sans(10, .bold)).tracking(1.2).foregroundStyle(Signal.program).lineLimit(1).fixedSize()
+    }
 
     @ViewBuilder private func words(_ p: Presentation, _ ps: PlaySlide) -> some View {
         let sid = ps.slide.id

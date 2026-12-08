@@ -43,15 +43,23 @@ struct SlideArea: View {
 /// The foot of the slides: one slide size for every presentation, kept between launches.
 struct SlideSizeBar: View {
     @Bindable var ui = UIState.shared
+
+    /// The forms the strip takes, widest first. In a narrow middle the word "Transitions" gives way to its
+    /// picture and the slider to its two buttons, so the fades are never squeezed to half a word.
+    static let steps: [(word: Bool, slider: CGFloat)] = [(true, 140), (false, 90), (true, 0), (false, 0)]
+    /// About how much width a form takes on top of the narrowest: enough to put the forms in order.
+    static func extra(_ step: (word: Bool, slider: CGFloat)) -> CGFloat {
+        (step.word ? 66 : 0) + (step.slider > 0 ? step.slider + 8 : 0)
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            ScreenTransitionsBar()
-            Spacer()
-            Button { ui.thumbSize = max(140, ui.thumbSize - 40) } label: { Image(systemName: "square.grid.3x3").font(.system(size: 10)) }
-                .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Smaller slides")
-            Slider(value: $ui.thumbSize, in: 140...420).frame(width: 140).controlSize(.mini).help("Slide size")
-            Button { ui.thumbSize = min(420, ui.thumbSize + 40) } label: { Image(systemName: "square.grid.2x2").font(.system(size: 12)) }
-                .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Bigger slides")
+        ViewThatFits(in: .horizontal) {
+            row(Self.steps[0])
+            row(Self.steps[1])
+            row(Self.steps[2])
+            row(Self.steps[3])
+            // Narrower still (a long fade's name): the strip scrolls sideways.
+            ScrollView(.horizontal, showsIndicators: false) { row((false, 0)) }
         }
         .padding(.horizontal, 14).frame(height: 28)
         .background(Signal.surface)
@@ -59,9 +67,27 @@ struct SlideSizeBar: View {
     }
 }
 
+extension SlideSizeBar {
+    private func row(_ step: (word: Bool, slider: CGFloat)) -> some View {
+        HStack(spacing: 8) {
+            ScreenTransitionsBar(word: step.word)
+            Spacer(minLength: 0)
+            Button { ui.thumbSize = max(140, ui.thumbSize - 40) } label: { Image(systemName: "square.grid.3x3").font(.system(size: 10)) }
+                .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Smaller slides")
+            if step.slider > 0 {
+                Slider(value: $ui.thumbSize, in: 140...420).frame(width: step.slider).controlSize(.mini).help("Slide size")
+            }
+            Button { ui.thumbSize = min(420, ui.thumbSize + 40) } label: { Image(systemName: "square.grid.2x2").font(.system(size: 12)) }
+                .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Bigger slides")
+        }
+    }
+}
+
 /// Words and media fades for the whole show or one screen, at the foot of the slides.
 /// A screen's own fade wins over the show's, the presentation's and the slide's.
 struct ScreenTransitionsBar: View {
+    /// The word "Transitions" beside its picture; without it, the picture alone.
+    var word = true
     @State private var store = Store.shared
     @AppStorage("transitionBarScreen") private var screenKey = ""      // "" is the show's (every screen)
     @State private var table = false
@@ -73,10 +99,14 @@ struct ScreenTransitionsBar: View {
     var body: some View {
         HStack(spacing: 8) {
             Button { table.toggle() } label: {
-                Label("Transitions", systemImage: "rectangle.righthalf.inset.filled.arrow.right").font(Signal.sans(11))
+                HStack(spacing: 5) {
+                    Image(systemName: "rectangle.righthalf.inset.filled.arrow.right")
+                    if word { Text("Transitions").lineLimit(1).fixedSize() }
+                }
+                .font(Signal.sans(11))
             }
             .buttonStyle(.plain).foregroundStyle(table ? Signal.accent : Signal.inkMuted)
-            .help("Fades")
+            .help("Fades").accessibilityLabel("Transitions")
             .popover(isPresented: $table, arrowEdge: .top) { ScreenTransitionsTable().padding(14) }
 
             Menu {
@@ -101,9 +131,9 @@ struct ScreenTransitionsBar: View {
     private func chip(_ title: String, _ layer: Layer) -> some View {
         let own = current(layer)
         return HStack(spacing: 5) {
-            Text(title).font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
+            Text(title).font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).lineLimit(1).fixedSize()
             Button { editing = layer } label: {
-                Text((own ?? show(layer)).summary).font(Signal.mono(11))
+                Text((own ?? show(layer)).summary).font(Signal.mono(11)).lineLimit(1).fixedSize()
                     .foregroundStyle(own != nil ? Signal.accent : Signal.ink)
                     .padding(.horizontal, 7).padding(.vertical, 2)
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(own != nil ? Signal.accentSoft : Signal.surfaceRaised))
