@@ -124,6 +124,9 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   has a two-row form with Done at the end of the second row, and a very short editor keeps its row of slides
   whole by letting the slide go lower. In Edit mode's right column ON AIR goes under the title when the
   column is narrow.
+- The two-second look at the Mac's sound devices is asked off the main thread (`AudioOutput.poll`), so a slow
+  answer from the system while devices come and go cannot hold up the window. The live item's slide count
+  is plain on the picked row of the service, where the on-air colour was hard to read.
 - The top bar picks its own steps, starting with the clear buttons' words (`Toolbar.Fit.wide`). Before, the
   clear buttons chose for themselves, which made every step look too wide and the narrowest was always used.
 - Bold taken off one word in a bold box shows while typing, the formatting bar's "Selected words" label sits

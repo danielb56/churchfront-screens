@@ -804,7 +804,7 @@ struct Sidebar: View {
                     .foregroundStyle(selected ? Signal.accent : Signal.ink).lineLimit(1)
                 Spacer(minLength: 4)
                 if on, let p, let cue = live.slide {
-                    Text("\(cue.index + 1)/\(p.ordered().count)").font(Signal.mono(10, .semibold)).foregroundStyle(Signal.program)
+                    Text("\(cue.index + 1)/\(p.ordered().count)").font(Signal.mono(10, .semibold)).foregroundStyle(Self.counterInk(selected: selected))
                 } else if next {
                     Text("Next").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.success)
                 }
@@ -881,6 +881,10 @@ struct Sidebar: View {
         guard ui.playlistID == playlist, ui.itemIndex == index else { return false }
         return ui.itemPanel == nil || ui.itemPanel == item
     }
+
+    /// The live item's slide count: the on-air colour, but plain on the picked row, whose own tint the
+    /// on-air colour is hard to read against.
+    static func counterInk(selected: Bool) -> Color { selected ? Signal.ink : Signal.program }
 
     static func icon(_ p: Presentation?) -> String {
         guard let p else { return "questionmark.square.dashed" }

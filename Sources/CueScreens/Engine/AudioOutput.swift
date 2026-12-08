@@ -14,6 +14,9 @@ import Observation
 /// default output and the Audio tab says so; the moment it comes back (Dante Virtual Soundcard
 /// started after CueScreens) the sound moves to it. Checked every two seconds, so a change made
 /// anywhere (the picker, set_object on control, a device appearing) takes effect without a relaunch.
+/// The two-second look at the Mac's devices is done off the main thread: the system can take seconds to
+/// answer while devices come and go (a display with speakers going to sleep, a sound card restarting),
+/// and the window must not wait on it.
 @MainActor
 @Observable
 final class AudioOutput {
@@ -32,6 +35,8 @@ final class AudioOutput {
 
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var looking = false
+    private static let lookQueue = DispatchQueue(label: "audio-output-devices", qos: .utility)
 
     private init() {}
 
@@ -51,8 +56,29 @@ final class AudioOutput {
         started = true
         check(force: true)
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
-            MainActor.assumeIsolated { AudioOutput.shared.check() }
+            MainActor.assumeIsolated { AudioOutput.shared.poll() }
         }
+    }
+
+    /// The timer's look: asks the system off the main thread, one question at a time, and takes the answer
+    /// back on the main thread. A slow answer delays only the next look.
+    private func poll() {
+        guard !looking else { return }
+        looking = true
+        Self.lookQueue.async {
+            let found = Self.gather()
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    AudioOutput.shared.looking = false
+                    AudioOutput.shared.take(found.devices, found.defaultName, force: false)
+                }
+            }
+        }
+    }
+
+    /// What the system says now: the devices that can play sound, and the default output's name.
+    nonisolated static func gather() -> (devices: [Device], defaultName: String) {
+        (outputs(), defaultOutputName() ?? "")
     }
 
     /// Chooses a device (nil for the Mac's default), saves it and moves the sound now.
@@ -64,10 +90,15 @@ final class AudioOutput {
         check(force: true)
     }
 
+    /// Looks now, on this thread. For a choice just made, which should be heard at once.
     func check(force: Bool = false) {
-        let list = Self.outputs()
+        let found = Self.gather()
+        take(found.devices, found.defaultName, force: force)
+    }
+
+    /// Takes in what the system said, and moves the sound if the device it should be on has changed.
+    func take(_ list: [Device], _ name: String, force: Bool) {
         if list != devices { devices = list }
-        let name = Self.defaultOutputName() ?? ""
         if name != defaultName { defaultName = name }
         let want = resolvedUID
         guard force || want != appliedUID else { return }

@@ -2385,6 +2385,11 @@ enum BugfixSelfTest {
         let leftHandle: CGPoint = SlideCanvasEditor.Handle.left.place(in: handleBox, scale: 0.5, slide: handleSlide)
         let cornerHandle: CGPoint = SlideCanvasEditor.Handle.bottomRight.place(in: handleBox, scale: 0.5, slide: handleSlide)
         let edgeHandle: CGPoint = SlideCanvasEditor.Handle.topLeft.place(in: Box(x: 0, y: 0, w: 400, h: 200), scale: 0.5, slide: handleSlide)
+        // The two-second look at the sound devices is asked off the main thread and taken in on it.
+        let heard = AudioOutput.gather()
+        AudioOutput.shared.take(heard.devices, heard.defaultName, force: false)
+        check("audio.look.takenIn", AudioOutput.shared.devices == heard.devices && AudioOutput.shared.defaultName == heard.defaultName)
+        check("service.counter.readable", Sidebar.counterInk(selected: true) != Sidebar.counterInk(selected: false))
         check("handles.outside", leftHandle.x < 100 && leftHandle.y == 100 && cornerHandle.x > 300 && cornerHandle.y > 150 && edgeHandle.x >= 5 && edgeHandle.y >= 5)
         // Bold taken off one word of a bold box shows while typing: that word's font is not the box's bold.
         var unbold = RunLook()
