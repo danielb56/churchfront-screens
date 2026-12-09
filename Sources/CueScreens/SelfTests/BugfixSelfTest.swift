@@ -1,6 +1,7 @@
 // Development self-tests: compiled into debug builds only, never into a release.
 #if DEBUG
 import Foundation
+import SwiftUI
 import AppKit
 import CoreImage
 import AVFoundation
@@ -55,6 +56,7 @@ enum BugfixSelfTest {
             videoGoesOn(check)
             itemPanel(check)
             keptLists(check)
+            songCredits(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -2204,6 +2206,90 @@ enum BugfixSelfTest {
         // The camera list itself answers, and answers the same when read again straight away.
         let cameras = CameraFeed.devices().map(\.uniqueID)
         check("kept.cameras", CameraFeed.devices().map(\.uniqueID) == cameras)
+    }
+
+    /// Song credits: what a song's credit says, which slides carry it, what each screen shows, and that it is
+    /// off in a library that never set it.
+    private static func songCredits(_ check: (String, Bool) -> Void) {
+        let store = Store.shared, live = Live.shared
+        // What the credit says.
+        var song = Presentation(name: "Credit Song", kind: .song, groups: [
+            SlideGroup(name: "Intro", color: .white, slides: [.text("")]),
+            SlideGroup(name: "Verse", color: .white, slides: [.text("la la"), .text("la la la")]),
+            SlideGroup(name: "Ending", color: .white, slides: [.text("amen"), .text("")])])
+        song.ccli = CCLIInfo(songNumber: "CCLI #1234567", author: "Ann Writer", publisher: "© 2020 Some Music", copyrightYear: "2020")
+        check("credits.lines", song.creditLines(license: "CCLI License #99") ==
+              ["“Credit Song” by Ann Writer", "© 2020 Some Music  ·  CCLI Song #1234567  ·  CCLI License #99"])
+        check("credits.noLicense", song.creditLines(license: "")?.last == "© 2020 Some Music  ·  CCLI Song #1234567")
+        var hymn = song; hymn.ccli = CCLIInfo(songNumber: "22025", author: "John Newton", publisher: "Public Domain", copyrightYear: "1779")
+        check("credits.publicDomain", hymn.creditLines(license: "CCLI License #99") == ["“Credit Song” by John Newton", "Public Domain"])
+        var bare = song; bare.ccli = CCLIInfo()
+        var talk = song; talk.kind = .message
+        check("credits.nothingToCredit", bare.creditLines(license: "CCLI License #99") == nil && talk.creditLines(license: "x") == nil)
+
+        // Which slides carry it: blank slides never do, and don't use up first or last.
+        func carried(_ shows: SongCredits.Shows) -> [Int] { (0..<5).filter { song.carriesCredit(at: $0, shows) } }
+        check("credits.slides", carried(.off) == [] && carried(.first) == [1] && carried(.firstAndLast) == [1, 3] && carried(.every) == [1, 2, 3])
+
+        // A library that never set them has credits off, and a screen's look takes the church license.
+        let dec = JSONDecoder(); dec.dateDecodingStrategy = .iso8601
+        let old = try? dec.decode(ShowConfig.self, from: Data(#"{"looks": [{"name": "L", "screens": {}}]}"#.utf8))
+        let oddShows = try? dec.decode(SongCredits.self, from: Data(#"{"shows": "sometimes", "license": "42"}"#.utf8))
+        let oldLook = try? dec.decode(ScreenLook.self, from: Data(#"{"layers": ["slide"]}"#.utf8))
+        check("credits.offUntilSet", old?.credits.shows == .off && oddShows?.shows == .off && oddShows?.license == "42" && oldLook?.credits == .license)
+        var kept = ShowConfig(); kept.credits = SongCredits(shows: .firstAndLast, license: "7", streamingLicense: "8", position: .topRight, size: 30)
+        let back = (try? JSONEncoder().encode(kept)).flatMap { try? dec.decode(ShowConfig.self, from: $0) }
+        check("credits.saved", back?.credits == kept.credits)
+
+        // On a screen, with the live slide.
+        guard let screen = store.show.screens.first(where: { $0.role == .audience }),
+              let li = store.show.looks.firstIndex(where: { $0.id == store.currentLook.id }) else { check("credits.setup", false); return }
+        let beforeLook = store.show.looks[li], beforeCredits = store.show.credits
+        store.update(song)
+        func shown() -> CreditLine? { OverlaySnapshot.take(screenID: screen.id).slide?.credit }
+        func set(_ sl: ScreenLook) { store.editShow { $0.looks[li].screens[screen.id] = sl } }
+        set(ScreenLook(layers: [.media, .slide]))
+        store.editShow { $0.credits = SongCredits(shows: .first, license: "99", streamingLicense: "55") }
+        live.perform(.triggerSlide(presentation: song.id, index: 1), source: "test")
+        let first = shown()
+        check("credits.live.first", first?.lines.last?.hasSuffix("CCLI License #99") == true && first?.position == .bottomLeft)
+        live.perform(.triggerSlide(presentation: song.id, index: 2), source: "test")
+        check("credits.live.onlyFirst", shown() == nil)
+        store.editShow { $0.credits.shows = .every }
+        check("credits.live.every", shown() != nil)
+        set(ScreenLook(layers: [.media, .slide], credits: .streaming))
+        check("credits.live.streaming", shown()?.lines.last?.hasSuffix("CCLI Streaming License #55") == true)
+        set(ScreenLook(layers: [.media, .slide], credits: .off))
+        check("credits.live.screenOff", shown() == nil)
+        // The words low over a camera: a bottom credit goes to the top, in white.
+        let lt = LowerThird(name: "Credit LT")
+        store.editShow { $0.lowerThirds.append(lt) }
+        set(ScreenLook(layers: [.slide], lowerThirdID: lt.id))
+        let keyed = shown()
+        check("credits.live.lowerThird", keyed?.position == .topLeft && keyed?.color == .white)
+        store.editShow { $0.credits.shows = .off }
+        check("credits.live.off", shown() == nil)
+
+        // Drawn: ink in the corner it is set to, none elsewhere.
+        func ink(_ c: CreditLine) -> (top: Int, bottom: Int) {
+            let r = ImageRenderer(content: CreditView(credit: c).frame(width: 1920, height: 1080)); r.scale = 0.25
+            guard let cg = r.cgImage, let data = cg.dataProvider?.data, let p = CFDataGetBytePtr(data) else { return (-1, -1) }
+            var top = 0, bottom = 0
+            let alphaFirst = [CGImageAlphaInfo.premultipliedFirst, .first, .noneSkipFirst].contains(cg.alphaInfo)
+            for y in 0..<cg.height { for x in 0..<cg.width where p[y * cg.bytesPerRow + x * 4 + (alphaFirst ? 0 : 3)] > 40 {
+                if y < cg.height / 2 { top += 1 } else { bottom += 1 }
+            } }
+            return (top, bottom)
+        }
+        if let first {
+            var up = first; up.position = .topRight
+            let low = ink(first), high = ink(up)
+            check("credits.drawn", low.bottom > 50 && low.top == 0 && high.top > 50 && high.bottom == 0)
+        } else { check("credits.drawn", false) }
+
+        live.perform(.clear(.slide), source: "test")
+        store.editShow { $0.looks[li] = beforeLook; $0.credits = beforeCredits; $0.lowerThirds.removeAll { $0.id == lt.id } }
+        store.delete(song.id)
     }
 
 }

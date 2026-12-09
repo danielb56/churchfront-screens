@@ -51,12 +51,16 @@ struct ScreenComposite: View {
                 // never covers the media a slide fires.
                 LayerTransition(key: slideShown?.key, item: slideShown, transition: s_transition(slideShown), opaque: false,
                                 exitLength: { $0.outLength }) { s in
-                    if let lt = s.lowerThird {
-                        LowerThirdView(design: lt, words: s.slide.plainText).environment(\.buildStart, s.start)
-                    } else {
-                        SlideCanvas(slide: s.slide, theme: s.theme, drawThemeBackground: shownMedia == nil, live: true)
-                            .environment(\.buildStart, s.start)
-                            .environment(\.buildClicks, s.clicks)
+                    ZStack(alignment: .topLeading) {
+                        if let lt = s.lowerThird {
+                            LowerThirdView(design: lt, words: s.slide.plainText).environment(\.buildStart, s.start)
+                        } else {
+                            SlideCanvas(slide: s.slide, theme: s.theme, drawThemeBackground: shownMedia == nil, live: true)
+                                .environment(\.buildStart, s.start)
+                                .environment(\.buildClicks, s.clicks)
+                        }
+                        // The song's credit comes and goes with its slide.
+                        if let c = s.credit { CreditView(credit: c) }
                     }
                 }
                 LayerTransition(key: announce?.key, item: announce, transition: ownWords ?? live.announceTransitionNow, opaque: false,
@@ -102,10 +106,13 @@ struct ScreenComposite: View {
         guard look.layers.contains(.slide), let ps = live.currentSlide, let p = live.presentation(for: live.slide),
               (look.themeID == nil && look.lowerThirdID == nil) || !ps.slide.flattened.elements.isEmpty else { return nil }   // no empty lower third bar
         if let lt = store.show.lowerThirds.first(where: { $0.id == look.lowerThirdID }) {
-            return ShownSlide(slide: ps.slide.flattened, theme: store.theme(for: p), start: live.slideShownAt, lowerThird: lt)
+            let t = store.theme(for: p)
+            return ShownSlide(slide: ps.slide.flattened, theme: t, start: live.slideShownAt, lowerThird: lt,
+                              credit: store.liveCredit(look: look, theme: t))
         }
         let t = theme(for: p, look: look)
-        return ShownSlide(slide: look.themeID != nil ? ps.slide.flattened : ps.slide, theme: t, start: live.slideShownAt, clicks: live.slideClicks)
+        return ShownSlide(slide: look.themeID != nil ? ps.slide.flattened : ps.slide, theme: t, start: live.slideShownAt, clicks: live.slideClicks,
+                          credit: store.liveCredit(look: look, theme: t))
     }
 
     private func announcementItem(_ look: ScreenLook) -> ShownSlide? {
@@ -132,6 +139,8 @@ struct ShownSlide: Equatable {
     var clicks: [Date] = []
     /// Drawn as this lower third instead of a slide.
     var lowerThird: LowerThird? = nil
+    /// The song's credit, on the slides that carry it.
+    var credit: CreditLine? = nil
     var key: AnyHashable { AnyHashable([AnyHashable(slide.id), AnyHashable(theme.id), AnyHashable(lowerThird?.id)]) }
 
     /// Seconds its words take to build out, the longest of its text boxes; 0 when none do.

@@ -405,6 +405,12 @@ struct LookCellInspector: View {
                             Toggle("Words only, no media", isOn: Binding(get: { sl.songsWordsOnly }, set: { v in edit(li, screen.id) { $0.songsWordsOnly = v } }))
                                 .toggleStyle(.checkbox)
                         }
+                        FieldRow("Song credits") {
+                            Picker("", selection: Binding(get: { sl.credits }, set: { v in edit(li, screen.id) { $0.credits = v } })) {
+                                ForEach(ScreenCredits.allCases, id: \.self) { Text($0.title).tag($0) }
+                            }.labelsHidden()
+                                .help("Whether this screen shows song credits, and with which license number. Turn credits on in Settings, General.")
+                        }
                         FieldRow("Media from") {
                             Text(store.mediaCanvas(forScreen: screen.id)?.name.appending(" canvas") ?? "The main media layer")
                                 .foregroundStyle(Signal.inkMuted)

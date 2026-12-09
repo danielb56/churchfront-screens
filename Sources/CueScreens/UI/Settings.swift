@@ -871,6 +871,7 @@ struct GeneralSettings: View {
                 Text("Used for imported text, ChordPro and Planning Center songs, and as the starting choice when pasting lyrics. Kept on this Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            SongCreditsSettings()
             HStack {
                 Text("Logo: \(store.show.logo?.name ?? "none")")
                 Button("Choose") { if let p = pickFile(), let m = MediaRef.from(url: URL(fileURLWithPath: p)) { store.editShow { $0.logo = m } } }
@@ -899,6 +900,49 @@ struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Song credits on screen and the church's license numbers.
+struct SongCreditsSettings: View {
+    var store = Store.shared
+
+    private func bind<T>(_ key: WritableKeyPath<SongCredits, T>) -> Binding<T> {
+        Binding(get: { store.show.credits[keyPath: key] }, set: { v in store.editShow { $0.credits[keyPath: key] = v } })
+    }
+
+    /// How a song with every detail reads with these settings.
+    private var sample: String {
+        var p = Presentation(name: "Song Name", kind: .song)
+        p.ccli = CCLIInfo(songNumber: "1234567", author: "Writer One, Writer Two", publisher: "Publisher Name", copyrightYear: "2020")
+        return (p.creditLines(license: store.show.credits.licenseText(for: .license)) ?? []).joined(separator: "\n")
+    }
+
+    var body: some View {
+        let c = store.show.credits
+        Section("Song credits") {
+            Picker("Show on", selection: bind(\.shows)) {
+                ForEach(SongCredits.Shows.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            TextField("CCLI license number", text: bind(\.license), prompt: Text("None"))
+            TextField("CCLI streaming license number", text: bind(\.streamingLicense), prompt: Text("None"))
+            Picker("Position", selection: bind(\.position)) {
+                ForEach(SongCredits.Position.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .disabled(c.shows == .off)
+            LabeledContent("Text size") {
+                HStack {
+                    Slider(value: bind(\.size), in: SongCredits.sizeRange, step: 1).frame(width: 160)
+                    Text("\(Int(c.size))").monospacedDigit().frame(width: 26, alignment: .trailing)
+                }
+            }
+            .disabled(c.shows == .off)
+            if c.shows != .off {
+                LabeledContent("Reads as") { Text(sample).font(.caption).multilineTextAlignment(.trailing) }
+            }
+            Text("A song shows its name and writers, its copyright owner, its CCLI song number and your license number, in the font and color of its theme. A song's details are under Credits in the song editor; a song with none shows nothing. Each screen can use the streaming number or leave credits out, under Song credits in its look. A screen with the words as a lower third puts a bottom credit at the top.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 

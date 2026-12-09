@@ -644,6 +644,11 @@ struct LookEditor: View {
             }
             .help("Show the words on this screen as a lower third instead of slides")
             .accessibilityLabel("\(screen.name) lower third")
+            Picker("Song credits", selection: sl.credits) {
+                ForEach(ScreenCredits.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .help("Whether this screen shows song credits, and with which license number. Turn credits on in Settings, General.")
+            .accessibilityLabel("\(screen.name) song credits")
         }
         .dropDestination(for: String.self) { items, _ in
             guard let id = items.compactMap(ThemeDrag.id).first else { return false }

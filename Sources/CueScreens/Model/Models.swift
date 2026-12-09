@@ -672,6 +672,7 @@ struct ScreenLook: Codable, Hashable {
     var stageLayoutID: UUID? = nil       // a stage screen's layout in this look; nil keeps the screen's own
     var lowerThirdID: UUID? = nil        // this screen shows the words as this lower third (wins over themeID)
     var songsWordsOnly: Bool = false     // while a song is live, leave out the media layer (a key shows lyrics; other items full screen)
+    var credits: ScreenCredits = .license   // song credits here: with the church's license, its streaming license, or left out
 }
 
 struct Look: Codable, Hashable, Identifiable {
@@ -1217,6 +1218,7 @@ struct ShowConfig: Codable {
     var actionColors: [String: RGBA] = [:]        // each kind of slide action's chip colour, by ActionCategory raw value; missing ones take the default
     var playlistFolders: [ItemCollection] = []    // folders of playlists (items are playlist ids, in order)
     var softLoops: [String] = []                  // video files that loop with a 2 s soft crossfade (`SoftLoop`)
+    var credits = SongCredits()                   // song credits on screen and the church's license numbers; off until turned on
 
     init() {}
     init(from decoder: Decoder) throws {
@@ -1249,6 +1251,7 @@ struct ShowConfig: Codable {
         playlistFolders = c.decodeLossy([ItemCollection].self, forKey: .playlistFolders) ?? []
         actionColors = (try? c.decode([String: RGBA].self, forKey: .actionColors)) ?? [:]
         softLoops = (try? c.decode([String].self, forKey: .softLoops)) ?? []
+        credits = (try? c.decode(SongCredits.self, forKey: .credits)) ?? SongCredits()
         directorLinks = (try? c.decode([String: UUID].self, forKey: .directorLinks)) ?? [:]
         typeThemes = try? c.decode([String: UUID].self, forKey: .typeThemes)
         showProfile = (try? c.decode(ShowProfile.self, forKey: .showProfile)) ?? ShowProfile()

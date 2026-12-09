@@ -41,9 +41,12 @@ struct CompositeOverlay: View {
             if look.layers.contains(.slide), let ps = live.currentSlide, let lt = store.show.lowerThirds.first(where: { $0.id == look.lowerThirdID }),
                !ps.slide.flattened.elements.isEmpty {
                 LowerThirdView(design: lt, words: ps.slide.flattened.plainText)
+                if let p = live.presentation(for: live.slide), let c = store.liveCredit(look: look, theme: store.theme(for: p)) { CreditView(credit: c) }
             } else if look.layers.contains(.slide), let ps = live.currentSlide, let p = live.presentation(for: live.slide),
                look.themeID == nil || !ps.slide.flattened.elements.isEmpty {
-                OverlaySlideCanvas(slide: look.themeID != nil ? ps.slide.flattened : ps.slide, theme: theme(for: p, look: look), videosBehind: !includeMedia)
+                let t = theme(for: p, look: look)
+                OverlaySlideCanvas(slide: look.themeID != nil ? ps.slide.flattened : ps.slide, theme: t, videosBehind: !includeMedia)
+                if let c = store.liveCredit(look: look, theme: t) { CreditView(credit: c) }
             }
             if look.layers.contains(.announcements), let ps = live.playSlide(live.announcement),
                let p = live.presentation(for: live.announcement) {
@@ -151,13 +154,16 @@ struct OverlaySnapshot: Equatable {
         s.themeBackground = !(look.layers.contains(.media) && shownMedia != nil)
         if look.layers.contains(.slide), let ps = live.currentSlide, let p = live.presentation(for: live.slide),
            let lt = store.show.lowerThirds.first(where: { $0.id == look.lowerThirdID }), !ps.slide.flattened.elements.isEmpty {
-            s.slide = ShownSlide(slide: ps.slide.flattened, theme: store.theme(for: p), start: live.slideShownAt, lowerThird: lt)
+            let theme = store.theme(for: p)
+            s.slide = ShownSlide(slide: ps.slide.flattened, theme: theme, start: live.slideShownAt, lowerThird: lt,
+                                 credit: store.liveCredit(look: look, theme: theme))
         } else if look.layers.contains(.slide), let ps = live.currentSlide, let p = live.presentation(for: live.slide),
            look.lowerThirdID == nil, look.themeID == nil || !ps.slide.flattened.elements.isEmpty {
             let theme: Theme
             if look.themeID != nil, let own = store.theme(p.streamThemeID) { theme = own }
             else { theme = store.theme(look.themeID).map { store.withBuild($0, of: p) } ?? store.theme(for: p) }
-            s.slide = ShownSlide(slide: look.themeID != nil ? ps.slide.flattened : ps.slide, theme: theme, start: live.slideShownAt, clicks: live.slideClicks)
+            s.slide = ShownSlide(slide: look.themeID != nil ? ps.slide.flattened : ps.slide, theme: theme, start: live.slideShownAt, clicks: live.slideClicks,
+                                 credit: store.liveCredit(look: look, theme: theme))
         }
         if look.layers.contains(.slide), look.themeID == nil, let cue = live.leftSlide, let ps = live.playSlide(cue), let p = live.presentation(for: cue) {
             let lt = store.show.lowerThirds.first { $0.id == look.lowerThirdID }
@@ -195,6 +201,7 @@ struct SnapshotOverlay: View {
             if let s = snapshot.slide, let lt = s.lowerThird {
                 LowerThirdView(design: lt, words: s.slide.plainText).environment(\.buildStart, s.start)
             } else if let s = snapshot.slide { OverlaySlideCanvas(slide: s.slide, theme: s.theme, videosBehind: true, themeBackground: snapshot.themeBackground).environment(\.buildStart, s.start).environment(\.buildClicks, s.clicks) }
+            if let c = snapshot.slide?.credit { CreditView(credit: c) }
             if let s = snapshot.announcement { OverlaySlideCanvas(slide: s.slide, theme: s.theme, videosBehind: true, themeBackground: snapshot.themeBackground).environment(\.buildStart, s.start) }
             ForEach(snapshot.props) { prop in
                 ZStack(alignment: .topLeading) {

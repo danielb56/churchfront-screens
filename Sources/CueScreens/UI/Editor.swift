@@ -196,6 +196,7 @@ struct EditorView: View {
     @ViewBuilder private var headerIdentity: some View {
         TextField("Name", text: p.name).textFieldStyle(.plain).font(Brand.font(18, .bold)).frame(minWidth: 180, maxWidth: 280)
         if !full && !asText { summaryMenu } else { headerPickers }
+        if p.wrappedValue.kind == .song { SongCreditsButton(presentation: p).fixedSize() }
     }
 
     /// Type, theme and arrangement in one quiet menu, shown as a one-line summary.
@@ -1036,6 +1037,48 @@ struct PresentationTransitionsButton: View {
                 }
                 .padding(14).frame(width: 360)
             }
+    }
+}
+
+/// A song's credit details, from the editor's header: who wrote it, who owns it, and its CCLI song number.
+struct SongCreditsButton: View {
+    @Binding var presentation: Presentation
+    var store = Store.shared
+    @State private var open = false
+
+    /// The credit as the room's screens would show it, whether or not credits are on.
+    private var preview: [String] {
+        presentation.creditLines(license: store.show.credits.licenseText(for: .license)) ?? []
+    }
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            Label("Credits", systemImage: presentation.ccli.hasDetails ? "c.circle.fill" : "c.circle")
+        }
+        .help(presentation.ccli.hasDetails ? "This song's writers, owner and CCLI song number" : "This song has no credit details yet")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 10) {
+                Caps("Song credits")
+                TextField("Writers", text: $presentation.ccli.author, prompt: Text("Writers, e.g. John Newton"))
+                TextField("Copyright owner", text: $presentation.ccli.publisher, prompt: Text("Copyright owner, or Public Domain"))
+                HStack {
+                    TextField("Year", text: $presentation.ccli.copyrightYear, prompt: Text("Year")).frame(width: 80)
+                    TextField("CCLI song number", text: $presentation.ccli.songNumber, prompt: Text("CCLI song number"))
+                }
+                if preview.isEmpty {
+                    Text("With nothing here, this song shows no credit.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
+                } else {
+                    Text(preview.joined(separator: "\n")).font(Signal.sans(11)).foregroundStyle(Signal.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if store.show.credits.shows == .off {
+                    Text("Credits are off. Turn them on in Settings, General, Song credits.")
+                        .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .textFieldStyle(.roundedBorder).labelsHidden()
+            .padding(14).frame(width: 360)
+        }
     }
 }
 

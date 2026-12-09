@@ -5,6 +5,13 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 
 ## Unreleased
 
+### Added
+- Song credits on screen: a song's name and writers, its copyright owner, its CCLI song number and the church's
+  license number, on the first slide, the first and last, or every slide. Off until turned on in Settings, General,
+  Song credits, where the license and streaming license numbers go. Each screen's look can use the streaming number
+  or leave credits out; a screen with the words as a lower third puts a bottom credit at the top.
+- The song editor's Credits button edits a song's writers, copyright owner, year and CCLI song number.
+
 ## 0.2.0 - 2026-12-01
 
 ### Added

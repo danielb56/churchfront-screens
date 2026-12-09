@@ -146,7 +146,18 @@ extension ScreenLook {
         self.init(layers: c.decodeLossy([Layer].self, forKey: "layers").map(Set.init) ?? Set(Layer.allCases),
                   themeID: c.lenient(UUID.self, "themeID"), stageLayoutID: c.lenient(UUID.self, "stageLayoutID"),
                   lowerThirdID: c.lenient(UUID.self, "lowerThirdID"),
-                  songsWordsOnly: c.lenient(Bool.self, "songsWordsOnly") ?? false)
+                  songsWordsOnly: c.lenient(Bool.self, "songsWordsOnly") ?? false,
+                  credits: c.lenient(ScreenCredits.self, "credits") ?? .license)
+    }
+}
+
+extension SongCredits {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: NameKey.self)
+        // Whether credits show has no guess: a value that can't be read is off.
+        self.init(shows: c.lenient(Shows.self, "shows") ?? .off, license: c.lenient(String.self, "license") ?? "",
+                  streamingLicense: c.lenient(String.self, "streamingLicense") ?? "",
+                  position: c.lenient(Position.self, "position") ?? .bottomLeft, size: c.lenient(Double.self, "size") ?? 24)
     }
 }
 
