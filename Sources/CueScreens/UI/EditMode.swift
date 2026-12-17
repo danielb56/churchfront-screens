@@ -66,9 +66,10 @@ struct SlidePanel: View {
     private var target: (Presentation, PlaySlide)? {
         // A picture's or video's panel is open: no slide is being worked on.
         if let open = ui.itemPanel, Self.isMedia(open, in: store) { return nil }
-        guard let pid = ui.presentationID ?? live.slide?.presentationID, let p = store.shown(pid) else { return nil }
+        guard let pid = ui.presentationID ?? (ui.simpleEditing ? nil : live.slide?.presentationID), let p = store.shown(pid) else { return nil }
         let o = p.ordered()
         if let sid = ui.selectedSlideID, let ps = o.first(where: { $0.slide.id == sid }) { return (p, ps) }
+        if ui.simpleEditing && !ui.editing { return nil }
         if let c = live.slide, c.presentationID == pid, o.indices.contains(c.index) { return (p, o[c.index]) }
         return o.first.map { (p, $0) }
     }
@@ -106,9 +107,29 @@ struct SlidePanel: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // The editor, when open, has Save and Revert in its own header.
-                if !ui.editing { HeldSlideBar(slide: sid, presentation: p.id) }
+                if !ui.editing && !ui.simpleEditing { HeldSlideBar(slide: sid, presentation: p.id) }
                 words(p, ps)
-                VStack(alignment: .leading, spacing: 8) {
+                if ui.simpleEditing {
+                    if !ui.editing { HeldSlideBar(slide: sid, presentation: p.id) }
+                    DisclosureGroup("More options") {
+                        actions(p, ps)
+                        timed(p, ps)
+                    }.font(Signal.sans(13, .semibold))
+                } else {
+                    actions(p, ps)
+                    timed(p, ps)
+                }
+            }
+            .id(sid)
+        } else {
+            Text(ui.simpleEditing ? (ui.itemPanel == nil ? "Choose a slide to edit its words here." : "Use the centre panel to edit this item.") : "No slide selected")
+                .font(Signal.sans(13)).foregroundStyle(Signal.inkSubtle)
+        }
+    }
+
+    private func actions(_ p: Presentation, _ ps: PlaySlide) -> some View {
+        let sid = ps.slide.id
+        return VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Caps("When it goes live")
                         Spacer()
@@ -118,13 +139,6 @@ struct SlidePanel: View {
                                               set: { new in store.editSlide(sid, in: p.id, held: true) { $0.actions = new } }),
                              numbered: false, empty: "Nothing extra")
                 }
-                timed(p, ps)
-            }
-            .id(sid)
-        } else {
-            Text("No slide selected")
-                .font(Signal.sans(13)).foregroundStyle(Signal.inkSubtle)
-        }
     }
 
     private func slide(_ id: UUID, in p: Presentation) -> Slide? { p.groups.flatMap(\.slides).first { $0.id == id } }
@@ -146,15 +160,14 @@ struct SlidePanel: View {
                     .padding(.horizontal, 11).padding(.vertical, 6)
                     .frame(minHeight: 70, maxHeight: 240, alignment: .top).clipped()
                     .overlay {
-                        TextEditor(text: Binding(get: { store.shown(p.id).flatMap { slide(sid, in: $0) }?.elements[safe: ei]?.text ?? "" },
-                                                 set: { t in store.editSlide(sid, in: p.id, held: true) { if $0.elements.indices.contains(ei) { $0.elements[ei].text = t } } }))
+                        TextEditor(text: WordField(slide: sid, box: ps.slide.elements[ei].id).binding(in: p.id, store: store))
                             .font(Signal.sans(14)).scrollContentBackground(.hidden)
                             .padding(6)
                     }
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised))
                     .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.lineStrong))
                 let moreBoxes: Bool = ps.slide.elements.filter { $0.kind == .text }.count > 1
-                let under: String? = moreBoxes ? "More text boxes are in the editor" : Versions.saveHint(p.id, in: store)
+                let under: String? = moreBoxes ? "More text boxes are in the editor" : (ui.simpleEditing && ui.editing ? nil : Versions.saveHint(p.id, in: store))
                 if let under {
                     Text(under).font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                 }

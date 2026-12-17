@@ -60,6 +60,7 @@ enum BugfixSelfTest {
             await versions(check)
             folderSync(check)
             editingTools(check)
+            simpleEditor(check)
             slideSaving(check)
             videoGoesOn(check)
             itemPanel(check)

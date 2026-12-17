@@ -22,6 +22,7 @@ struct EditorView: View {
     @State private var undoStack: [Presentation] = []
     @State private var redoStack: [Presentation] = []
     @State private var lastChange = Date.distantPast
+    @State private var lastChangedSlide: UUID?
     @State private var restoring = false
     /// Bumped to scroll the Build card into view (a build badge was clicked).
     @State private var buildScroll = 0
@@ -29,7 +30,12 @@ struct EditorView: View {
     @State private var wholeBuildOpen = false
     /// The full editor (arrangement builder, object inspector, slide settings) instead of the simple one.
     @AppStorage("editorFull") private var full = false
-    @State private var notesOpen = false
+    @State private var tools = SimpleEditorTools()
+
+    init(presentationID: UUID, tools: SimpleEditorTools = .init()) {
+        self.presentationID = presentationID
+        _tools = State(initialValue: tools)
+    }
 
     /// Which media the editor sheet is changing.
     enum MediaTarget: Identifiable, Hashable {
@@ -43,11 +49,14 @@ struct EditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            // Keep the raw text sheet available until Apply if the preference changes mid-edit.
+            if ui.simpleEditing && !asText { simpleHeader } else { header }
             Divider().overlay(Brand.line)
             if asText {
                 textMode
-            } else if !full {
+            } else if ui.simpleEditing && tools.tab == .words {
+                EditorWords(presentation: p.wrappedValue, groupID: $groupID, slideID: $slideID)
+            } else if ui.simpleEditing || !full {
                 simpleBody
             } else {
                 ArrangementBuilder(presentation: p)
@@ -73,8 +82,9 @@ struct EditorView: View {
             if let wanted, let g = groups.first(where: { $0.slides.contains { $0.id == wanted } }) {
                 groupID = g.id; slideID = wanted
             } else {
-                groupID = groups.first?.id
-                slideID = groups.first?.slides.first?.id
+                let group = groups.first { !$0.slides.isEmpty } ?? groups.first
+                groupID = group?.id
+                slideID = group?.slides.first?.id
             }
         }
         .onChange(of: slideID) { _, id in
@@ -100,35 +110,49 @@ struct EditorView: View {
         if restoring { restoring = false; return }   // the change an undo or redo made
         guard let old else { return }
         // A burst of changes (a drag, a run of typing) is one step.
-        if Date().timeIntervalSince(lastChange) > 0.8 {
+        // Switching fields in All words can be faster than the typing delay. Never fold two
+        // slide drafts into a single undo that would look like a change to the whole presentation.
+        let changed = ui.simpleEditing ? Store.oneSlideChanged(from: old, to: p.wrappedValue)?.id : nil
+        if changed != lastChangedSlide || Date().timeIntervalSince(lastChange) > 0.8 {
             undoStack.append(old)
             if undoStack.count > 200 { undoStack.removeFirst() }
             redoStack = []
         }
+        lastChangedSlide = changed
         lastChange = Date()
+    }
+
+    private func restore(_ snapshot: Presentation) {
+        let current = p.wrappedValue
+        restoring = snapshot != current
+        if ui.simpleEditing, let slide = Store.oneSlideChanged(from: current, to: snapshot) {
+            store.edit(snapshot, slide: slide.id)
+        } else {
+            p.wrappedValue = snapshot
+        }
+        lastChange = .distantPast
+        keepSelectionValid()
     }
 
     private func undo() {
         guard let prev = undoStack.popLast() else { return }
         redoStack.append(p.wrappedValue)
-        restoring = prev != p.wrappedValue
-        p.wrappedValue = prev
-        lastChange = .distantPast
-        keepSelectionValid()
+        restore(prev)
     }
 
     private func redo() {
         guard let next = redoStack.popLast() else { return }
         undoStack.append(p.wrappedValue)
-        restoring = next != p.wrappedValue
-        p.wrappedValue = next
-        lastChange = .distantPast
-        keepSelectionValid()
+        restore(next)
     }
 
     private func keepSelectionValid() {
         let all = p.wrappedValue.groups.flatMap(\.slides)
-        if !all.contains(where: { $0.id == slideID }) { groupID = p.wrappedValue.groups.first?.id; slideID = all.first?.id }
+        if !all.contains(where: { $0.id == slideID }) {
+            groupID = p.wrappedValue.groups.first { !$0.slides.isEmpty }?.id
+            slideID = all.first?.id
+            ui.selectedSlideID = slideID
+        }
         let ids = Set(all.first { $0.id == slideID }?.elements.map(\.id) ?? [])
         selection = selection.intersection(ids)
     }
@@ -175,6 +199,36 @@ struct EditorView: View {
     }
 
     // MARK: Header
+
+    private var simpleHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                TextField("Name", text: p.name).textFieldStyle(.plain).font(Brand.font(18, .bold))
+                    .lineLimit(1).frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
+                headerClose
+            }
+            if let hint = Versions.saveHint(presentationID, in: store) {
+                Text(hint).font(Signal.sans(12)).foregroundStyle(Signal.inkMuted)
+            }
+            HStack(spacing: 8) {
+                Picker("Edit", selection: $tools.tab) {
+                    ForEach(SimpleEditorTools.Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.segmented).fixedSize().help("Slides or all words")
+                Spacer()
+                if tools.tab == .slides, slideBinding != nil {
+                    addMenu
+                    Button { tools.open.toggle() } label: {
+                        Label("More options", systemImage: tools.open ? "chevron.up" : "chevron.down")
+                    }
+                    .help(tools.open ? "Hide options" : "More options")
+                    .accessibilityValue(tools.open ? "Expanded" : "Collapsed")
+                }
+            }
+        }
+        .font(Brand.font(12))
+        .padding(.horizontal, 14).padding(.vertical, 10)
+    }
 
     private var header: some View {
         // One row when there is room; on a laptop, the settings fold under the name rather than cut off.
@@ -379,9 +433,16 @@ struct EditorView: View {
             .help("Put the slides back")
             PillButton(title: "Save", prominent: true) { store.saveHeldSlides() }
                 .help("Save (Command-S)")
-            PillButton(title: "Close without saving") { ui.editing = false }
-                .help("Close without saving")
+            if ui.simpleEditing && !asText {
+                PillButton(title: "Done") { ui.editing = false }.help("Close the editor")
+            } else {
+                PillButton(title: "Close without saving") { ui.editing = false }
+                    .help("Close without saving")
+            }
         } else {
+            if ui.simpleEditing && !asText {
+                Label("Saved", systemImage: "checkmark").foregroundStyle(Signal.inkMuted).fixedSize()
+            }
             PillButton(title: "Done", prominent: true) { ui.editing = false }
                 .help("Close the editor")
         }
@@ -604,7 +665,8 @@ struct EditorView: View {
             GeometryReader { geo in
                 let pad: CGFloat = EditorFit.pad, stripH: CGFloat = EditorFit.strip
                 let slideW = max(320, geo.size.width - pad * 2)
-                let fit = EditorFit(height: geo.size.height)
+                let drawer = ui.simpleEditing ? tools.drawerHeight(in: geo.size.height) : 0
+                let fit = EditorFit(height: geo.size.height - drawer, showPanels: !ui.simpleEditing)
                 let slideH = min(slideW * 9 / 16, fit.slide)
                 VStack(spacing: 0) {
                     SlideCanvasEditor(slide: s, theme: theme, selection: $selection, previewStart: previewStart, snapping: snapping, guides: guides)
@@ -621,7 +683,9 @@ struct EditorView: View {
                     }
                     .frame(height: stripH)
                     .background(Brand.panel)
-                    if fit.panels {
+                    if drawer > 0 {
+                        options(s).frame(height: drawer)
+                    } else if fit.panels {
                         Divider().overlay(Brand.line)
                         HStack(spacing: pad) {
                             LayersPanel(slide: s, selection: $selection)
@@ -642,8 +706,57 @@ struct EditorView: View {
                 .clipped()                      // a short editor never draws over what is under it
             }
         } else {
-            Text("Choose a slide").foregroundStyle(Brand.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
+            if ui.simpleEditing {
+                Button("Add a slide") {
+                    let slide = Slide.text("")
+                    if let group = p.wrappedValue.groups.first {
+                        p.wrappedValue.groups[0].slides.append(slide)
+                        groupID = group.id
+                        slideID = slide.id
+                    } else {
+                        addGroup("Title")
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Text("Choose a slide").foregroundStyle(Brand.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
+    }
+
+    /// Only one tool at a time, so a short window can still keep the preview and slide strip.
+    private func options(_ s: Binding<Slide>) -> some View {
+        VStack(spacing: 6) {
+            Picker("More options", selection: $tools.panel) {
+                ForEach(SimpleEditorTools.Panel.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize().help("Editing tools")
+            switch tools.panel {
+            case .settings:
+                ScrollView([.horizontal, .vertical]) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            summaryMenu
+                            if p.wrappedValue.kind == .song { SongCreditsButton(presentation: p) }
+                        }
+                        HStack { headerSettings }
+                        HStack {
+                            Toggle("Snap into place", isOn: $snapping)
+                            Toggle("Show guides", isOn: $guides)
+                        }.toggleStyle(.checkbox)
+                    }.padding(6)
+                }
+            case .layers:
+                LayersPanel(slide: s, selection: $selection)
+            case .notes:
+                noteBox("Notes · stage display", text: s.notes, mono: false)
+            case .chords:
+                ScrollView { ChordEditor(slide: s, presentation: p.wrappedValue) }
+            }
+        }
+        .padding(8)
+        .font(Signal.sans(12))
+        .background(Signal.surfaceRaised)
     }
 
     private func stripArrow(_ icon: String, help: String, _ action: @escaping () -> Void) -> some View {
@@ -1167,6 +1280,20 @@ struct AdvanceMenu: View {
     }
 }
 
+struct SimpleEditorTools {
+    enum Tab: String, CaseIterable { case slides = "Slides", words = "All words" }
+    enum Panel: String, CaseIterable { case settings = "Settings", layers = "Layers", notes = "Notes", chords = "Chords" }
+    var tab: Tab = .slides
+    var open = false
+    var panel: Panel = .settings
+
+    func drawerHeight(in height: CGFloat) -> CGFloat {
+        guard open && tab == .slides else { return 0 }
+        let available = max(0, height - EditorFit.strip - EditorFit.pad * 3)
+        return min(available, min(200, max(122, available - 180)))
+    }
+}
+
 /// How the simple editor shares out its height: the slide, the strip of slides under it, then the Layers,
 /// Notes and Chords boxes. In a short editor (a small window, or its header on three rows while a change
 /// waits) the slide gives up height first, and when the boxes would be too short to use they make way,
@@ -1174,13 +1301,15 @@ struct AdvanceMenu: View {
 /// on giving up height, down to a strip of itself, so the row of slides under it stays whole.
 struct EditorFit {
     var height: CGFloat
+    var showPanels = true
     static let strip: CGFloat = 128, panelsMin: CGFloat = 110, pad: CGFloat = 12
 
     private var roomy: Bool { height >= 180 + Self.strip + Self.panelsMin + Self.pad * 3 }
     /// The boxes show while there is room for a slide at its smallest, the strip, and a usable row of them.
-    var panels: Bool { height >= 120 + Self.strip + Self.panelsMin + Self.pad * 3 }
+    var panels: Bool { showPanels && height >= 120 + Self.strip + Self.panelsMin + Self.pad * 3 }
     /// The most height the slide takes.
     var slide: CGFloat {
+        if !showPanels { return max(0, height - Self.strip - Self.pad * 3) }
         let floor: CGFloat = roomy ? 180 : panels ? 120 : 60
         return max(floor, height - Self.strip - (panels ? Self.panelsMin : 0) - Self.pad * 3)
     }

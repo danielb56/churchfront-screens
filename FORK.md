@@ -243,3 +243,5 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   The last change can still be undone beside the daily count. Show keeps its own panel choices.
 - Simple Edit keeps slide settings under More options. Fill replaces an empty slot in place.
   Picture and video clicks open editing controls without starting playback.
+- Simple Edit selects without firing. Double-click or Edit opens Slides and All words. Both share slide drafts.
+  The editor drawer opens one of Settings, Layers, Notes and Chords at a time.

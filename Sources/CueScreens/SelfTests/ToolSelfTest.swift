@@ -625,6 +625,10 @@ enum ToolSelfTest {
         }
         if let p = store.presentations.first(where: { $0.name == "Jireh" }) ?? store.presentations.first(where: { $0.kind == .song }) {
             await capture(EditorView(presentationID: p.id), CGSize(width: 1300, height: 900), "editor")
+            if UIState.shared.simpleEditing {
+                await capture(EditorView(presentationID: p.id, tools: .init(tab: .words)), CGSize(width: 830, height: 690), "all-words")
+                await capture(EditorView(presentationID: p.id, tools: .init(open: true, panel: .notes)), CGSize(width: 650, height: 600), "more-options")
+            }
             await capture(ArrangementSheet(presentationID: p.id), CGSize(width: 920, height: 260), "arrangement-sheet")
         }
         if let p = store.presentations.first(where: { $0.name.hasPrefix("Sample Song") }) {

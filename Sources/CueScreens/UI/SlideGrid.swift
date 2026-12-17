@@ -342,7 +342,13 @@ struct SlideGrid: View {
                                            // No picking slides up in Show mode, where a click
                                            // that wiggled a few points started a drag and didn't fire.
                                            draggable: !ui.showMode))
-                    .modifier(SlideClick(firesOnPress: ui.showMode) { select(p, ps); if ui.allows(.fireSlides) { trigger(p, ps.index) } })
+                    .modifier(SlideClick(firesOnPress: ui.showMode, doubleClick: ui.simpleEditing ? {
+                        select(p, ps)
+                        edit(p)
+                    } : nil) {
+                        select(p, ps)
+                        if !ui.simpleEditing && ui.allows(.fireSlides) { trigger(p, ps.index) }
+                    })
                     .contextMenu {
                         Button("Copy") { _ = SlideClipboard.copy([ps.slide.id], from: p.id) }
                         // Every change below is "Edit slides" in Show mode.
@@ -827,6 +833,7 @@ extension View {
 /// (a tap gesture drops those). Edit mode keeps the tap, beside drag-to-reorder.
 private struct SlideClick: ViewModifier {
     var firesOnPress: Bool
+    var doubleClick: (() -> Void)?
     var action: () -> Void
     @State private var pressed = false
     func body(content: Content) -> some View {
@@ -834,6 +841,8 @@ private struct SlideClick: ViewModifier {
             content.gesture(DragGesture(minimumDistance: 0)
                 .onChanged { _ in if !pressed { pressed = true; action() } }
                 .onEnded { _ in pressed = false })
+        } else if let doubleClick {
+            content.onTapGesture(count: 2, perform: doubleClick).onTapGesture(perform: action)
         } else {
             content.onTapGesture(perform: action)
         }
