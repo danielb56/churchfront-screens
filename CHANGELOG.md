@@ -6,6 +6,7 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 ## Unreleased
 
 ### Added
+- Fewer redraws while waiting in Show. Whole-second clocks refresh once per second.
 - Plain labels for animations, automatic timing, slide actions and empty slots in simple Edit.
 - Save, Discard or Cancel before leaving unsaved slides in simple Edit. A duplicate names its new version before Save.
 - Select a slide to change its words. Double-click to open Slides or All words. More options opens the editor drawer.

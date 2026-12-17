@@ -41,7 +41,16 @@ struct PlayheadStrip: View {
                 .overlay(alignment: .top) { Hairline() }
             }
         }
-        .onReceive(timer) { _ in tick &+= 1 }
+        .onReceive(timer) { _ in
+            // Video players can still be loading. Music already publishes its position.
+            if Self.pollVideo(live.media, canvases: live.canvasMedia) {
+                tick &+= 1
+            }
+        }
+    }
+
+    static func pollVideo(_ media: MediaRef?, canvases: [UUID: MediaRef]) -> Bool {
+        media?.kind == .video || canvases.values.contains { $0.kind == .video }
     }
 
     private func row(_ h: Head) -> some View {

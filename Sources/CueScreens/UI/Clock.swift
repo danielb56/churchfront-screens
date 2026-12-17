@@ -52,6 +52,7 @@ enum ClockModel {
         for t in store.show.timers {
             let run = live.timers[t.id]
             let running = run?.running == true
+            guard running || (run?.banked ?? 0) > 0 else { continue }
             let v = live.timerValue(t.id)
             let up = t.kind == .elapsed
             if running {
@@ -70,7 +71,7 @@ enum ClockModel {
                                          title: summary(c.actions), does: "In \(Live.format(seconds: secs)), about \(clock(now.addingTimeInterval(secs)))",
                                          controls: [("Fire now", .fire(c.actions))], opensTimers: true))
                 }
-            } else if (run?.banked ?? 0) > 0 {
+            } else {
                 out.append(ClockItem(id: "t:\(t.id)", group: .running, kind: up ? .timer : .countdown,
                                      when: Live.format(seconds: v), whenNote: "held", title: t.name, does: "Held. Its cues wait until it runs again.",
                                      controls: [("Resume", .resume(t.id)), ("Stop", .stop(t.id))], opensTimers: true))
@@ -181,7 +182,7 @@ struct ClockStrip: View {
     var live = Live.shared
 
     var body: some View {
-        let _ = live.now   // ticks every second
+        let _ = live.clockSecond   // ticks every second
         let items = ClockModel.items()
         let running = items.filter { $0.group == .running }
         let next = items.first { $0.group == .next }
@@ -229,7 +230,7 @@ struct ClockPanel: View {
     var embedded = false
 
     var body: some View {
-        let _ = live.now
+        let _ = live.clockSecond
         let items = ClockModel.items()
         VStack(alignment: .leading, spacing: 0) {
             if !embedded {

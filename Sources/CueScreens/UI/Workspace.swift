@@ -276,7 +276,7 @@ struct Toolbar: View {
 struct ToolbarClock: View {
     var live = Live.shared
     var body: some View {
-        Text(StageItemView.clock("h:mm:ss").string(from: live.now)).font(Brand.mono(13, .semibold))
+        Text(StageItemView.clock("h:mm:ss").string(from: live.clockSecond)).font(Brand.mono(13, .semibold))
             .foregroundStyle(Brand.dim).frame(width: 74, alignment: .trailing)
     }
 }

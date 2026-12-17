@@ -244,7 +244,9 @@ struct StageItemView: View {
         case .nextText: lyrics(live.nextSlide)
         case .notes: text(live.currentSlide?.slide.notes ?? "")
         case .clock:
-            text(Self.clock(item.clockFormat ?? "h:mm:ss").string(from: live.now), mono: true)
+            let format = item.clockFormat ?? "h:mm:ss"
+            let time = format.contains("S") || format.contains("A") ? live.now : live.clockSecond
+            text(Self.clock(format).string(from: time), mono: true)
         case .timer:
             let def = store.show.timers.first { $0.id == item.timerID }
             let v = live.timerValue(item.timerID)

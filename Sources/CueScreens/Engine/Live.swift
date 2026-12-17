@@ -71,7 +71,18 @@ final class Live {
     var focusItemIndex: Int? = nil
 
     var timers: [UUID: TimerRun] = [:]
-    var now = Date()
+    /// Keep quarter-second precision for cues, video and running timers. Clocks that
+    /// only show seconds should not invalidate the whole view on every tick.
+    private(set) var clockSecond = Date()
+    var now = Date() {
+        didSet {
+            if Self.secondChanged(from: clockSecond, to: now) { clockSecond = now }
+        }
+    }
+
+    static func secondChanged(from old: Date, to new: Date) -> Bool {
+        floor(old.timeIntervalSinceReferenceDate) != floor(new.timeIntervalSinceReferenceDate)
+    }
     var showScreens = true
     var activity: [String] = []            // newest last, for the control log
 
@@ -139,7 +150,9 @@ final class Live {
 
     func timerValue(_ id: UUID?) -> Double {
         guard let id, let def = store.show.timers.first(where: { $0.id == id }) else { return 0 }
-        return timerValue(def, at: now)
+        // A stopped duration or stopwatch depends only on the time already banked.
+        let needsTime = timers[id]?.running == true || def.kind == .countdownToTime || def.kind == .toNextService
+        return timerValue(def, at: needsTime ? now : .distantPast)
     }
 
     static func format(seconds: Double) -> String {
