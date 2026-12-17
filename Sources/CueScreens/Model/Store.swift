@@ -12,7 +12,11 @@ import Observation
 final class Store {
     static let shared = Store()
 
-    var presentations: [Presentation] = []
+    var presentations: [Presentation] = [] {
+        // Keeps the id index current; a library of a thousand songs is searched by id on every redraw.
+        didSet { presentationIndex = Dictionary(presentations.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first }) }
+    }
+    @ObservationIgnored private var presentationIndex: [UUID: Int] = [:]
     /// The slide being changed in the editor and not yet saved (`SlideDraft`). It is not in `presentations`
     /// until Save, so nothing but the editor shows it.
     var heldSlides: HeldSlides?
@@ -167,8 +171,8 @@ final class Store {
     // MARK: Lookups
 
     func presentation(_ id: UUID?) -> Presentation? {
-        guard let id else { return nil }
-        return presentations.first { $0.id == id }
+        guard let id, let i = presentationIndex[id], presentations.indices.contains(i) else { return nil }
+        return presentations[i]
     }
     func theme(_ id: UUID?) -> Theme? {
         guard let id else { return nil }

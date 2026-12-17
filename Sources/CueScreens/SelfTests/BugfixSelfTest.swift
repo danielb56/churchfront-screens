@@ -28,6 +28,7 @@ enum BugfixSelfTest {
             sameNamedStageScreens(check)
             bundledFonts(check)
             replaceByName(check)
+            presentationLookups(check)
             storeFailures(check)
             await usageTest1018(check)
             slideMoves(check)
@@ -302,6 +303,28 @@ enum BugfixSelfTest {
         check("18.macro.idKept", list.count == 2 && list[1].id == id && list[1].actions == [.previous])
         AssistantTools.replaceByName(&list, Macro(name: "C"))
         check("18.macro.newAppended", list.count == 3 && list[2].name == "C")
+    }
+
+    private static func presentationLookups(_ check: (String, Bool) -> Void) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(root: root)
+        let a = Presentation(name: "First"), b = Presentation(name: "Second"), c = Presentation(name: "Third")
+        store.presentations = [a, b]
+        check("presentationIndex.replace", store.presentation(a.id) == a && store.presentation(b.id) == b)
+        store.presentations.append(c)
+        check("presentationIndex.add", store.presentation(c.id) == c)
+        store.presentations.remove(at: 0)
+        check("presentationIndex.remove", store.presentation(a.id) == nil && store.presentation(b.id) == b && store.presentation(c.id) == c)
+        store.presentations.swapAt(0, 1)
+        check("presentationIndex.reorder", store.presentation(b.id) == b && store.presentation(c.id) == c)
+        store.presentations[0].name = "Edited"
+        check("presentationIndex.edit", store.presentation(c.id)?.name == "Edited")
+        // Changing the key in place proves the index was rebuilt, even though the position stayed the same.
+        let newID = UUID()
+        store.presentations[0].id = newID
+        check("presentationIndex.editID", store.presentation(c.id) == nil && store.presentation(newID) == store.presentations[0])
+        check("presentationIndex.unknown", store.presentation(UUID()) == nil && store.presentation(nil) == nil)
     }
 
     // Bugs 13 and 16: an unreadable show.json is never saved over; a failed save stays dirty and is reported.
