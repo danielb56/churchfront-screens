@@ -23,6 +23,8 @@ All notable changes to Churchfront Screens are recorded here. The format follows
   themselves are stored as they were. A lower third keeps the reference with the verse.
 
 ### Fixed
+- Idle sound meters no longer ask Show mode to rebuild every output preview twenty times a second.
+  During playback the meter bars update independently of the previews, device menus and track lists.
 - Editing words on the canvas keeps the slide's own wrapping, sizing, colours and effects visible while typing.
 - Prevent a crash when deleting an item from the stage layout editor.
 - The web remote's refusals of cross-site requests answer "403 Forbidden" instead of "403 Error".

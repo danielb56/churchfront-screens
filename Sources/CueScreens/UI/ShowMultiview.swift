@@ -153,11 +153,9 @@ struct ShowMultiview: View {
     // MARK: Meter and drawer
 
     private var meterBar: some View {
-        // The mixer's segmented stereo meter, on its side.
-        let lv: (Float, Float) = deck.mainMuted ? (-80, -80) : deck.levels
-        return HStack(spacing: 8) {
+        HStack(spacing: 8) {
             Text("Out").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.inkSubtle)
-            HMeter(levels: lv)
+            AudioReadout { HMeter(levels: deck.mainMuted ? (-80, -80) : deck.levels) }
                 .help("Sound going out")
             Button { withAnimation(.easeOut(duration: 0.15)) { mixerOpen.toggle() } } label: {
                 Image(systemName: "slider.vertical.3").font(.system(size: 11, weight: .semibold))

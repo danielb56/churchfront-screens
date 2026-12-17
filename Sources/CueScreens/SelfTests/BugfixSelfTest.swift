@@ -41,6 +41,7 @@ enum BugfixSelfTest {
             songsWordsOnly(check)
             canvasHold(check)
             vocalFollower(check)
+            audioMeterNotifications(check)
             renameInPlace(check)
             await softLoops(check)
             playheads(check)

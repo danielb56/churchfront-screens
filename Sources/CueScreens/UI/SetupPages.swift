@@ -235,9 +235,9 @@ struct AudioPage: View {
         } content: {
             KitPanel(title: "Out", note: "The app's own sound, mixed and sent to the console") {
                 HStack(alignment: .center, spacing: 16) {
-                    strip("Music", deck.musicLevels, Binding(get: { deck.volume }, set: { deck.volume = $0 }), muted: Binding(get: { deck.musicMuted }, set: { deck.musicMuted = $0 }))
-                    strip("Video", deck.videoLevels, Binding(get: { deck.videoVolume }, set: { deck.videoVolume = $0 }), muted: Binding(get: { deck.videoMuted }, set: { deck.videoMuted = $0 }))
-                    strip("Main", deck.levels, Binding(get: { deck.master }, set: { deck.master = $0 }), muted: Binding(get: { deck.mainMuted }, set: { deck.mainMuted = $0 }))
+                    strip("Music", { deck.musicLevels }, Binding(get: { deck.volume }, set: { deck.volume = $0 }), muted: Binding(get: { deck.musicMuted }, set: { deck.musicMuted = $0 }))
+                    strip("Video", { deck.videoLevels }, Binding(get: { deck.videoVolume }, set: { deck.videoVolume = $0 }), muted: Binding(get: { deck.videoMuted }, set: { deck.videoMuted = $0 }))
+                    strip("Main", { deck.levels }, Binding(get: { deck.master }, set: { deck.master = $0 }), muted: Binding(get: { deck.mainMuted }, set: { deck.mainMuted = $0 }))
                     Image(systemName: "arrow.right").font(.system(size: 16)).foregroundStyle(Signal.lineStrong)
                     Button { pick = .output } label: {
                         VStack(alignment: .leading, spacing: 8) {
@@ -245,8 +245,8 @@ struct AudioPage: View {
                                 KindTag(out.chosenName.lowercased().contains("dante") ? "Dante" : "Audio")
                                 Text(out.chosenName.isEmpty ? "Mac default output" : out.chosenName).font(Signal.sans(13, .semibold))
                             }
-                            channelRow("Channel 1", "Program, left", deck.levels.0)
-                            channelRow("Channel 2", "Program, right", deck.levels.1)
+                            channelRow("Channel 1", "Program, left", { deck.levels.0 })
+                            channelRow("Channel 2", "Program, right", { deck.levels.1 })
                         }
                         .padding(12).frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: Signal.rMD).fill(pick == .output ? Signal.accentSoft : Signal.bg))
@@ -259,12 +259,12 @@ struct AudioPage: View {
             KitPanel(title: "In", note: "What the app listens to, and what it does with it", padded: false) {
                 VStack(spacing: 0) {
                     inputRow(.guide, "Guide track", "Section calls move the open song", on: Binding(get: { c.guideEnabled }, set: { v in store.editShow { $0.control.guideEnabled = v }; GuideInput.shared.apply() }),
-                             device: deviceName(c.guideDevice), channel: c.guideChannel, levels: deck.guideLevels, state: c.guideEnabled ? GuideInput.shared.status : "Off", running: GuideInput.shared.running)
+                             device: deviceName(c.guideDevice), channel: c.guideChannel, levels: { deck.guideLevels }, state: c.guideEnabled ? GuideInput.shared.status : "Off", running: GuideInput.shared.running)
                     inputRow(.vocal, "Follow the singer", "The lead vocal moves lyric slides", on: Binding(get: { c.vocalEnabled }, set: { v in store.editShow { $0.control.vocalEnabled = v }; VocalFollow.shared.apply() }),
-                             device: deviceName(c.vocalDevice), channel: c.vocalChannel, levels: deck.vocalLevels, state: c.vocalEnabled ? VocalFollow.shared.status : "Off", running: VocalFollow.shared.running)
+                             device: deviceName(c.vocalDevice), channel: c.vocalChannel, levels: { deck.vocalLevels }, state: c.vocalEnabled ? VocalFollow.shared.status : "Off", running: VocalFollow.shared.running)
                     inputRow(.record, "Record and stream", "Sound for recordings and the stream", on: nil,
                              device: broadcast.audioDeviceID.flatMap { id in Broadcast.audioDevices.first { $0.uniqueID == id }?.localizedName } ?? "No sound",
-                             channel: nil, levels: broadcast.inputLevels, state: broadcast.streaming ? "Live" : (broadcast.recording ? "Recording" : (broadcast.audioDeviceID == nil ? "Not set" : "Ready")), running: broadcast.streaming || broadcast.recording)
+                             channel: nil, levels: { broadcast.inputLevels }, state: broadcast.streaming ? "Live" : (broadcast.recording ? "Recording" : (broadcast.audioDeviceID == nil ? "Not set" : "Ready")), running: broadcast.streaming || broadcast.recording)
                 }
             }
         } inspector: {
@@ -307,10 +307,10 @@ struct AudioPage: View {
 
     private func deviceName(_ uid: String) -> String { uid.isEmpty ? "Mac default input" : (inputs.first { $0.uid == uid }?.name ?? "Not connected") }
 
-    private func strip(_ name: String, _ levels: (Float, Float), _ value: Binding<Float>, muted: Binding<Bool>) -> some View {
+    private func strip(_ name: String, _ levels: @escaping () -> (Float, Float), _ value: Binding<Float>, muted: Binding<Bool>) -> some View {
         VStack(spacing: 8) {
             Text(name).font(Signal.sans(12, .semibold))
-            HStack(spacing: 10) { VMeter(levels: levels, width: 6); SetupFader(value: value) }.frame(height: 140)
+            HStack(spacing: 10) { AudioReadout { VMeter(levels: levels(), width: 6) }; SetupFader(value: value) }.frame(height: 140)
             Text(value.wrappedValue <= 0.001 ? "-∞" : String(format: "%.0f%%", value.wrappedValue * 100)).font(Signal.mono(10)).foregroundStyle(Signal.inkMuted)
             Button(muted.wrappedValue ? "Muted" : "Mute") { muted.wrappedValue.toggle() }
                 .buttonStyle(.plain).font(Signal.sans(10, .bold)).textCase(.uppercase)
@@ -323,16 +323,19 @@ struct AudioPage: View {
         .overlay(RoundedRectangle(cornerRadius: Signal.rMD).stroke(Signal.line))
     }
 
-    private func channelRow(_ ch: String, _ what: String, _ db: Float) -> some View {
+    private func channelRow(_ ch: String, _ what: String, _ db: @escaping () -> Float) -> some View {
         HStack(spacing: 12) {
             Text(ch).font(Signal.mono(12)).frame(width: 74, alignment: .leading)
             Text(what).font(Signal.sans(12)).foregroundStyle(Signal.inkMuted)
             Spacer()
-            LevelMeter(levels: (db, db)).frame(width: 180, height: 10)
+            AudioReadout {
+                let value = db()
+                LevelMeter(levels: (value, value))
+            }.frame(width: 180, height: 10)
         }
     }
 
-    private func inputRow(_ piece: AudioSettings.Piece, _ name: String, _ does: String, on: Binding<Bool>?, device: String, channel: Int?, levels: (Float, Float), state: String, running: Bool) -> some View {
+    private func inputRow(_ piece: AudioSettings.Piece, _ name: String, _ does: String, on: Binding<Bool>?, device: String, channel: Int?, levels: @escaping () -> (Float, Float), state: String, running: Bool) -> some View {
         Button { pick = piece } label: {
             HStack(spacing: 12) {
                 if let on { RowSwitch(isOn: on) } else { Color.clear.frame(width: 26, height: 1) }
@@ -343,7 +346,7 @@ struct AudioPage: View {
                 .frame(width: 210, alignment: .leading)
                 Text(device).font(Signal.sans(12)).lineLimit(1).frame(width: 200, alignment: .leading)
                 Text(channel.map { $0 == 0 ? "All channels" : "Channel \($0)" } ?? "–").font(Signal.sans(12)).foregroundStyle(Signal.inkMuted).frame(width: 90, alignment: .leading)
-                LevelMeter(levels: levels).frame(height: 10)
+                AudioReadout { LevelMeter(levels: levels()) }.frame(height: 10)
                 StatusChip(state == "Off" || state == "Not set" ? state : (running ? (state.count > 14 ? "On" : state) : state), running ? .good : .off)
                     .frame(width: 110, alignment: .trailing)
             }

@@ -129,7 +129,7 @@ struct AudioBin: View {
             if let m = deck.playing {
                 Image(systemName: "music.note").foregroundStyle(Signal.program)
                 Text(m.name).font(Signal.sans(12, .semibold)).lineLimit(1)
-                Text(time(deck.position) + " / " + time(deck.duration)).font(Signal.mono(11)).foregroundStyle(Signal.inkMuted)
+                AudioReadout { Text(time(deck.position) + " / " + time(deck.duration)) }.font(Signal.mono(11)).foregroundStyle(Signal.inkMuted)
                 PillButton(title: "Next", height: 22) { Live.shared.perform(.nextTrack) }.disabled(deck.playlistID == nil)
                     .help("Next track")
                 PillButton(title: "Fade out", height: 22) { Live.shared.perform(.stopAudio) }
@@ -143,7 +143,7 @@ struct AudioBin: View {
             Image(systemName: "speaker.wave.2").font(.system(size: 11)).foregroundStyle(Signal.inkMuted)
             Slider(value: Binding(get: { Double(deck.volume) }, set: { deck.volume = Float($0) }), in: 0...1).frame(width: 110).controlSize(.mini)
                 .help("Music volume")
-            LevelMeter(levels: deck.levels).frame(width: 140, height: 14)
+            AudioReadout { LevelMeter(levels: deck.levels) }.frame(width: 140, height: 14)
         }
         .frame(height: 26)
     }

@@ -55,6 +55,10 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
 
 ## What is different from upstream
 
+- Sound meters sample twenty times a second, but only notify the display when a level changes.
+  The output previews, mixer, audio bin and Audio setup page leave those updates to small views
+  of their own (`AudioReadout`), so silence and playback both cost less work.
+
 - Its own name, app ID, folders, connector name and icon, as above.
 - Bible translations. The Berean Standard Bible and World English Bible are built in beside the King James
   Version, and the Bible window has a picker; the pick is the default for typed commands and the connector.

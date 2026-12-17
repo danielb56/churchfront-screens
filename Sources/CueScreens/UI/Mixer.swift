@@ -1,6 +1,14 @@
 import SwiftUI
 import CoreAudio
 
+/// Read fast-changing levels or playhead positions in a child view, so a meter tick
+/// redraws just the readout and leaves the screen previews and device lists alone.
+struct AudioReadout<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+
+    var body: some View { content() }
+}
+
 /// The operator's sound at a glance and in reach. A tall left and right meter stands beside the
 /// output previews (the music and the videos together, as they go out); under it a button opens the
 /// mixer below the previews: what comes in (the guide track, the record and stream input) and what
@@ -13,7 +21,7 @@ struct MeterColumn: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            VMeter(levels: deck.mainMuted ? (-80, -80) : deck.levels, width: 4)
+            AudioReadout { VMeter(levels: deck.mainMuted ? (-80, -80) : deck.levels, width: 4) }
                 .frame(maxHeight: .infinity)
                 .help("Sound going out")
             Button { withAnimation(.easeOut(duration: 0.15)) { mixerOpen.toggle() } } label: {
@@ -121,14 +129,14 @@ struct MixerPanel: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 10) {
                     group("In") {
-                        Strip(name: "Guide", device: guideMenu, levels: guide.running ? deck.guideLevels : (-80, -80),
+                        Strip(name: "Guide", device: guideMenu, levels: { guide.running ? deck.guideLevels : (-80, -80) },
                               state: guide.running ? "Listening" : "Off", stateOn: guide.running,
                               help: "Guide track")
                         Strip(name: "Singer", device: AnyView(label(singerName, menu: false)),
-                              levels: VocalFollow.shared.running ? deck.vocalLevels : (-80, -80),
+                              levels: { VocalFollow.shared.running ? deck.vocalLevels : (-80, -80) },
                               state: VocalFollow.shared.running ? "Listening" : "Off", stateOn: VocalFollow.shared.running,
                               help: "Vocal mic")
-                        Strip(name: "Record", device: recordMenu, levels: broadcast.recording || broadcast.streaming ? broadcast.inputLevels : (-80, -80),
+                        Strip(name: "Record", device: recordMenu, levels: { broadcast.recording || broadcast.streaming ? broadcast.inputLevels : (-80, -80) },
                               state: broadcast.recording ? "Recording" : broadcast.streaming ? "Streaming" : "Off",
                               stateOn: broadcast.recording || broadcast.streaming,
                               help: "Stream sound")
@@ -136,14 +144,14 @@ struct MixerPanel: View {
                     Rectangle().fill(Signal.line).frame(width: 1).padding(.vertical, 18)
                     group("Out") {
                         Strip(name: "Music", device: AnyView(label(deck.playing?.name ?? "Audio playlists", menu: false)),
-                              levels: deck.musicLevels, fader: Binding(get: { deck.volume }, set: { deck.volume = $0 }),
+                              levels: { deck.musicLevels }, fader: Binding(get: { deck.volume }, set: { deck.volume = $0 }),
                               muted: Binding(get: { deck.musicMuted }, set: { deck.musicMuted = $0 }),
                               help: "Music")
                         Strip(name: "Video", device: AnyView(label("Slides and media", menu: false)),
-                              levels: deck.videoLevels, fader: Binding(get: { deck.videoVolume }, set: { deck.videoVolume = $0 }),
+                              levels: { deck.videoLevels }, fader: Binding(get: { deck.videoVolume }, set: { deck.videoVolume = $0 }),
                               muted: Binding(get: { deck.videoMuted }, set: { deck.videoMuted = $0 }),
                               help: "Video sound")
-                        Strip(name: "Main", device: outputMenu, levels: deck.mainMuted ? (-80, -80) : deck.levels,
+                        Strip(name: "Main", device: outputMenu, levels: { deck.levels },
                               fader: Binding(get: { deck.master }, set: { deck.master = $0 }),
                               muted: Binding(get: { deck.mainMuted }, set: { deck.mainMuted = $0 }),
                               help: "Main output", main: true)
@@ -245,7 +253,7 @@ struct MixerPanel: View {
 private struct Strip: View {
     var name: String
     var device: AnyView
-    var levels: (Float, Float)
+    var levels: () -> (Float, Float)
     var fader: Binding<Float>? = nil
     var muted: Binding<Bool>? = nil
     var state: String? = nil
@@ -259,10 +267,10 @@ private struct Strip: View {
             device
             HStack(alignment: .center, spacing: 7) {
                 if let fader { VFader(value: fader).help("\(name) level") }
-                VMeter(levels: (muted?.wrappedValue ?? false) ? (-80, -80) : levels, width: 4)
+                AudioReadout { VMeter(levels: (muted?.wrappedValue ?? false) ? (-80, -80) : levels(), width: 4) }
             }
             .frame(height: 84)
-            Text(readout).font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
+            AudioReadout { Text(readout) }.font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
             if let muted {
                 Button { muted.wrappedValue.toggle() } label: {
                     Text("M").font(Signal.sans(9, .bold)).frame(width: 26, height: 16)
@@ -290,7 +298,8 @@ private struct Strip: View {
             let db = 20 * log10(fader.wrappedValue)
             return abs(db) < 0.05 ? "0.0" : String(format: "%.1f", db)
         }
-        let p = max(levels.0, levels.1)
+        let peak = levels()
+        let p = max(peak.0, peak.1)
         return p <= -60 ? "–∞" : String(format: "%.0f", p)
     }
 }

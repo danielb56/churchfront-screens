@@ -402,18 +402,32 @@ final class AudioDeck {
     }
 
     private func update() {
-        // The audio bin's engine and the videos' sound, on one meter.
-        let a = core.takePeak(), v = VideoAudioMeter.shared.takePeak(), g = InputMeter.guide.takePeak()
+        updateMeters(music: core.takePeak(), video: VideoAudioMeter.shared.takePeak(), videoGain: MediaDeck.shared.gain,
+                     guide: InputMeter.guide.takePeak(), vocal: InputMeter.vocal.takePeak())
+        if playing != nil, duration > 0, !paused { position = currentPosition() }
+    }
+
+    #if DEBUG
+    /// A separate deck for synthetic meter readings, with no timer or open device.
+    static func meterTestDeck() -> AudioDeck { AudioDeck() }
+    #endif
+
+    /// Keep sampling at full speed, but don't wake observers of a stereo pair that hasn't changed.
+    func updateMeters(music: (Float, Float), video: (Float, Float), videoGain: Float,
+                      guide: (Float, Float), vocal: (Float, Float)) {
         func db(_ v: Float) -> Float { v > 0 ? max(-80, 20 * log10(v)) : -80 }
         // Fall back slowly, the way a meter's ballistics do.
         func fall(_ p: (Float, Float), _ old: (Float, Float)) -> (Float, Float) { (max(db(p.0), old.0 - 1.5), max(db(p.1), old.1 - 1.5)) }
         // The deck's tap is after its fader; the video tap is before it, so scale it to what goes out.
-        let vg = MediaDeck.shared.gain
-        musicLevels = fall(a, musicLevels)
-        videoLevels = fall((v.0 * vg, v.1 * vg), videoLevels)
-        guideLevels = fall(g, guideLevels)
-        vocalLevels = fall(InputMeter.vocal.takePeak(), vocalLevels)
-        levels = (max(musicLevels.0, videoLevels.0), max(musicLevels.1, videoLevels.1))
-        if playing != nil, duration > 0, !paused { position = currentPosition() }
+        let m = fall(music, musicLevels)
+        let v = fall((video.0 * videoGain, video.1 * videoGain), videoLevels)
+        let g = fall(guide, guideLevels)
+        let s = fall(vocal, vocalLevels)
+        let mix = (max(m.0, v.0), max(m.1, v.1))
+        if m != musicLevels { musicLevels = m }
+        if v != videoLevels { videoLevels = v }
+        if g != guideLevels { guideLevels = g }
+        if s != vocalLevels { vocalLevels = s }
+        if mix != levels { levels = mix }
     }
 }
