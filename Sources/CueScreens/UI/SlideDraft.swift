@@ -232,18 +232,29 @@ struct HeldSlideBar: View {
     var presentation: UUID
     var store = Store.shared
 
+    private func status(_ count: Int) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(Signal.warning).frame(width: 7, height: 7)
+            Text(HeldSlides.label(count)).font(Signal.sans(12, .semibold)).foregroundStyle(Signal.ink)
+        }.fixedSize()
+    }
+
+    private func buttons(_ count: Int) -> some View {
+        HStack(spacing: 8) {
+            PillButton(title: "Revert") { store.dropHeldSlides() }
+                .help(count > 1 ? "Revert every slide" : "Revert this slide")
+            PillButton(title: "Save", prominent: true) { store.saveHeldSlides() }
+                .help("Save (Command-S)")
+        }.fixedSize()
+    }
+
     var body: some View {
         let count = store.heldCount(in: presentation)
         if count > 0 {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Circle().fill(Signal.warning).frame(width: 7, height: 7)
-                    Text(HeldSlides.label(count)).font(Signal.sans(12, .semibold)).foregroundStyle(Signal.ink)
-                    Spacer()
-                    PillButton(title: "Revert") { store.dropHeldSlides() }
-                        .help(count > 1 ? "Revert every slide" : "Revert this slide")
-                    PillButton(title: "Save", prominent: true) { store.saveHeldSlides() }
-                        .help("Save (Command-S)")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { status(count); Spacer(); buttons(count) }
+                    VStack(alignment: .leading, spacing: 8) { status(count); buttons(count) }
                 }
             }
             .padding(8)

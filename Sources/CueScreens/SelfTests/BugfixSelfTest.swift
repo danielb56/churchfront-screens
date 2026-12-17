@@ -1697,6 +1697,14 @@ enum BugfixSelfTest {
                   && ServiceItems.scriptureTarget?.after == items[2].id && ui.playlistID == pl.id && ui.itemIndex == 2)
             ServiceItems.scriptureTarget = nil
             check("bible.service.noTarget", ServiceItems.placeScripture(saved.id) == nil && store.playlist(pl.id)?.items.count == 4)
+            let slot = PlaylistItem(kind: .placeholder("Reading"))
+            ServiceItems.insert([slot], into: pl.id, after: nil)
+            ServiceItems.scriptureTarget = (pl.id, nil)
+            ServiceItems.scriptureSlot = slot.id
+            let filled = ServiceItems.placeScripture(saved.id)
+            let afterFill = store.playlist(pl.id)?.items ?? []
+            check("bible.service.filledSlot", filled == pl.name && afterFill.count == 5 && afterFill.last?.id == slot.id
+                  && afterFill.last.map(holds) == true && ServiceItems.scriptureSlot == nil)
             store.delete(saved.id)
         }
         ServiceItems.scriptureTarget = nil

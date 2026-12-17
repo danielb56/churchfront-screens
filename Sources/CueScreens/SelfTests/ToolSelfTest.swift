@@ -569,6 +569,14 @@ enum ToolSelfTest {
             }
             w.close()
         }
+        if UIState.shared.simpleEditing, let p = Store.shared.presentation(UIState.shared.presentationID), let slide = p.ordered().first {
+            let store = Store.shared
+            let original = store.heldSlides
+            store.editSlide(slide.slide.id, in: p.id, held: true) { $0.notes += "Preview" }
+            await capture(HeldSlideBar(slide: slide.slide.id, presentation: p.id).padding(14),
+                          CGSize(width: 220, height: 120), "narrow-save")
+            store.heldSlides = original
+        }
         await capture(ShowTransitions().padding(20), CGSize(width: 460, height: 260), "transitions")
         await capture(TransitionBar(), CGSize(width: 900, height: 36), "transition-bar")
         await capture(TransitionBar(), CGSize(width: 440, height: 36), "transition-bar-narrow")

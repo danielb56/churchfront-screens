@@ -211,6 +211,9 @@ enum AppTools {
 
     private static func select(_ input: [String: Any]) throws -> Outcome {
         let ui = UIState.shared
+        if ui.simpleEditing, Store.shared.heldSlides != nil {
+            throw ToolError(message: "Save or revert the slide changes before selecting another item.")
+        }
         var did: [String] = []
         if input["item"] != nil {
             let pl = try playlist(input)
@@ -228,6 +231,14 @@ enum AppTools {
             let p = try presentation(input)
             let shown = try slide(input, of: p)
             if p.id != ui.presentationID { ui.editing = false; ui.presentationID = p.id }
+            if ui.simpleEditing && ui.sidebar == .playlists {
+                if let spot = Live.shared.itemIndex(of: p.id, in: ui.playlistID, near: ui.itemIndex) {
+                    ui.itemIndex = spot
+                } else {
+                    ui.sidebar = .library
+                    ui.itemIndex = nil
+                }
+            }
             ui.selectedSlideID = shown.slide.id
             did.append("slide \(shown.index + 1) of \(p.name)")
         }

@@ -253,3 +253,4 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   Clocks showing whole seconds redraw once per second. Running timers and cue checks retain quarter-second precision.
 - In simple Edit, arrows, Space and group letters leave the live slide alone. Emergency clear keys still work.
   Service shows its own run sheet, Library shows the selected presentation, and only the selected copy is highlighted.
+- A slide selected through the connector follows its service row or opens the Library. The connector leaves unsaved drafts alone.
