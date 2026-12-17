@@ -238,3 +238,4 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   Play does, under Show mode's lock for firing slides. A video's still frame is read off the main thread
   (`StillFrames.warm`), so a service of large videos doesn't hold the window. A sound keeps its row alone, and
   a missing file shows a warning. `MediaThumb` in `Sources/CueScreens/UI/PlaylistSlides.swift`.
+- Simple editing is the default in Edit. View or Settings, General can show all editing tools on this Mac.

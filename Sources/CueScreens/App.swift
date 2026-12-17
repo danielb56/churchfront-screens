@@ -354,6 +354,7 @@ struct CueScreensCommands: Commands {
         }
         CommandGroup(after: .sidebar) {
             ShowModeMenuItem()
+            EditingToolsToggle()
             Button("Customize Show Mode...") { UIState.shared.customizeShowMode() }
             Button("Looks, Themes and Stage...") { DesignWindow.open() }
                 .keyboardShortcut("l", modifiers: [.command, .shift])

@@ -163,6 +163,15 @@ final class UIState {
         }
     }
 
+    /// A local preference. Two operators sharing a library can use different editing layouts.
+    var allEditingTools = UserDefaults.standard.bool(forKey: "showAllEditingTools") {
+        didSet {
+            UserDefaults.standard.set(allEditingTools, forKey: "showAllEditingTools")
+            fitToShowMode()
+        }
+    }
+    var simpleEditing: Bool { mode == .program && !allEditingTools }
+
     var sidebar: SidebarMode = .playlists          // opens on the playlist
     var presentationID: UUID? {
         didSet {

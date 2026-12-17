@@ -116,6 +116,20 @@ enum DesignSelfTest {
         let big = CGSize(width: 1560, height: 940)
         ui.customizingShow = false
         ui.showMode = false
+        // Use the first service song so this works with different sample libraries.
+        if let pl = store.currentPlaylist,
+           let i = pl.items.firstIndex(where: { item in
+               if case .presentation(let id) = item.kind { return store.presentation(id)?.kind == .song }
+               return false
+           }), case .presentation(let id) = pl.items[i].kind,
+           let slide = store.presentation(id)?.ordered().first {
+            ui.sidebar = .playlists
+            ui.playlistID = pl.id
+            ui.presentationID = id
+            ui.itemIndex = i
+            ui.selectedSlideID = slide.slide.id
+            await capture(MainView(), big, "1-edit-mode-service-slide-selected")
+        }
         ui.sidebar = .library
         await capture(MainView(), big, "1-edit-mode-library")
         ui.showMode = true

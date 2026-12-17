@@ -59,6 +59,7 @@ enum BugfixSelfTest {
             biblePicking(check)
             await versions(check)
             folderSync(check)
+            editingTools(check)
             slideSaving(check)
             videoGoesOn(check)
             itemPanel(check)

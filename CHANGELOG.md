@@ -6,6 +6,7 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 ## Unreleased
 
 ### Added
+- Show all editing tools in View and General settings, remembered on this Mac.
 - Song credits on screen: a song's name and writers, its copyright owner, its CCLI song number and the church's
   license number, on the first slide, the first and last, or every slide. Off until turned on in Settings, General,
   Song credits, where the license and streaming license numbers go. Each screen's look can use the streaming number
