@@ -216,6 +216,8 @@ final class KeyControl {
         if [51, 117].contains(e.keyCode), e.modifierFlags.intersection([.shift, .option, .control]).isEmpty {
             return slideCommand("delete", in: e.window)                                 // Delete, Forward Delete
         }
+        // Keep navigation and group letters local while preparing a service.
+        guard !UIState.shared.simpleEditing else { return false }
         switch e.keyCode {
         case 124, 125, 49, 121: next(); return true                                   // right, down, space, page down
         case 123, 126, 116: live.perform(.previous, source: "key"); return true      // left, up, page up
@@ -408,7 +410,7 @@ enum ItemKeys {
 
     static func step(forward: Bool) {
         let text: NSTextView? = StandardEdit.textResponder
-        guard goesLive(typing: text != nil, editing: UIState.shared.editing) else {
+        guard goesLive(typing: text != nil, editing: UIState.shared.editing || UIState.shared.simpleEditing) else {
             if forward { text?.moveToEndOfDocument(nil) } else { text?.moveToBeginningOfDocument(nil) }
             return
         }

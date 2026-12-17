@@ -39,7 +39,7 @@ struct EditToolbar: View {
                     .foregroundStyle(.white).padding(.horizontal, 12).frame(height: 30)
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.action))
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Add to service")
+            .menuStyle(.button).buttonStyle(.plain).fixedSize().help("Add to service")
             Button { ui.toggleBrowser(.media) } label: {
                 Label("Media", systemImage: "photo").font(Signal.sans(13, .semibold))
                     .foregroundStyle(ui.simpleMediaOpen ? Signal.accent : Signal.ink)

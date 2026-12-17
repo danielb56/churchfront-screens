@@ -249,6 +249,7 @@ extension SlideArea {
     /// The playlist view only when what's open is in it (or nothing is): a
     /// presentation opened from elsewhere, say by the assistant, shows on its own.
     func inPlaylist(_ pl: Playlist) -> Bool {
+        if ui.simpleEditing { return ui.sidebar == .playlists }
         guard let id = ui.presentationID else { return true }
         return pl.items.contains { if case .presentation(let p) = $0.kind { return p == id } else { return false } }
     }
@@ -331,7 +332,7 @@ struct SlideGrid: View {
                 SlideThumb(ps: ps, theme: store.theme(for: p),
                            isLive: isLive(p, ps), isAnnouncement: p.kind == .announcement,
                            isNext: false /* only the live slide is highlighted */, cueTime: times[ps.index], presentationID: p.id,
-                           isSelected: ui.selectedSlideID == ps.slide.id, takesCommands: false)
+                           isSelected: ui.selectedSlideID == ps.slide.id && (!ui.simpleEditing || item == nil || ui.itemIndex == item), takesCommands: false)
                     .id(cellID(ps))
                     .followsLive(p.kind != .announcement && isLive(p, ps) ? live.slide : nil)
                     // Drag onto another slide to move it there; a song moves its whole section.
@@ -393,11 +394,15 @@ struct SlideGrid: View {
         return true
     }
 
-    private func edit(_ p: Presentation) {
-        guard ui.allows(.editSlides),
-              DraftExit.allowSelection(p.id, playlist: ui.playlistID, item: item ?? ui.itemIndex) else { return }
+    private func focusItem(_ p: Presentation) -> Bool {
+        guard DraftExit.allowSelection(p.id, playlist: ui.playlistID, item: item ?? ui.itemIndex) else { return false }
         ui.presentationID = p.id
         if let item { ui.itemIndex = item }
+        return true
+    }
+
+    private func edit(_ p: Presentation) {
+        guard ui.allows(.editSlides), focusItem(p) else { return }
         ui.editing = true
     }
 
@@ -540,13 +545,13 @@ struct SlideGrid: View {
                 PillButton(title: "Edit") { edit(p) }.help("Edit slides")
                 Menu {
                     Button("New slide…") { ui.newSlideAfter = NewSlideRequest(presentationID: p.id, after: nil) }
-                    Button("Rename") { renamingTitle = p.id }
+                    Button("Rename") { if focusItem(p) { renamingTitle = p.id } }
                     if p.kind == .song || !p.arrangements.isEmpty {
                         Button("Arrangement…") { arranging = true }
                     }
                     Menu("Theme") {
                         ThemePicker(presentation: p) { theme in
-                            guard var saved = store.presentation(p.id) else { return }
+                            guard focusItem(p), var saved = store.presentation(p.id) else { return }
                             saved.themeID = theme
                             store.update(saved)
                         }
@@ -632,7 +637,7 @@ struct SlideGrid: View {
             RenamableName(id: p.id, name: p.name, font: Signal.subheading,
                           editing: Binding(get: { renamingTitle == p.id }, set: { renamingTitle = $0 ? p.id : nil }))
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { if renamingTitle != p.id, ui.allows(.editLibrary) { renamingTitle = p.id } }
+                .onTapGesture(count: 2) { if renamingTitle != p.id, ui.allows(.editLibrary), !ui.simpleEditing || focusItem(p) { renamingTitle = p.id } }
                 .help("Name")
         }
     }

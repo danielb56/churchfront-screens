@@ -68,6 +68,7 @@ struct SlidePanel: View {
         if let open = ui.itemPanel, Self.isMedia(open, in: store) { return nil }
         guard let pid = ui.presentationID ?? (ui.simpleEditing ? nil : live.slide?.presentationID), let p = store.shown(pid) else { return nil }
         let o = p.ordered()
+        if ui.simpleEditing && ui.sidebar == .playlists && ui.itemIndex == nil && !ui.editing { return nil }
         if let sid = ui.selectedSlideID, let ps = o.first(where: { $0.slide.id == sid }) { return (p, ps) }
         if ui.simpleEditing && !ui.editing { return nil }
         if let c = live.slide, c.presentationID == pid, o.indices.contains(c.index) { return (p, o[c.index]) }

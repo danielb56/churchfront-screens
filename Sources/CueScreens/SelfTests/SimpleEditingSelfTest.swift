@@ -32,6 +32,14 @@ extension BugfixSelfTest {
         check("editing.fill", placed == [slot.id] && items?.first?.kind == pic.kind && items?.last == end && items?.count == 2)
         check("editing.slotChanged", ServiceItems.insert([pic], into: pl.id, after: nil, filling: slot.id).isEmpty)
         store.editShow { $0.playlists.removeAll { $0.id == pl.id } }
+        let oldLive = Live.shared.slide
+        ItemKeys.step(forward: true)
+        check("editing.noLiveStep", Live.shared.slide == oldLive)
+        let grid = SlideArea()
+        ui.sidebar = .library
+        check("editing.libraryGrid", !grid.inPlaylist(pl))
+        ui.sidebar = .playlists
+        check("editing.serviceGrid", grid.inPlaylist(pl))
         ui.mode = .operate
         check("editing.showIsSeparate", !ui.simpleEditing)
     }

@@ -251,3 +251,5 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   and the slide timer is under Automatic timing. The full editing layout keeps its familiar labels.
 - Stopped duration timers and idle video playheads no longer refresh their views repeatedly.
   Clocks showing whole seconds redraw once per second. Running timers and cue checks retain quarter-second precision.
+- In simple Edit, arrows, Space and group letters leave the live slide alone. Emergency clear keys still work.
+  Service shows its own run sheet, Library shows the selected presentation, and only the selected copy is highlighted.

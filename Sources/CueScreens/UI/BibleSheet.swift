@@ -83,7 +83,9 @@ struct BibleSheet: View {
                 .help("Pick book, chapter and verses")
                 .onChange(of: entry) { _, _ in focused = !picking }
                 Spacer()
-                Button("Show now") { make(addToService: false, show: true) }.disabled(!ok)
+                if !UIState.shared.simpleEditing {
+                    Button("Show now") { make(addToService: false, show: true) }.disabled(!ok)
+                }
                 // Opened from the service's +, Return adds to the service; otherwise it makes the slides.
                 Button("Add to service") { make(addToService: true, show: false) }
                     .keyboardShortcut(returnKey(forService)).disabled(!ok)

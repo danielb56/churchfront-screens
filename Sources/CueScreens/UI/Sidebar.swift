@@ -698,9 +698,10 @@ struct Sidebar: View {
 
     /// Opens the Bible window for this service: what is added there goes under the selected item, and each
     /// reading after it under the one before.
-    private func addScripture() {
+    private func addScripture(filling slot: UUID? = nil) {
         guard let pl = currentPlaylist, ui.allows(.editPlaylist), ui.allows(.editLibrary) else { return }
         ServiceItems.scriptureTarget = (pl.id, selectedItem)
+        ServiceItems.scriptureSlot = slot
         ui.showBible = true
     }
 
@@ -800,15 +801,17 @@ struct Sidebar: View {
     }
 
     private func tapItem(_ pl: Playlist, _ i: Int, _ item: PlaylistItem) {
+        if ui.simpleEditing, case .media = item.kind {
+            ServiceItems.openPanel(item.id, in: pl.id)
+            return
+        }
         if case .presentation(let pid) = item.kind, !select(pid, playlist: pl.id, item: i) { return }
         // Another item clicked closes the panel that was open on one.
         if ui.itemPanel != item.id { ui.itemPanel = nil }
         if !item.isPlaceholder { ui.playlistScroll = item.id }   // placeholders aren't in the slide area
         switch item.kind {
         case .presentation: break
-        case .media(let m):
-            if ui.simpleEditing { ServiceItems.openPanel(item.id, in: pl.id) }
-            else { live.perform(.playMedia(m)) }
+        case .media(let m): live.perform(.playMedia(m))
         case .header, .placeholder: break
         }
     }
@@ -820,19 +823,20 @@ struct Sidebar: View {
             HeaderBand(name: Binding(get: { name }, set: { v in editItem(item.id) { $0.kind = .header(v) } }), color: item.color)
         case .placeholder(let name):
             HStack(spacing: 6) {
-            PlaceholderRow(name: Binding(get: { name }, set: { v in editItem(item.id) { $0.kind = .placeholder(v) } })) { ids in
-                // A presentation dropped on a placeholder takes its place.
-                guard let id = ids.first else { return false }
-                editItem(item.id) { $0.kind = .presentation(id) }
-                return true
-            }
-            if ui.simpleEditing {
-                Menu("Fill") {
-                    Button("Song…") { fill(item.id, with: .song) }
-                    Button("Pictures and video…") { fill(item.id, with: .media) }
-                    Button("Slides…") { fill(item.id, with: .slides) }
-                }.menuStyle(.borderlessButton).fixedSize().help("Fill empty slot")
-            }
+                PlaceholderRow(name: Binding(get: { name }, set: { v in editItem(item.id) { $0.kind = .placeholder(v) } })) { ids in
+                    // A presentation dropped on a placeholder takes its place.
+                    guard let id = ids.first else { return false }
+                    editItem(item.id) { $0.kind = .presentation(id) }
+                    return true
+                }
+                if ui.simpleEditing {
+                    Menu("Fill") {
+                        Button("Song…") { fill(item.id, with: .song) }
+                        Button("Scripture…") { addScripture(filling: item.id) }
+                        Button("Pictures and video…") { fill(item.id, with: .media) }
+                        Button("Slides…") { fill(item.id, with: .slides) }
+                    }.menuStyle(.borderlessButton).fixedSize().help("Fill empty slot")
+                }
             }
         case .presentation(let pid):
             let on = isLive(pl, i)
@@ -1225,14 +1229,17 @@ enum ServiceItems {
 
     /// Where the Bible window puts scripture while the Service tab's + has it open: the service, and the item
     /// to go under (nil for the end). The window clears it when it closes.
-    static var scriptureTarget: (playlist: UUID, after: UUID?)?
+    static var scriptureSlot: UUID?
+    static var scriptureTarget: (playlist: UUID, after: UUID?)? {
+        didSet { scriptureSlot = nil }
+    }
 
     /// Puts scripture in the service the + opened the Bible window for, under the target, selects it, and
     /// moves the target onto it so the next reading goes below. The same passage can go in more than once.
     /// Returns the service's name, or nil when the window wasn't opened from a service.
     static func placeScripture(_ presentation: UUID) -> String? {
         guard let t = scriptureTarget, let pl = store.playlist(t.playlist) else { return nil }
-        let placed = insert([PlaylistItem(kind: .presentation(presentation))], into: t.playlist, after: t.after, skipExisting: false)
+        let placed = insert([PlaylistItem(kind: .presentation(presentation))], into: t.playlist, after: t.after, skipExisting: false, filling: scriptureSlot)
         guard let item = placed.last else { return nil }
         scriptureTarget = (t.playlist, item)
         if let i = store.playlist(t.playlist)?.items.firstIndex(where: { $0.id == item }) {

@@ -6,6 +6,7 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 ## Unreleased
 
 ### Added
+- Simple editing keeps slide navigation keys away from the live show, and can fill an empty slot with scripture.
 - Fewer redraws while waiting in Show. Whole-second clocks refresh once per second.
 - Plain labels for animations, automatic timing, slide actions and empty slots in simple Edit.
 - Save, Discard or Cancel before leaving unsaved slides in simple Edit. A duplicate names its new version before Save.
