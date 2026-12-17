@@ -114,6 +114,11 @@ enum Versions {
         nameIfChanged(presentation, in: store).map { "Saves as \($0)" }
     }
 
+    /// A service duplicate still shares its slides until its first change.
+    static func versionHint(_ presentation: UUID) -> String? {
+        nameIfChanged(presentation).map { "Saving creates a separate version called “\($0)”. The original stays unchanged." }
+    }
+
     private static func uses(_ item: PlaylistItem, _ presentation: UUID) -> Bool {
         if case .presentation(let id) = item.kind { return id == presentation }
         return false

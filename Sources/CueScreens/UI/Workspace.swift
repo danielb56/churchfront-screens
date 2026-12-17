@@ -524,6 +524,7 @@ struct ServiceStrip: View {
             .stroke(isLive ? Signal.program : isNext ? Signal.preview.opacity(0.6) : selected ? Signal.accent : .clear, lineWidth: 1))
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
+            guard DraftExit.allow() else { return }
             open(pl, i, p)
             live.perform(.triggerPlaylistItem(playlist: pl.id, item: i, slide: 0))
         }
@@ -532,6 +533,7 @@ struct ServiceStrip: View {
     }
 
     private func open(_ pl: Playlist, _ i: Int, _ p: Presentation) {
+        guard DraftExit.allow() else { return }
         ui.presentationID = p.id; ui.playlistID = pl.id; ui.itemIndex = i; ui.editing = false; ui.playlistScroll = pl.items[i].id
     }
 }
@@ -619,6 +621,7 @@ struct ServiceTimeline: View {
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 // Firing from the service also opens it in the center.
+                                guard DraftExit.allow() else { return }
                                 ui.presentationID = p.id; ui.playlistID = pl.id; ui.itemIndex = i; ui.editing = false; ui.playlistScroll = pl.items[i].id
                                 live.perform(.triggerPlaylistItem(playlist: pl.id, item: i, slide: ps.index))
                             }
@@ -639,6 +642,7 @@ struct ServiceTimeline: View {
         .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(selected ? Signal.accentSoft : Signal.surfaceRaised))
         .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(isLiveItem ? Signal.program : .clear))
         .onTapGesture {
+            guard DraftExit.allow() else { return }
             ui.presentationID = p.id; ui.playlistID = pl.id; ui.itemIndex = i; ui.editing = false; ui.playlistScroll = pl.items[i].id
         }
         .help("Click a slide to go live")

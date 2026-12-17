@@ -130,9 +130,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if live.message != nil { showing.append("a message") }
             let a = NSAlert()
             a.messageText = "Quit Churchfront Screens?"
+            let pending = UIState.shared.simpleEditing && Store.shared.heldSlides != nil
+            let status = pending ? "You’ll be asked about unsaved slides before quitting." : "Your library is saved."
             a.informativeText = showing.isEmpty
-                ? "Your library is saved."
-                : "The screens are showing \(ListFormatter.localizedString(byJoining: showing)), and they'll go dark. Your library is saved."
+                ? status
+                : "The screens are showing \(ListFormatter.localizedString(byJoining: showing)), and they'll go dark. \(status)"
             let cancel = a.addButton(withTitle: "Cancel")
             let quit = a.addButton(withTitle: "Quit")
             cancel.keyEquivalent = "\r"
@@ -144,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             cancel.setAccessibilityLabel("Cancel")
             quit.setAccessibilityLabel("Quit Churchfront Screens")
             NSApp.activate(ignoringOtherApps: true)
-            return a.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+            return a.runModal() == .alertSecondButtonReturn && DraftExit.allow() ? .terminateNow : .terminateCancel
         }
     }
 
@@ -329,7 +331,7 @@ struct CueScreensCommands: Commands {
                 .keyboardShortcut("?", modifiers: [.command])
         }
         CommandGroup(replacing: .appTermination) {
-            Button("Relaunch Churchfront Screens") { ScreensEngineLink.relaunch() }
+            Button("Relaunch Churchfront Screens") { if DraftExit.allow() { ScreensEngineLink.relaunch() } }
                 .keyboardShortcut("q", modifiers: [.command, .option])
             Button("Quit Churchfront Screens") { NSApp.terminate(nil) }
                 .keyboardShortcut("q")

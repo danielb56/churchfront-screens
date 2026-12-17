@@ -61,7 +61,10 @@ enum BugfixSelfTest {
             folderSync(check)
             editingTools(check)
             simpleEditor(check)
+            draftNavigation(check)
+            DraftExit.testChoice = .discard
             slideSaving(check)
+            DraftExit.testChoice = nil
             videoGoesOn(check)
             itemPanel(check)
             keptLists(check)

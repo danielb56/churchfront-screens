@@ -7,7 +7,7 @@ import SwiftUI
 ///
 /// Changes wait across the slides of one presentation: moving to another slide, or adding one, leaves what
 /// is waiting where it is, and Save keeps all of it at once. Leaving the presentation (closing its editor,
-/// opening another, switching to Show mode) without Save lets it all go. A change to anything else (a slide
+/// opening another, switching to Show mode) in simple editing asks first. A change to anything else (a slide
 /// moved, the name, the look) is saved as it is made. So is a new slide, so that it can be worked on, but it
 /// counts as not saved: Revert, or leaving without Save, takes it out again.
 struct HeldSlides: Equatable {
@@ -19,8 +19,72 @@ struct HeldSlides: Equatable {
     /// Every slide Save would keep: the changed ones and the new ones.
     var all: Set<UUID> { Set(slides.keys).union(added) }
 
+    /// A remote update or undo may have removed the presentation or one of its slides.
+    /// A partial save would silently lose the missing slides.
+    func canSave(in p: Presentation) -> Bool {
+        !Store.readOnly && p.id == presentation && all.allSatisfy { Store.place(of: $0, in: p) != nil }
+    }
+
     /// What the Save bar says for this many waiting slides.
     static func label(_ count: Int) -> String { count > 1 ? "\(count) slides not saved" : "Not saved" }
+}
+
+/// Resolve changes before changing the selection. In particular, Save needs the *old* service
+/// item to decide whether to make a separate version, even when both items use the same slides.
+@MainActor
+enum DraftExit {
+    enum Choice { case save, discard, cancel }
+    #if DEBUG
+    static var testChoice: Choice?
+    #endif
+    private static var asking = false
+
+    /// A different slide of the same item keeps the draft open.
+    static func allowSelection(_ presentation: UUID?, playlist: UUID?, item: Int?) -> Bool {
+        let ui = UIState.shared
+        if presentation == ui.presentationID, playlist == ui.playlistID, item == ui.itemIndex { return true }
+        return allow()
+    }
+
+    static func allow() -> Bool {
+        let store = Store.shared
+        guard let held = store.heldSlides, UIState.shared.simpleEditing else { return true }
+        // A remote command cannot answer for the operator or save an item under the wrong name.
+        guard !asking, !Store.connectorActing else { return false }
+        asking = true
+        defer { asking = false }
+        let p = store.presentation(held.presentation)
+        let canSave = p.map { held.canSave(in: $0) } ?? false
+        let title = p?.name ?? "this presentation"
+        let choice = ask(title, held, canSave: canSave)
+        // An open dialog runs a nested event loop. Don't act on a different draft.
+        guard held == store.heldSlides else { return false }
+        switch choice {
+        case .save: return canSave && store.saveHeldSlides()
+        case .discard: store.dropHeldSlides(); return true
+        case .cancel: return false
+        }
+    }
+
+    private static func ask(_ name: String, _ held: HeldSlides, canSave: Bool) -> Choice {
+        #if DEBUG
+        if let testChoice { return testChoice }
+        #endif
+        let alert = NSAlert()
+        alert.messageText = "Save slide changes to “\(name)”?"
+        let count = held.all.count
+        let changes = count == 1 ? "One slide has unsaved changes." : "\(count) slides have unsaved changes."
+        let detail = Versions.versionHint(held.presentation) ?? "Discard removes your unsaved changes."
+        alert.informativeText = canSave ? "\(changes) \(detail)" : "\(changes) The library can’t save these slides. Cancel to keep editing."
+        alert.addButton(withTitle: "Save").isEnabled = canSave
+        alert.addButton(withTitle: "Discard").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: return .save
+        case .alertSecondButtonReturn: return .discard
+        default: return .cancel
+        }
+    }
 }
 
 extension Store {
@@ -63,7 +127,13 @@ extension Store {
         guard let saved = presentation(new.id) else { return }
         let before = shown(saved)
         guard new != before else { return }
-        let held: HeldSlides? = heldSlides?.presentation == new.id ? heldSlides : nil
+        // A grid command on another item is saved independently. A stale editor binding cannot
+        // replace the current draft after the operator has moved to a different presentation.
+        if let held = heldSlides, held.presentation != new.id {
+            if focus == nil { update(new) }
+            return
+        }
+        let held = heldSlides
         let waiting: [UUID: Slide] = held?.slides ?? [:]
         let added: Set<UUID> = held?.added ?? []
         if let s = Self.oneSlideChanged(from: before, to: new), s.id == focus || waiting[s.id] != nil {
@@ -101,9 +171,8 @@ extension Store {
     /// Save: every waiting slide goes into the library. False when nothing was waiting.
     @discardableResult
     func saveHeldSlides() -> Bool {
-        guard let h = heldSlides else { return false }
+        guard let h = heldSlides, var p = presentation(h.presentation), h.canSave(in: p) else { return false }
         heldSlides = nil
-        guard var p = presentation(h.presentation) else { return false }
         var any = false
         for gi in p.groups.indices {
             for si in p.groups[gi].slides.indices {

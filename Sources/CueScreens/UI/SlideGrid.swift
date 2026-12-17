@@ -343,10 +343,9 @@ struct SlideGrid: View {
                                            // that wiggled a few points started a drag and didn't fire.
                                            draggable: !ui.showMode))
                     .modifier(SlideClick(firesOnPress: ui.showMode, doubleClick: ui.simpleEditing ? {
-                        select(p, ps)
-                        edit(p)
+                        if select(p, ps) { edit(p) }
                     } : nil) {
-                        select(p, ps)
+                        guard select(p, ps) else { return }
                         if !ui.simpleEditing && ui.allows(.fireSlides) { trigger(p, ps.index) }
                     })
                     .contextMenu {
@@ -383,16 +382,20 @@ struct SlideGrid: View {
     private func cellID(_ ps: PlaySlide) -> String { item.map { "\($0)-\(ps.id)" } ?? ps.id }
 
     /// A click makes this the presentation (and playlist spot) Copy, Paste and Edit work on.
-    private func select(_ p: Presentation, _ ps: PlaySlide) {
+    @discardableResult
+    private func select(_ p: Presentation, _ ps: PlaySlide) -> Bool {
+        guard DraftExit.allowSelection(p.id, playlist: ui.playlistID, item: item ?? ui.itemIndex) else { return false }
         ui.selectedSlideID = ps.slide.id
         if item != nil {
             ui.presentationID = p.id
             ui.itemIndex = item
         }
+        return true
     }
 
     private func edit(_ p: Presentation) {
-        guard ui.allows(.editSlides) else { return }
+        guard ui.allows(.editSlides),
+              DraftExit.allowSelection(p.id, playlist: ui.playlistID, item: item ?? ui.itemIndex) else { return }
         ui.presentationID = p.id
         if let item { ui.itemIndex = item }
         ui.editing = true

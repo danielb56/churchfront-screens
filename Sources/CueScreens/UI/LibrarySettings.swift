@@ -127,6 +127,7 @@ struct LibrarySettings: View {
         if LibraryLocation.isLibrary(dest) {
             return switchTo(dest, why: "open the library already in \(dest.path) (yours here isn't copied)")
         }
+        guard DraftExit.allow() else { return }
         store.saveNow()
         do {
             try LibraryLocation.copyLibrary(from: store.root, to: dest)
@@ -152,7 +153,7 @@ struct LibrarySettings: View {
         a.informativeText = "Churchfront Screens will relaunch to \(why). The screens go dark for a moment."
         a.addButton(withTitle: "Relaunch")
         a.addButton(withTitle: "Cancel")
-        guard a.runModal() == .alertFirstButtonReturn else { return }
+        guard a.runModal() == .alertFirstButtonReturn, DraftExit.allow() else { return }
         store.saveNow()
         LibraryLocation.set(url)
         LibraryLock.release()

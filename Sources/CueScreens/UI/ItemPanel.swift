@@ -24,6 +24,7 @@ extension ServiceItems {
     static func openPanel(_ item: UUID, in playlist: UUID) -> Bool {
         let ui = UIState.shared
         guard let pl = store.playlist(playlist), let i = pl.items.firstIndex(where: { $0.id == item }), hasPanel(pl.items[i]) else { return false }
+        guard DraftExit.allow() else { return false }
         ui.editing = false
         ui.playlistID = playlist
         if case .presentation(let pid) = pl.items[i].kind {
@@ -50,7 +51,7 @@ extension ServiceItems {
     /// duplicate) goes. False when there is nothing to swap.
     @discardableResult
     static func swap(_ item: UUID, in playlist: UUID, to presentation: UUID) -> Bool {
-        guard store.presentation(presentation) != nil, let pl = store.playlist(playlist),
+        guard DraftExit.allow(), store.presentation(presentation) != nil, let pl = store.playlist(playlist),
               let i = pl.items.firstIndex(where: { $0.id == item }) else { return false }
         guard case .presentation(let old) = pl.items[i].kind, old != presentation else { return false }
         store.editShow { s in
@@ -102,7 +103,7 @@ extension ServiceItems {
     /// Puts an item back as it was before a swap: the item with its id becomes this one again.
     @discardableResult
     static func restore(_ was: PlaylistItem, in playlist: UUID) -> Bool {
-        guard let pl = store.playlist(playlist), let i = pl.items.firstIndex(where: { $0.id == was.id }) else { return false }
+        guard DraftExit.allow(), let pl = store.playlist(playlist), let i = pl.items.firstIndex(where: { $0.id == was.id }) else { return false }
         var before: UUID?
         if case .presentation(let id) = pl.items[i].kind { before = id }
         store.editShow { s in
@@ -210,7 +211,7 @@ enum ScriptureItem {
     /// presentation the item now shows.
     @discardableResult
     static func update(_ item: UUID, in playlist: UUID, to passages: [Bible.Passage], bible: Bible, verseNumbers: Bool) -> UUID? {
-        guard !passages.isEmpty, let found = store.playlist(playlist)?.items.first(where: { $0.id == item }) else { return nil }
+        guard !passages.isEmpty, DraftExit.allow(), let found = store.playlist(playlist)?.items.first(where: { $0.id == item }) else { return nil }
         guard case .presentation(let oldID) = found.kind, let old = store.presentation(oldID) else { return nil }
         var made = bible.presentation(passages, verseNumbers: verseNumbers)
         let wanted = texts(made)

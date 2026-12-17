@@ -163,6 +163,8 @@ final class UIState {
         }
     }
 
+    // Check before changing any focus state, so Cancel leaves both the selection and the draft intact.
+    private var currentSidebar: SidebarMode = .playlists
     /// A local preference. Two operators sharing a library can use different editing layouts.
     var allEditingTools = UserDefaults.standard.bool(forKey: "showAllEditingTools") {
         didSet {
@@ -174,10 +176,23 @@ final class UIState {
     var serviceRequest: AddToService?
     var simpleEditing: Bool { mode == .program && !allEditingTools }
 
-    var sidebar: SidebarMode = .playlists          // opens on the playlist
+    var sidebar: SidebarMode {
+        get { currentSidebar }
+        set {
+            guard newValue == currentSidebar || DraftExit.allow() else { return }
+            currentSidebar = newValue
+        }
+    }
     var presentationID: UUID? {
+        get { currentPresentation }
+        set {
+            if let held = Store.shared.heldSlides, held.presentation != newValue, !DraftExit.allow() { return }
+            currentPresentation = newValue
+        }
+    }
+    private var currentPresentation: UUID? {
         didSet {
-            // Leaving a presentation lets its unsaved slide go.
+            // Full editing retains its original close-without-saving behaviour.
             if let h = Store.shared.heldSlides, h.presentation != presentationID { Store.shared.dropHeldSlides() }
             // A panel open on a service item closes when the window moves to another presentation.
             if let open = itemPanel, let item = Store.shared.playlist(playlistID)?.items.first(where: { $0.id == open }),
@@ -193,14 +208,38 @@ final class UIState {
         }
     }
     var playlistID: UUID? {
+        get { currentPlaylist }
+        set {
+            guard newValue == currentPlaylist || DraftExit.allow() else { return }
+            currentPlaylist = newValue
+        }
+    }
+    private var currentPlaylist: UUID? {
         didSet {
             Live.shared.focusPlaylistID = playlistID
             if playlistID != oldValue { itemPanel = nil }
         }
     }
-    var itemIndex: Int? { didSet { Live.shared.focusItemIndex = itemIndex } }
-    /// The slide editor is open. Closing it lets an unsaved slide go. Opening it closes a service item's panel.
-    var editing = false { didSet { if editing { itemPanel = nil } else { Store.shared.dropHeldSlides() } } }
+    private var currentItem: Int? { didSet { Live.shared.focusItemIndex = currentItem } }
+    var itemIndex: Int? {
+        get { currentItem }
+        set {
+            guard newValue == currentItem || DraftExit.allow() else { return }
+            currentItem = newValue
+        }
+    }
+    /// Reordering the service changes the row number without leaving the item.
+    func followReorderedItem(_ index: Int?) { currentItem = index }
+
+    private var editorOpen = false
+    var editing: Bool {
+        get { editorOpen }
+        set {
+            guard newValue || DraftExit.allow() else { return }
+            editorOpen = newValue
+            if newValue { itemPanel = nil } else { Store.shared.dropHeldSlides() }
+        }
+    }
     /// The service item whose panel is open in the middle of the window, from its pencil: swap it for
     /// another, or go on to edit it (`ItemPanel`).
     var itemPanel: UUID?
@@ -254,7 +293,14 @@ final class UIState {
             }
         }
     }
-    var mode: Mode = Mode.named(UserDefaults.standard.string(forKey: "uiMode") ?? "")
+    var mode: Mode {
+        get { currentMode }
+        set {
+            guard newValue == currentMode || DraftExit.allow() else { return }
+            currentMode = newValue
+        }
+    }
+    private var currentMode: Mode = Mode.named(UserDefaults.standard.string(forKey: "uiMode") ?? "")
         ?? (UserDefaults.standard.bool(forKey: "showMode") ? .operate : .program) {
         didSet {
             UserDefaults.standard.set(mode.rawValue, forKey: "uiMode")

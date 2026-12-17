@@ -101,7 +101,7 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   the library keeps the slide as it was, so the screens and the stream do too. Changes wait across the slides
   of one presentation: moving to another slide, or adding one, leaves them waiting, and Save keeps them all
   at once ("3 slides not saved"). Closing the editor, opening another presentation or switching to Show mode
-  without Save puts them back. A slide added, moved or removed, the name and the look are saved as they are
+  without Save asks first in simple editing. With all editing tools shown, leaving puts them back. A slide added, moved or removed, the name and the look are saved as they are
   made. A duplicate in a service becomes a version of its own when its slide
   is saved, and the words box says so, with the name it will take, before Save is pressed. In the editor's
   header Revert, Save and Close without saving go to a second row when the window is too narrow for them,
@@ -245,3 +245,5 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   Picture and video clicks open editing controls without starting playback.
 - Simple Edit selects without firing. Double-click or Edit opens Slides and All words. Both share slide drafts.
   The editor drawer opens one of Settings, Layers, Notes and Chords at a time.
+- Leaving a slide draft in simple Edit asks before changing the selected service item, closing the editor,
+  switching mode, showing all tools or quitting. Cancel keeps the draft on its original item.

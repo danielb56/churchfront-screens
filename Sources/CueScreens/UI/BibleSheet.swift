@@ -150,7 +150,7 @@ struct BibleSheet: View {
     }
 
     private func make(addToService: Bool, show: Bool) {
-        guard ok, case .success(let passages) = lookup else { return }
+        guard ok, case .success(let passages) = lookup, DraftExit.allow() else { return }
         let p = bible.presentation(passages, verseNumbers: verseNumbers)
         let ui = UIState.shared
         let saved: Presentation

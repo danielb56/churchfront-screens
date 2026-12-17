@@ -287,7 +287,9 @@ final class Live {
         case .wait: break                       // only meaningful inside `run`
         case .showMode(let on):
             let ui = UIState.shared
-            ui.showMode = on ?? !ui.showMode
+            let requested = on ?? !ui.showMode
+            ui.showMode = requested
+            guard ui.showMode == requested else { return }
             // Changing mode opens the slide grid on what is on air, the highlighted row, not the last one browsed
             // (Edit mode opened Build My Life while King of Kings was live).
             if let c = slide, !ui.editing, ui.presentationID != c.presentationID {
@@ -357,7 +359,7 @@ final class Live {
             // watching the live one (Next into the next service item, a remote,
             // a Stream Deck), but never while editing or looking at another.
             let ui = UIState.shared
-            if !ui.editing, ui.presentationID != cue.presentationID,
+            if !ui.editing, !(ui.simpleEditing && store.heldSlides != nil), ui.presentationID != cue.presentationID,
                ui.presentationID == nil || ui.presentationID == slide?.presentationID {
                 ui.presentationID = cue.presentationID
                 if let pl = cue.playlistID { ui.playlistID = pl; ui.itemIndex = cue.itemIndex }
@@ -694,7 +696,7 @@ final class Live {
         let ui = UIState.shared
         let uiIndex = fix(ui.playlistID, ui.itemIndex, presentation: ui.presentationID)
         let focus = fix(focusPlaylistID, focusItemIndex, presentation: focusPresentationID)
-        if uiIndex != ui.itemIndex { ui.itemIndex = uiIndex }      // sets the focus too
+        if uiIndex != ui.itemIndex { ui.followReorderedItem(uiIndex) }      // sets the focus too
         if focus != focusItemIndex { focusItemIndex = focus }
     }
 }

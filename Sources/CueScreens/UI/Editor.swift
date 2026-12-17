@@ -207,7 +207,7 @@ struct EditorView: View {
                     .lineLimit(1).frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
                 headerClose
             }
-            if let hint = Versions.saveHint(presentationID, in: store) {
+            if let hint = Versions.versionHint(presentationID) {
                 Text(hint).font(Signal.sans(12)).foregroundStyle(Signal.inkMuted)
             }
             HStack(spacing: 8) {
@@ -1061,6 +1061,7 @@ struct LyricPasteSheet: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                 Button("Create") {
+                    guard DraftExit.allow() else { return }
                     var p = Presentation(name: name.isEmpty ? "Untitled Song" : name, kind: .song, groups: groups)
                     p.ccli.songNumber = ccli; p.ccli.author = author
                     store.update(p)

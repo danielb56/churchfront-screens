@@ -52,7 +52,7 @@ struct Sidebar: View {
         }
         .confirmationDialog("Delete \(deleting?.name ?? "this playlist")?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Delete playlist", role: .destructive) {
-                if let id = deleting?.id {
+                if let id = deleting?.id, ui.playlistID != id || DraftExit.allow() {
                     store.editShow { $0.playlists.removeAll { $0.id == id } }
                     if ui.playlistID == id { ui.playlistID = nil; ui.itemIndex = nil }
                 }
@@ -77,7 +77,7 @@ struct Sidebar: View {
         .confirmationDialog("Delete \(deletingPresentation?.name ?? "this presentation")?",
                             isPresented: Binding(get: { deletingPresentation != nil }, set: { if !$0 { deletingPresentation = nil } })) {
             Button("Delete", role: .destructive) {
-                if let id = deletingPresentation?.id {
+                if let id = deletingPresentation?.id, ui.presentationID != id || DraftExit.allow() {
                     if ui.presentationID == id { ui.presentationID = nil }
                     store.delete(id)
                 }
@@ -148,13 +148,11 @@ struct Sidebar: View {
             List(selection: Binding<Set<Pick>>(
                 get: { picks },
                 set: { new in
-                    picks = new
-                    guard new.count == 1, let only = new.first,
-                          NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty else { return }
-                    switch only {
-                    case .presentation(let id): select(id, playlist: nil, item: nil)
-                    case .playlist: break
+                    if new.count == 1, case .presentation(let id) = new.first,
+                       NSEvent.modifierFlags.intersection([.command, .shift]).isEmpty {
+                        guard select(id, playlist: nil, item: nil) else { return }
                     }
+                    picks = new
                 })) {
                 // Every playlist built, so any of them can be looked at or run.
                 let playlists = filteredPlaylists
@@ -309,7 +307,7 @@ struct Sidebar: View {
     /// Makes a playlist the one Service and the timeline run, and shows it.
     private func runPlaylist(_ id: UUID) {
         guard ui.playlistID != id || ui.sidebar != .playlists else { return }
-        guard ui.allows(.switchPlaylist) else { return }
+        guard ui.allows(.switchPlaylist), DraftExit.allow() else { return }
         ui.playlistID = id; ui.itemIndex = nil
         ui.sidebar = .playlists
     }
@@ -493,11 +491,14 @@ struct Sidebar: View {
     private func newPresentation(_ kind: PresentationKind) { NewItems.presentation(kind) }
     private func newPlaylist() { NewItems.playlist() }
 
-    func select(_ id: UUID?, playlist: UUID?, item: Int?) {
+    @discardableResult
+    func select(_ id: UUID?, playlist: UUID?, item: Int?) -> Bool {
+        guard DraftExit.allowSelection(id, playlist: playlist ?? ui.playlistID, item: item) else { return false }
         if id != ui.presentationID { ui.editing = false }
         ui.presentationID = id
         ui.playlistID = playlist ?? ui.playlistID
         ui.itemIndex = item
+        return true
     }
 
     // MARK: Playlists
@@ -507,12 +508,12 @@ struct Sidebar: View {
     private var playlists: some View {
         VStack(spacing: 0) {
             ServiceHeader(current: currentPlaylist,
-                          pick: { v in if ui.allows(.switchPlaylist) { ui.playlistID = v; ui.itemIndex = nil } })
+                          pick: { v in if ui.allows(.switchPlaylist), DraftExit.allow() { ui.playlistID = v; ui.itemIndex = nil } })
                 .showGate(.switchPlaylist, compact: true)
                 .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 14)   // room to breathe
             if ui.playlistBinOpen {
                 PlaylistBin(current: currentPlaylist?.id,
-                            pick: { v in if ui.allows(.switchPlaylist) { ui.playlistID = v; ui.itemIndex = nil } },
+                            pick: { v in if ui.allows(.switchPlaylist), DraftExit.allow() { ui.playlistID = v; ui.itemIndex = nil } },
                             addHeader: { editPlaylist { $0.items.append(PlaylistItem(kind: .header("Header"))) } },
                             addPlaceholder: { editPlaylist { $0.items.append(PlaylistItem(kind: .placeholder("Placeholder"))) } },
                             delete: { pl in if ui.allows(.editLibrary) { deleting = pl } })
@@ -572,7 +573,11 @@ struct Sidebar: View {
                                 Button("Duplicate") {
                                     if ui.allows(.editPlaylist), ui.allows(.editLibrary) { ServiceItems.duplicate(item.id, in: pl.id) }
                                 }
-                                Button("Remove from playlist", role: .destructive) { let id = item.id; editPlaylist { $0.items.removeAll { $0.id == id } } }
+                                Button("Remove from playlist", role: .destructive) {
+                                    guard ui.itemIndex != i || DraftExit.allow() else { return }
+                                    let id = item.id
+                                    editPlaylist { $0.items.removeAll { $0.id == id } }
+                                }
                             }
                     }
                     .onMove { from, to in editPlaylist { $0.items.move(fromOffsets: from, toOffset: to) } }
@@ -722,7 +727,8 @@ struct Sidebar: View {
     /// Opens a presentation from the picker in the editor, as the library's own: no service item is selected,
     /// so the change is to the presentation itself, wherever it is used.
     private func editFromLibrary(_ p: Presentation) {
-        guard ui.allows(.editSlides), ui.allows(.editLibrary) else { return }
+        guard ui.allows(.editSlides), ui.allows(.editLibrary),
+              DraftExit.allowSelection(p.id, playlist: ui.playlistID, item: nil) else { return }
         if p.id != ui.presentationID { ui.editing = false }
         ui.itemIndex = nil
         ui.presentationID = p.id
@@ -757,6 +763,7 @@ struct Sidebar: View {
     /// go in when it closes; the rest are made at once. It goes under what the picker last added, if anything.
     private func addNew(_ start: () -> Void) {
         guard let pl = currentPlaylist, ui.allows(.editPlaylist), ui.allows(.editLibrary) else { return }
+        guard DraftExit.allow() else { return }
         adding = (pl.id, lastAdded ?? selectedItem, Set(store.presentations.map(\.id)))
         start()
         if !(ui.showLyricPaste || ui.showBible || ui.showImport) { finishAdding() }
@@ -793,11 +800,12 @@ struct Sidebar: View {
     }
 
     private func tapItem(_ pl: Playlist, _ i: Int, _ item: PlaylistItem) {
+        if case .presentation(let pid) = item.kind, !select(pid, playlist: pl.id, item: i) { return }
         // Another item clicked closes the panel that was open on one.
         if ui.itemPanel != item.id { ui.itemPanel = nil }
         if !item.isPlaceholder { ui.playlistScroll = item.id }   // placeholders aren't in the slide area
         switch item.kind {
-        case .presentation(let pid): select(pid, playlist: pl.id, item: i)
+        case .presentation: break
         case .media(let m):
             if ui.simpleEditing { ServiceItems.openPanel(item.id, in: pl.id) }
             else { live.perform(.playMedia(m)) }
@@ -1193,6 +1201,7 @@ enum NewItems {
         case .scripture: ui.showBible = true; return
         default: break
         }
+        guard DraftExit.allow() else { return }
         let p = blank(kind)
         store.update(p)
         if p.id != ui.presentationID { ui.editing = false }
@@ -1201,7 +1210,7 @@ enum NewItems {
     }
 
     static func playlist() {
-        guard ui.allows(.editLibrary) else { return }
+        guard ui.allows(.editLibrary), DraftExit.allow() else { return }
         let pl = Playlist(name: "Playlist \(store.show.playlists.count + 1)", date: Date())
         store.editShow { $0.playlists.append(pl) }
         ui.playlistID = pl.id; ui.itemIndex = nil
@@ -1280,6 +1289,7 @@ enum ServiceItems {
     static func edit(_ presentation: UUID, in playlist: UUID, at index: Int) -> Bool {
         let ui = UIState.shared
         guard store.presentation(presentation) != nil, ui.allows(.editSlides) else { return false }
+        guard DraftExit.allowSelection(presentation, playlist: playlist, item: index) else { return false }
         if presentation != ui.presentationID { ui.editing = false }
         ui.playlistID = playlist
         ui.presentationID = presentation
@@ -1389,7 +1399,7 @@ struct ServiceAddPicker: View {
 
     /// Moves a presentation to the Trash and out of every service, as the Library's Delete does.
     static func delete(_ p: Presentation) {
-        guard cannotDelete(p) == nil else { return }
+        guard cannotDelete(p) == nil, UIState.shared.presentationID != p.id || DraftExit.allow() else { return }
         let ui = UIState.shared
         if ui.presentationID == p.id { ui.presentationID = nil }
         Store.shared.delete(p.id)
@@ -1661,6 +1671,9 @@ enum LibraryPicks {
         let ui = UIState.shared
         let (pls, ps) = resolve(items)
         let gone = Set(pls.map(\.id))
+        if ps.contains(where: { $0.id == ui.presentationID }) || pls.contains(where: { $0.id == ui.playlistID }) {
+            guard DraftExit.allow() else { return }
+        }
         if !gone.isEmpty {
             store.editShow { $0.playlists.removeAll { gone.contains($0.id) } }
             if let id = ui.playlistID, gone.contains(id) { ui.playlistID = nil; ui.itemIndex = nil }

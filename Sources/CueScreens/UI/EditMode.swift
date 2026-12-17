@@ -110,7 +110,12 @@ struct SlidePanel: View {
                 if !ui.editing && !ui.simpleEditing { HeldSlideBar(slide: sid, presentation: p.id) }
                 words(p, ps)
                 if ui.simpleEditing {
-                    if !ui.editing { HeldSlideBar(slide: sid, presentation: p.id) }
+                    if !ui.editing {
+                        if let hint = Versions.versionHint(p.id) {
+                            Text(hint).font(Signal.sans(12)).foregroundStyle(Signal.inkMuted)
+                        }
+                        HeldSlideBar(slide: sid, presentation: p.id)
+                    }
                     DisclosureGroup("More options") {
                         actions(p, ps)
                         timed(p, ps)
@@ -167,7 +172,7 @@ struct SlidePanel: View {
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised))
                     .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.lineStrong))
                 let moreBoxes: Bool = ps.slide.elements.filter { $0.kind == .text }.count > 1
-                let under: String? = moreBoxes ? "More text boxes are in the editor" : (ui.simpleEditing && ui.editing ? nil : Versions.saveHint(p.id, in: store))
+                let under: String? = moreBoxes ? "More text boxes are in the editor" : (ui.simpleEditing ? nil : Versions.saveHint(p.id, in: store))
                 if let under {
                     Text(under).font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                 }
