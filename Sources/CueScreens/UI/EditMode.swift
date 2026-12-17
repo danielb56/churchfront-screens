@@ -135,15 +135,15 @@ struct SlidePanel: View {
     private func actions(_ p: Presentation, _ ps: PlaySlide) -> some View {
         let sid = ps.slide.id
         return VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Caps("When it goes live")
-                        Spacer()
-                        ByBadge(by: ps.slide.actions.isEmpty ? nil : ps.slide.cuesBy)
-                    }
-                    StepList(actions: Binding(get: { store.shown(p.id).flatMap { slide(sid, in: $0) }?.actions ?? [] },
-                                              set: { new in store.editSlide(sid, in: p.id, held: true) { $0.actions = new } }),
-                             numbered: false, empty: "Nothing extra")
-                }
+            HStack {
+                Caps(ui.simpleEditing ? "Also do this" : "When it goes live")
+                Spacer()
+                ByBadge(by: ps.slide.actions.isEmpty ? nil : ps.slide.cuesBy)
+            }
+            StepList(actions: Binding(get: { store.shown(p.id).flatMap { slide(sid, in: $0) }?.actions ?? [] },
+                                      set: { new in store.editSlide(sid, in: p.id, held: true) { $0.actions = new } }),
+                     numbered: false, empty: "Nothing extra")
+        }
     }
 
     private func slide(_ id: UUID, in p: Presentation) -> Slide? { p.groups.flatMap(\.slides).first { $0.id == id } }
@@ -184,7 +184,7 @@ struct SlidePanel: View {
     @ViewBuilder private func timed(_ p: Presentation, _ ps: PlaySlide) -> some View {
         let sid = ps.slide.id
         VStack(alignment: .leading, spacing: 8) {
-            Caps("Also with this slide")
+            Caps(ui.simpleEditing ? "Automatic timing" : "Also with this slide")
             if let m = ps.slide.media { fact("film", "Media layer plays \(m.name)" + (m.loop ? ", looping" : "")) }
             if let a = ps.slide.audio { fact("music.note", "Plays the sound \(a.name)") }
             HStack(spacing: 8) {

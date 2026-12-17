@@ -9,6 +9,8 @@ extension BugfixSelfTest {
         ui.mode = .program
         ui.allEditingTools = false
         check("editing.simple", ui.simpleEditing && !UIState().allEditingTools)
+        let names = ["Also do this", "Automatic timing", "Empty slot", "Fill empty slot", "Add to service", "Show all editing tools"]
+        check("editing.shortNames", names.allSatisfy(HoverName.fits))
         let savedDock = (ui.browserOff, ui.bottom)
         check("editing.tabs", UIState.SidebarMode.visible == [.playlists, .library])
         check("editing.quiet", !ui.monitorsVisible && !ui.serviceVisible && !ui.browserVisible)

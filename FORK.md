@@ -247,3 +247,5 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   The editor drawer opens one of Settings, Layers, Notes and Chords at a time.
 - Leaving a slide draft in simple Edit asks before changing the selected service item, closing the editor,
   switching mode, showing all tools or quitting. Cancel keeps the draft on its original item.
+- Simple Edit calls builds animations and placeholders empty slots. Slide actions are under Also do this,
+  and the slide timer is under Automatic timing. The full editing layout keeps its familiar labels.

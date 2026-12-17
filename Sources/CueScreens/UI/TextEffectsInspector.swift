@@ -112,36 +112,37 @@ struct TextBuildInspector: View {
     var preview: (() -> Void)? = nil
     /// Hides the None choice and the title when a card around it already says them.
     var embedded = false
+    var simple = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if !embedded {
                 HStack {
-                    Caps("Build")
+                    Caps(simple ? "Animation" : "Build")
                     Spacer()
                     previewButton
                 }
             }
             HStack {
                 Menu {
-                    if !embedded { Button("No build") { animation = nil }; Divider() }
+                    if !embedded { Button(simple ? "No animation" : "No build") { animation = nil }; Divider() }
                     ForEach(TextAnimation.presets, id: \.0) { name, a in Button(name) { animation = a; preview?() } }
                 } label: { Text(title) }
                 .fixedSize()
-                .help("Ready-made builds")
+                .help(simple ? "Ready-made animations" : "Ready-made builds")
                 Spacer()
                 if embedded { previewButton }
             }
             if let a = animation {
                 let b = Binding(get: { animation ?? a }, set: { animation = $0 })
-                Text(a.sentence).font(Signal.bodySm).foregroundStyle(Signal.ink)
+                Text(a.description(simple: simple)).font(Signal.bodySm).foregroundStyle(Signal.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Signal.surfaceRaised))
                 row("When") {
                     Picker("", selection: b.start) { ForEach(TextAnimation.Start.allCases, id: \.self) { Text($0.title).tag($0) } }
                         .pickerStyle(.segmented).labelsHidden()
-                        .help("When the build plays")
+                        .help(simple ? "When the animation plays" : "When the build plays")
                 }
                 row("Comes in") {
                     Picker("", selection: b.unit) { ForEach(TextAnimation.Unit.allCases, id: \.self) { Text($0.title).tag($0) } }.labelsHidden()
@@ -171,8 +172,8 @@ struct TextBuildInspector: View {
                         Slider(value: b.motionSpeed, in: 0.25...3)
                     }
                 }
-                Toggle("Builds out as the slide leaves", isOn: b.buildOut).toggleStyle(.checkbox)
-                    .help("Build out")
+                Toggle(simple ? "Animate as the slide leaves" : "Builds out as the slide leaves", isOn: b.buildOut).toggleStyle(.checkbox)
+                    .help(simple ? "Exit animation" : "Build out")
             }
         }
     }
@@ -180,7 +181,7 @@ struct TextBuildInspector: View {
     @ViewBuilder private var previewButton: some View {
         if animation != nil, let preview {
             Button { preview() } label: { Label("Preview", systemImage: "play.fill") }.font(Signal.sans(11))
-                .help("Play the build")
+                .help(simple ? "Play the animation" : "Play the build")
         }
     }
 
@@ -192,7 +193,7 @@ struct TextBuildInspector: View {
     }
 
     private var title: String {
-        guard let a = animation else { return "No build" }
+        guard let a = animation else { return simple ? "No animation" : "No build" }
         return TextAnimation.presets.first { $0.1 == a }?.0 ?? "Custom"
     }
 
@@ -211,7 +212,9 @@ struct TextBuildInspector: View {
 
 extension TextAnimation {
     /// What the build does, said plainly: "Rises in word by word as the slide goes live, then floats."
-    var sentence: String {
+    var sentence: String { description(simple: false) }
+
+    func description(simple: Bool) -> String {
         let verb: String
         switch effect {
         case .fade: verb = "Fades in"; case .rise: verb = "Rises in"; case .drop: verb = "Drops in"
@@ -239,7 +242,7 @@ extension TextAnimation {
         var s = start == .onClick && unit != .all ? "\(verb) \(when)\(order)" : "\(verb) \(pieces)\(order) \(when)"
         if motion != .none { s += ", then keeps moving (\(motion.title.lowercased()))" }
         s += "."
-        if buildOut { s += " Builds out as the slide leaves." }
+        if buildOut { s += simple ? " Animates as the slide leaves." : " Builds out as the slide leaves." }
         return s
     }
 

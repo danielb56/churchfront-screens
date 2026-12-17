@@ -320,7 +320,7 @@ struct EditorView: View {
                 .help("Loop")
         }
         if p.wrappedValue.kind == .announcement { AdvanceMenu(presentation: p) }
-        PresentationBuildButton(presentation: p, open: $wholeBuildOpen, preview: { previewStart = Date() }).fixedSize()
+        PresentationBuildButton(presentation: p, open: $wholeBuildOpen, preview: { previewStart = Date() }, simple: ui.simpleEditing).fixedSize()
         PresentationTransitionsButton(presentation: p).fixedSize()
     }
 
@@ -1085,6 +1085,8 @@ struct PresentationBuildButton: View {
     var preview: () -> Void
     var store = Store.shared
 
+    var simple = false
+    private var term: String { simple ? "Animation" : "Build" }
     private enum Mode: Hashable { case theme, off, own }
     private var name: String { presentation.kind.title.lowercased() }
     private var base: Theme { store.baseTheme(for: presentation) }
@@ -1112,16 +1114,16 @@ struct PresentationBuildButton: View {
     }
 
     private var label: String {
-        guard let a = store.theme(for: presentation).text.animation else { return "Build: none" }
-        return "Build: \(a.short)"
+        let description = store.theme(for: presentation).text.animation?.short ?? "none"
+        return simple ? "Animation · \(description)" : "Build: \(description)"
     }
 
     var body: some View {
         Button { open.toggle() } label: { Label(label, systemImage: "sparkles") }
-            .help("Build for every slide")
+            .help("\(term) for every slide")
             .popover(isPresented: $open, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Caps("Build for the whole \(name)")
+                    Caps("\(term) for the whole \(name)")
                     Picker("", selection: mode) {
                         Text("Theme's (\(base.name))").tag(Mode.theme)
                         Text("None").tag(Mode.off)
@@ -1129,22 +1131,22 @@ struct PresentationBuildButton: View {
                     }.pickerStyle(.segmented).labelsHidden()
                     switch mode.wrappedValue {
                     case .theme:
-                        Text(base.text.animation.map { "The \(base.name) theme's build. \($0.sentence)" }
-                             ?? "The \(base.name) theme has no build, so the words appear with each slide.")
+                        Text(base.text.animation.map { "The \(base.name) theme's \(term.lowercased()). \($0.description(simple: simple))" }
+                             ?? "The \(base.name) theme has no \(term.lowercased()), so the words appear with each slide.")
                             .font(Signal.bodySm).fixedSize(horizontal: false, vertical: true)
                     case .off:
-                        Text("No build").font(Signal.bodySm).foregroundStyle(Signal.inkMuted)
+                        Text("No \(term.lowercased())").font(Signal.bodySm).foregroundStyle(Signal.inkMuted)
                     case .own:
-                        TextBuildInspector(animation: own, preview: preview, embedded: true)
+                        TextBuildInspector(animation: own, preview: preview, embedded: true, simple: simple)
                     }
                     Divider()
                     if slidesOwn == 0 {
                         Text("Every slide follows this.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                     } else {
-                        Text(slidesOwn == 1 ? "1 slide has its own build." : "\(slidesOwn) slides have their own build.")
+                        Text(slidesOwn == 1 ? "1 slide has its own \(term.lowercased())." : "\(slidesOwn) slides have their own \(term.lowercased()).")
                             .font(Signal.sans(11)).foregroundStyle(Signal.inkMuted)
                         Button("Make every slide follow this") { Self.everySlideFollows($presentation) }
-                            .help("Clear each slide's own build")
+                            .help("Clear each slide's own \(term.lowercased())")
                     }
                 }
                 .padding(14).frame(width: 380)

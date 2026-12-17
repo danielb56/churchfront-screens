@@ -6,6 +6,7 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 ## Unreleased
 
 ### Added
+- Plain labels for animations, automatic timing, slide actions and empty slots in simple Edit.
 - Save, Discard or Cancel before leaving unsaved slides in simple Edit. A duplicate names its new version before Save.
 - Select a slide to change its words. Double-click to open Slides or All words. More options opens the editor drawer.
 - Fill an empty slot from the service list. Edit or swap a picture or video by clicking it.

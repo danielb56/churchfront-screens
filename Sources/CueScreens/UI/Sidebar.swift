@@ -1046,7 +1046,7 @@ struct PlaceholderRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "rectangle.dashed").font(.system(size: 11)).foregroundStyle(Signal.inkSubtle)
-            TextField("Placeholder", text: $name).textFieldStyle(.plain)
+            TextField(UIState.shared.simpleEditing ? "Empty slot" : "Placeholder", text: $name).textFieldStyle(.plain)
                 .font(Signal.sans(13).italic()).foregroundStyle(Signal.inkMuted)
         }
         .padding(.horizontal, 8).frame(height: 26)
@@ -1056,7 +1056,7 @@ struct PlaceholderRow: View {
         .dropDestination(for: String.self) { strings, _ in
             fill(strings.compactMap(UUID.init(uuidString:)).filter { Store.shared.presentation($0) != nil })
         } isTargeted: { targeted = $0 }
-        .help("Placeholder")
+        .help(UIState.shared.simpleEditing ? "Empty slot" : "Placeholder")
     }
 }
 
@@ -1600,7 +1600,7 @@ struct ServiceNamePrompt: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(what == .header ? "Add a header" : "Add a placeholder").font(Brand.font(13, .semibold))
+            Text(what == .header ? "Add a header" : UIState.shared.simpleEditing ? "Add an empty slot" : "Add a placeholder").font(Brand.font(13, .semibold))
             TextField(what == .header ? "Header name" : "What goes here later", text: $name)
                 .textFieldStyle(.roundedBorder).focused($typing)
                 .onSubmit { if !trimmed.isEmpty { add(trimmed) } }

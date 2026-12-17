@@ -18,6 +18,11 @@ extension BugfixSelfTest {
         let names = SimpleEditorTools.Panel.allCases.map(\.rawValue) + SimpleEditorTools.Tab.allCases.map(\.rawValue)
         check("simpleEditor.labels", names.allSatisfy(HoverName.fits))
 
+        var animation = TextAnimation.presets[0].1
+        animation.buildOut = true
+        check("simpleEditor.animationWords", animation.description(simple: true).contains("Animates")
+              && animation.sentence.contains("Builds out"))
+
         // Duplicates share box IDs. An edit in a second box must stay on that slide alone.
         let store = Store.shared
         let original = store.heldSlides
