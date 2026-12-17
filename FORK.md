@@ -239,3 +239,5 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   (`StillFrames.warm`), so a service of large videos doesn't hold the window. A sound keeps its row alone, and
   a missing file shows a warning. `MediaThumb` in `Sources/CueScreens/UI/PlaylistSlides.swift`.
 - Simple editing is the default in Edit. View or Settings, General can show all editing tools on this Mac.
+- Simple Edit leaves Service, Library, the slides and the Slide panel. Media opens separately.
+  The last change can still be undone beside the daily count. Show keeps its own panel choices.

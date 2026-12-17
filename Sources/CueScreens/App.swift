@@ -360,14 +360,17 @@ struct CueScreensCommands: Commands {
                 .keyboardShortcut("l", modifiers: [.command, .shift])
             Button(UIState.shared.monitorsOff ? "Show Program and Next" : "Hide Program and Next") { UIState.shared.monitorsOff.toggle() }
                 .keyboardShortcut("p", modifiers: [.command, .option])
+                .disabled(UIState.shared.simpleEditing)
             Button(UIState.shared.playlistBinOpen ? "Hide Playlists" : "Show Playlists") { UIState.shared.playlistBinOpen.toggle() }
                 .keyboardShortcut("0", modifiers: [.command, .option])
             Button(UIState.shared.serviceOff ? "Show Service" : "Hide Service") { UIState.shared.serviceOff.toggle() }
                 .keyboardShortcut("1", modifiers: [.command, .option])
+                .disabled(UIState.shared.simpleEditing)
             Button("Media Browser") { UIState.shared.toggleBrowser(.media) }
                 .keyboardShortcut("2", modifiers: [.command, .option])
             Button("Audio Browser") { UIState.shared.toggleBrowser(.audio) }
                 .keyboardShortcut("3", modifiers: [.command, .option])
+                .disabled(UIState.shared.simpleEditing)
             Divider()
         }
         CommandMenu("Screens") {

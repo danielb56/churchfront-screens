@@ -17,7 +17,7 @@ struct Sidebar: View {
             GateChips(gates: [.serviceTab, .libraryTab])
 
             // The CueStack panel shares the column, below a switch.
-            if ui.cueStackPanel {
+            if ui.simpleEditing { content } else if ui.cueStackPanel {
                 VSplitView {
                     content.frame(minHeight: 150)
                     CueStackPanel().frame(minHeight: 240, idealHeight: 460)
@@ -28,6 +28,16 @@ struct Sidebar: View {
             }
         }
         .background(Brand.panel)
+        .onChange(of: ui.serviceRequest) { _, request in
+            guard let request else { return }
+            ui.serviceRequest = nil
+            lastAdded = nil
+            switch request {
+            case .pick(let kind): addRequest = kind
+            case .scripture: addScripture()
+            case .files: addNew { ui.showImport = true }
+            }
+        }
         .alert("Rename playlist", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $renameText)
             Button("Rename") {
@@ -582,7 +592,12 @@ struct Sidebar: View {
             } else {
                 Spacer()
             }
-            if ServiceItems.addShows(in: ui.mode, gate: ui.gate(.editPlaylist)) { serviceBar }
+            if !ui.simpleEditing && ServiceItems.addShows(in: ui.mode, gate: ui.gate(.editPlaylist)) { serviceBar }
+        }
+        .background {
+            if ui.simpleEditing {
+                Color.clear.popover(item: $addRequest, arrowEdge: .trailing) { addPopover($0) }
+            }
         }
         .onAppear { if ui.playlistID == nil { ui.playlistID = store.currentPlaylist?.id } }
         // What the + started is put in the service when its sheet closes.

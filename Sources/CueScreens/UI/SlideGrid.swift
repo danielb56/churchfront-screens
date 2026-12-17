@@ -70,7 +70,7 @@ struct SlideSizeBar: View {
 extension SlideSizeBar {
     private func row(_ step: (word: Bool, slider: CGFloat)) -> some View {
         HStack(spacing: 8) {
-            ScreenTransitionsBar(word: step.word)
+            if !ui.simpleEditing { ScreenTransitionsBar(word: step.word) }
             Spacer(minLength: 0)
             Button { ui.thumbSize = max(140, ui.thumbSize - 40) } label: { Image(systemName: "square.grid.3x3").font(.system(size: 10)) }
                 .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Smaller slides")

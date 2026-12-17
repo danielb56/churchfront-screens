@@ -48,7 +48,8 @@ struct EditRail<Top: View>: View {
             ScrollView { top.padding(14).frame(maxWidth: .infinity, alignment: .leading) }
                 .frame(maxHeight: .infinity)
             Hairline()
-            ChangesPanel().frame(height: 260)
+            if UIState.shared.simpleEditing { ChangesPanel(compact: true) }
+            else { ChangesPanel().frame(height: 260) }
         }
         .background(Signal.surface)
     }
@@ -425,6 +426,7 @@ enum TimelineMath {
 // MARK: - Changes
 
 struct ChangesPanel: View {
+    var compact = false
     var store = Store.shared
     @State private var confirm: ChangeEntry?
     @State private var conflicts: [String] = []
@@ -432,6 +434,18 @@ struct ChangesPanel: View {
     var body: some View {
         let today = store.changes.filter { Calendar.current.isDateInToday($0.at) }.reversed()
         VStack(alignment: .leading, spacing: 0) {
+            if compact {
+                HStack {
+                    Text("\(today.count) change\(today.count == 1 ? "" : "s") today")
+                        .foregroundStyle(Signal.inkMuted)
+                    Spacer()
+                    if let latest = today.first(where: { !$0.undone }) {
+                        Button("Undo last") { takeBack(latest) }
+                            .buttonStyle(.borderless).help("Undo last change")
+                    }
+                }
+                .font(Signal.sans(12, .semibold)).padding(12)
+            } else {
             HStack {
                 Caps("Changes today")
                 Spacer()
@@ -449,6 +463,7 @@ struct ChangesPanel: View {
                     }
                 }
             }
+            }
         }
         .alert("Take back \"\(confirm?.name ?? "")\"?", isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {
             Button("Take it back", role: .destructive) { if let c = confirm { store.revert(c) }; confirm = nil }
@@ -456,6 +471,11 @@ struct ChangesPanel: View {
         } message: {
             Text("Later changes also touched \(conflicts.joined(separator: ", ")). Taking this back puts those back as they were before it too. Command-Z undoes this.")
         }
+    }
+
+    private func takeBack(_ e: ChangeEntry) {
+        let c = store.laterChanges(over: e)
+        if c.isEmpty { store.revert(e) } else { conflicts = c; confirm = e }
     }
 
     private func row(_ e: ChangeEntry) -> some View {
@@ -472,10 +492,7 @@ struct ChangesPanel: View {
             if e.undone {
                 Text("Taken back").font(Signal.sans(10)).foregroundStyle(Signal.inkSubtle)
             } else {
-                Button("Undo") {
-                    let c = store.laterChanges(over: e)
-                    if c.isEmpty { store.revert(e) } else { conflicts = c; confirm = e }
-                }
+                Button("Undo") { takeBack(e) }
                 .buttonStyle(.borderless).font(Signal.sans(11, .semibold))
                 .help("Take back this change")
             }

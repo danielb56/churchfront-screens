@@ -122,7 +122,7 @@ final class UIState {
         /// The tabs Show mode leaves. Looks and Canvases are Programmer's.
         @MainActor static var visible: [SidebarMode] {
             allCases.filter { m in
-                if m == .looks || m == .canvases { return UIState.shared.mode == .program }
+                if m == .looks || m == .canvases { return UIState.shared.mode == .program && !UIState.shared.simpleEditing }
                 return UIState.shared.shows(m.gate)
             }
         }
@@ -170,6 +170,8 @@ final class UIState {
             fitToShowMode()
         }
     }
+    var simpleMediaOpen = false
+    var serviceRequest: AddToService?
     var simpleEditing: Bool { mode == .program && !allEditingTools }
 
     var sidebar: SidebarMode = .playlists          // opens on the playlist
@@ -257,7 +259,7 @@ final class UIState {
         didSet {
             UserDefaults.standard.set(mode.rawValue, forKey: "uiMode")
             UserDefaults.standard.set(mode == .operate, forKey: "showMode")
-            if mode != oldValue { SidebarWidth.modeChanged() }
+            if mode != oldValue { simpleMediaOpen = false; SidebarWidth.modeChanged() }
             if mode != .operate { customizingShow = false }
             // Show mode leaves editing behind: the editor closes, on what is on air, and nothing is left half changed.
             if mode == .operate {
@@ -272,7 +274,7 @@ final class UIState {
                 }
             }
             // Programmer opens its drawer on the macros the first time, so dragging them onto slides is in reach.
-            if mode == .program && !UserDefaults.standard.bool(forKey: "programmerDockSeeded") {
+            if mode == .program && !simpleEditing && !UserDefaults.standard.bool(forKey: "programmerDockSeeded") {
                 UserDefaults.standard.set(true, forKey: "programmerDockSeeded")
                 bottom = .macros; browserOff = false
             }
@@ -381,7 +383,7 @@ final class UIState {
     var monitorsOff: Bool = UserDefaults.standard.object(forKey: "monitorsOff") as? Bool ?? true {   // off by default
         didSet { UserDefaults.standard.set(monitorsOff, forKey: "monitorsOff") }
     }
-    var monitorsVisible: Bool { !monitorsOff && shows(.monitors) }
+    var monitorsVisible: Bool { !simpleEditing && !monitorsOff && shows(.monitors) }
     /// The operator's choice to hide the service rail or the media and audio browser, kept between launches.
     var serviceOff: Bool = UserDefaults.standard.object(forKey: "serviceOff") as? Bool ?? true {   // off by default
         didSet { UserDefaults.standard.set(serviceOff, forKey: "serviceOff") }
@@ -389,14 +391,15 @@ final class UIState {
     var browserOff: Bool = UserDefaults.standard.object(forKey: "browserOff") as? Bool ?? true {   // off by default
         didSet { UserDefaults.standard.set(browserOff, forKey: "browserOff") }
     }
-    var serviceVisible: Bool { !serviceOff }
+    var serviceVisible: Bool { !simpleEditing && !serviceOff }
     /// The playlists bin under the service header, open or closed, kept between launches.
     var playlistBinOpen: Bool = UserDefaults.standard.bool(forKey: "playlistBinOpen") {
         didSet { UserDefaults.standard.set(playlistBinOpen, forKey: "playlistBinOpen") }
     }
-    var browserVisible: Bool { !browserOff && shows(.bottomDock) }
+    var browserVisible: Bool { simpleEditing ? simpleMediaOpen : !browserOff && shows(.bottomDock) }
     /// The Media or Audio button: opens the browser on it, or closes the browser when it's already showing it.
     func toggleBrowser(_ b: Bottom) {
+        if simpleEditing { if b == .media { simpleMediaOpen.toggle() }; return }
         if browserVisible && bottom == b { browserOff = true } else { bottom = b; browserOff = false }
     }
     static let monitorMin = 110.0

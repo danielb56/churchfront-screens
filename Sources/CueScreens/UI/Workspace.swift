@@ -15,10 +15,10 @@ struct MainView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Toolbar()
+            if ui.simpleEditing { EditToolbar() } else { Toolbar() }
             Hairline()
             // What runs by itself, in reach everywhere but Engineer (which is only the I/O).
-            if ui.mode != .engineer && !ui.customizingShow { ClockStrip() }
+            if !ui.simpleEditing && ui.mode != .engineer && !ui.customizingShow { ClockStrip() }
             CustomizeShowBanner()
             if ui.mode == .engineer {
                 EngineerWorkspace()
@@ -59,7 +59,7 @@ struct MainView: View {
                         if ui.browserVisible {   // Show mode hides the media and audio browser unless the church opens it
                             ResizeHandle(value: $ui.dockHeight, range: UIState.dockMin...max(UIState.dockMin, total - monitors - 140),
                                          reset: UIState.dockDefault, growsDown: false)
-                            BottomDock().frame(height: CGFloat(dock)).showGate(.bottomDock)
+                            Group { if ui.simpleEditing { MediaPane() } else { BottomDock() } }.frame(height: CGFloat(dock)).showGate(.bottomDock)
                         }
                     }
                 }
@@ -69,7 +69,9 @@ struct MainView: View {
                 // One column for both (a real container: a Group would hand its frame to each, and make
                 // two columns of them), so its width stays where it was dragged when the mode changes.
                 ZStack {
-                    if ui.mode == .program && !ui.customizingShow { ProgrammerInspector() } else { Inspector() }
+                    if ui.simpleEditing { EditRail { SlidePanel() } }
+                    else if ui.mode == .program && !ui.customizingShow { ProgrammerInspector() }
+                    else { Inspector() }
                 }
                 .frame(minWidth: SidebarWidth.inspectorMinimum, idealWidth: 320, maxWidth: .infinity)
                 .layoutPriority(0)
