@@ -412,6 +412,12 @@ struct ThemeEditor: View {
                 GridRow { number("X", $theme.textBox.x); number("Y", $theme.textBox.y) }
                 GridRow { number("Width", $theme.textBox.w); number("Height", $theme.textBox.h) }
             }
+            // Where a reading's reference line goes with this theme: a corner, or the verse's last line.
+            Picker("Scripture reference", selection: Binding(get: { theme.reference ?? .bottomLeft }, set: { theme.reference = $0 })) {
+                ForEach(ReferencePlace.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .font(Signal.bodySm)
         }
     }
 

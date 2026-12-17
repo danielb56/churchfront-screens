@@ -11,10 +11,16 @@ All notable changes to Churchfront Screens are recorded here. The format follows
   Song credits, where the license and streaming license numbers go. Each screen's look can use the streaming number
   or leave credits out; a screen with the words as a lower third puts a bottom credit at the top.
 - The song editor's Credits button edits a song's writers, copyright owner, year and CCLI song number.
+- A picture or video item in a service shows a thumbnail under its name in the run sheet, the size of the slides
+  around it. A click on it plays the item. A video's still frame is read off the main thread.
 
 ### Changed
 - The operator windows and phone remote use the HSHW OLED black theme. Slides keep their own colours and typefaces.
 - The library now looks up presentations by ID through an index, avoiding repeated scans of large libraries.
+- A scripture slide's reference line ("John 3:16 KJV") is drawn small in the bottom left corner, clear of the verse,
+  where it was the verse's last line. Each theme chooses the place (Design, Themes, Text box, Scripture reference:
+  a corner, or with the verse as before), so a stream layout can keep it out of a camera's corner. The slides
+  themselves are stored as they were. A lower third keeps the reference with the verse.
 
 ### Fixed
 - Editing words on the canvas keeps the slide's own wrapping, sizing, colours and effects visible while typing.

@@ -232,7 +232,8 @@ struct OverlaySlideCanvas: View {
                 if let m = theme.media { OverlayMediaView(media: m) }
             }
             if let bg = slide.background { bg.color }
-            ForEach(slide.elements.filter { !(videosBehind && $0.kind == .media && $0.media?.kind == .video) }) { e in
+            // As `SlideCanvas` draws it: a scripture slide's reference line goes where the theme puts it.
+            ForEach(ScriptureReference.elements(slide, theme: theme).filter { !(videosBehind && $0.kind == .media && $0.media?.kind == .video) }) { e in
                 ElementView(element: e, theme: theme, live: true)   // live: object fills show their source
             }
         }
@@ -303,6 +304,26 @@ final class StillFrames {
         let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         cache[m.path] = img
         return img
+    }
+
+    /// Reads a video's still off the main thread and keeps it. A thumbnail asks for this before it draws, so a
+    /// service's videos (which can be gigabytes, on a file server or a cloud drive) don't hold the window
+    /// while each file is opened.
+    func warm(_ m: MediaRef) async {
+        guard m.kind == .video, cache[m.path] == nil, !failed.contains(m.path) else { return }
+        let url = m.url
+        let frame = await Task.detached(priority: .utility) { () -> CGImage? in
+            let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            gen.appliesPreferredTrackTransform = true
+            gen.maximumSize = CGSize(width: canvasSize.width * 2, height: canvasSize.height * 2)
+            return (try? gen.copyCGImage(at: CMTime(seconds: 0.5, preferredTimescale: 600), actualTime: nil))
+                ?? (try? gen.copyCGImage(at: .zero, actualTime: nil))
+        }.value
+        if let frame {
+            cache[m.path] = NSImage(cgImage: frame, size: NSSize(width: frame.width, height: frame.height))
+        } else {
+            failed.insert(m.path)
+        }
     }
 }
 

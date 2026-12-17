@@ -82,7 +82,9 @@ enum AssistantTools {
                   "background": ["type": "string", "description": "#RRGGBB, or #00000000 to sit over the media layer"],
                   "background_media": ["type": "string", "description": "Path of an image or video in the media bin, or empty to remove"],
                   "text_box": ["type": "object", "properties": ["x": int, "y": int, "w": int, "h": int],
-                               "description": "Where text sits on the 1920 by 1080 canvas"]],
+                               "description": "Where text sits on the 1920 by 1080 canvas"],
+                  "reference": ["type": "string", "enum": ["bottom_left", "bottom_right", "top_left", "top_right", "with_verse"],
+                                "description": "Where a scripture slide's reference line (John 3:16 KJV) is drawn: small in a corner, clear of the verse, or with the verse as its last line. Bottom left when never set."]],
                  ["name"]),
             tool("generate_graphic", "Make an image with OpenAI (sermon title art, a worship background, an announcement graphic). It is added to the media bin. Describe the look in detail, and say whether text should be in the image; for backgrounds behind lyrics ask for no text and calm, low contrast areas.",
                  ["prompt": str, "name": ["type": "string", "description": "Short file name"],
@@ -820,6 +822,12 @@ enum AssistantTools {
         if let box = input["text_box"] as? [String: Any] {
             t.textBox = Box(x: box["x"] as? Double ?? t.textBox.x, y: box["y"] as? Double ?? t.textBox.y,
                             w: box["w"] as? Double ?? t.textBox.w, h: box["h"] as? Double ?? t.textBox.h)
+        }
+        if let r = input["reference"] as? String {
+            let places: [String: ReferencePlace] = ["bottom_left": .bottomLeft, "bottom_right": .bottomRight, "top_left": .topLeft,
+                                                    "top_right": .topRight, "with_verse": .withVerse]
+            guard let place = places[r] else { throw ToolError(message: "reference is one of \(places.keys.sorted().joined(separator: ", ")).") }
+            t.reference = place
         }
         let saved = t
         store.editShow { s in

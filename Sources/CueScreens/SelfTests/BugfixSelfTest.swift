@@ -65,6 +65,8 @@ enum BugfixSelfTest {
             songCredits(check)
             plainWords(check)
             operatorDisplaySpared(check)
+            scriptureReference(check)
+            mediaPreviews(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {

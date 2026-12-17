@@ -578,6 +578,7 @@ struct Theme: Codable, Hashable, Identifiable {
     var textBox: Box = .safe
     var background: RGBA = .black
     var media: MediaRef? = nil           // theme background image or loop
+    var reference: ReferencePlace? = nil // where a scripture slide's reference line is drawn; nil is the bottom left
 
     init(id: UUID = UUID(), name: String, text: TextStyle = TextStyle(), textBox: Box = .safe, background: RGBA = .black, media: MediaRef? = nil) {
         self.id = id; self.name = name; self.text = text; self.textBox = textBox; self.background = background; self.media = media
@@ -591,6 +592,7 @@ struct Theme: Codable, Hashable, Identifiable {
         textBox = (try? c.decode(Box.self, forKey: .textBox)) ?? .safe
         background = (try? c.decode(RGBA.self, forKey: .background)) ?? .black
         media = try? c.decode(MediaRef.self, forKey: .media)
+        reference = try? c.decode(ReferencePlace.self, forKey: .reference)
     }
 }
 

@@ -105,14 +105,74 @@ struct PlaylistSlides: View {
         case .placeholder:
             EmptyView()
         case .media(let m):
-            HStack(spacing: 8) {
-                Image(systemName: m.kind == .audio ? "waveform" : Sidebar.icon(m.kind)).foregroundStyle(Signal.inkMuted)
-                Text(m.name).font(Signal.sans(13, .semibold))
-                Spacer()
-                PillButton(title: "Play", quiet: true, height: 24) { live.perform(.playMedia(m)) }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: m.kind == .audio ? "waveform" : Sidebar.icon(m.kind)).foregroundStyle(Signal.inkMuted)
+                    Text(m.name).font(Signal.sans(13, .semibold))
+                    Spacer()
+                    PillButton(title: "Play", quiet: true, height: 24) { live.perform(.playMedia(m)) }
+                }
+                .padding(.horizontal, 14).frame(minHeight: 40)
+                if MediaThumb.shows(m.kind) {
+                    // The picture or video itself, in the slide grid's own columns so it is the size of the
+                    // slides around it. A click plays it, as a click on a slide shows the slide.
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: ui.thumbSize), spacing: 14)], spacing: 16) {
+                        MediaThumb(media: m, isLive: live.media?.path == m.path) {
+                            if ui.allows(.fireSlides) { live.perform(.playMedia(m)) }
+                        }
+                    }
+                    .padding(.horizontal, 14).padding(.bottom, 14)
+                }
             }
-            .padding(.horizontal, 14).frame(minHeight: 40)
             .overlay(alignment: .bottom) { Hairline() }
+        }
+    }
+}
+
+/// A service's picture or video as a thumbnail, drawn as a slide's is, so a run sheet shows what each item
+/// looks like and not only its file's name. A video is its still frame, read off the main thread first.
+struct MediaThumb: View {
+    var media: MediaRef
+    var isLive: Bool
+    var play: () -> Void
+    @State private var hovering = false
+    @State private var stillReady = false
+
+    /// Everything that has a picture gets a thumbnail. A sound has none.
+    static func shows(_ kind: MediaKind) -> Bool { kind != .audio }
+
+    var body: some View {
+        let missing = MediaCheck.isMissing(media)
+        CanvasFit(transparent: true) {
+            if missing || (media.kind == .video && !stillReady) {
+                Color(white: 0.08)
+            } else {
+                SlideMediaStill(media: media)
+            }
+        }
+        .aspectRatio(16 / 9, contentMode: .fit)
+        .overlay {
+            if missing {
+                Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 22)).foregroundStyle(Signal.warning)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if !missing, media.kind == .video {
+                Image(systemName: "film").font(.system(size: 9)).foregroundStyle(.white.opacity(0.8)).padding(5)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .overlay(RoundedRectangle(cornerRadius: 5)
+            .stroke(isLive ? Signal.program : (hovering ? Signal.lineStrong : Signal.line), lineWidth: isLive ? 2 : 1)
+            .padding(-2))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture { play() }
+        .help(missing ? "Missing file" : "Play")
+        .task(id: media.path) {
+            guard media.kind == .video, !missing else { return }
+            await StillFrames.shared.warm(media)
+            stillReady = true
         }
     }
 }

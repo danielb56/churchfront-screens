@@ -221,3 +221,16 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   sets how plain text, ChordPro and Planning Center song imports split stanzas into slides, and sets the
   starting choice in the paste-lyrics sheet. The connector reads and sets it with the `app` tool's
   preferences (`import_lines_per_slide`).
+- A reading's reference sits in a corner. A scripture slide keeps its reference ("John 3:16 KJV") as the last
+  line of its words, and on screen that line is drawn small in the bottom left corner with the verse stopping
+  short of it. A theme chooses another corner, or the verse's last line as before (Design, Themes, Text box,
+  Scripture reference; the connector's `set_theme` takes `reference`), so each screen's look places it: a
+  stream layout with a camera box bottom left puts it bottom right. Only a slide whose last line is its own
+  label, with or without a translation's short name, is drawn this way, and a lower third keeps the
+  reference with the verse. `Sources/CueScreens/Render/ScriptureReference.swift`.
+- A service's pictures and videos show what they are. In the run sheet (the service's slides in one scroll) a
+  picture or video item had only its file's name; it now has a thumbnail under the name, in the slide grid's
+  own columns so it is the size of the slides around it, outlined while it is on screen. A click plays it, as
+  Play does, under Show mode's lock for firing slides. A video's still frame is read off the main thread
+  (`StillFrames.warm`), so a service of large videos doesn't hold the window. A sound keeps its row alone, and
+  a missing file shows a warning. `MediaThumb` in `Sources/CueScreens/UI/PlaylistSlides.swift`.

@@ -516,7 +516,8 @@ struct SlideCanvas: View {
                 if let m = theme.media { MediaLayerView(media: m, usesLivePlayer: false) }
             }
             if let bg = slide.background { bg.color }    // this slide's own color
-            ForEach(slide.elements) { e in ElementView(element: e, theme: theme, live: live) }
+            // A scripture slide's reference line is drawn apart from its verse, where the theme puts it.
+            ForEach(ScriptureReference.elements(slide, theme: theme)) { e in ElementView(element: e, theme: theme, live: live) }
         }
         .frame(width: canvasSize.width, height: canvasSize.height, alignment: .topLeading)
     }
