@@ -12,17 +12,19 @@ struct RichTextEditor: NSViewRepresentable {
     var fontSize: CGFloat = 15
     var textColor: NSColor = .white
     var centered = false
-    /// Typing on the slide looks like the slide: the box's weight, italic, alignment, line spacing and
-    /// vertical position. nil keeps the plain editor look.
+    /// The inherited weight determines whether Command-B adds or removes bold.
     var weight: Int? = nil
     var italic = false
     var align: NSTextAlignment? = nil
     var lineSpacing: CGFloat = 0
-    var vAlign: VAlign? = nil
     /// Takes the keyboard as soon as it appears (typing on the slide).
     var autoFocus = false
     /// Called when typing ends (Esc, or the words lose the keyboard), so the slide drops out of typing.
     var onEnd: (() -> Void)? = nil
+
+    var slideLayout: SlideTextLayout? = nil
+    var canvasScale: CGFloat = 1
+    var entryPoint: CGPoint? = nil
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: RichTextEditor
@@ -36,7 +38,8 @@ struct RichTextEditor: NSViewRepresentable {
             let fitted = RichText.reconcile(RichText.fit(old, to: parent.text), to: new)
             parent.text = new
             parent.spans = (fitted?.isEmpty ?? true) || fitted?.allSatisfy({ $0.look.isPlain }) == true ? nil : fitted
-            restyle(tv)
+            if parent.slideLayout == nil { restyle(tv) }
+            tv.needsDisplay = true
         }
 
         func textDidEndEditing(_ n: Notification) {
@@ -44,6 +47,12 @@ struct RichTextEditor: NSViewRepresentable {
         }
 
         func textView(_ tv: NSTextView, doCommandBy sel: Selector) -> Bool {
+            if let layout = parent.slideLayout, !tv.hasMarkedText(),
+               sel == #selector(NSResponder.moveUp(_:)) || sel == #selector(NSResponder.moveDown(_:)) {
+                let next = layout.vertical(tv.selectedRange().location, down: sel == #selector(NSResponder.moveDown(_:)))
+                tv.setSelectedRange(NSRange(location: min(next, tv.string.utf16.count), length: 0))
+                return true
+            }
             if sel == #selector(NSResponder.cancelOperation(_:)), let end = parent.onEnd {
                 tv.window?.makeFirstResponder(nil); end(); return true
             }
@@ -52,6 +61,7 @@ struct RichTextEditor: NSViewRepresentable {
 
         func textViewDidChangeSelection(_ n: Notification) {
             guard !applying, let tv = n.object as? NSTextView else { return }
+            tv.needsDisplay = true
             let r = tv.selectedRange()
             if r != parent.selection { DispatchQueue.main.async { self.parent.selection = r } }
         }
@@ -59,21 +69,11 @@ struct RichTextEditor: NSViewRepresentable {
         func restyle(_ tv: NSTextView) {
             applying = true
             let sel = tv.selectedRange()
-            tv.textStorage?.setAttributedString(parent.shown)
-            place(tv)
+            if parent.slideLayout != nil { tv.string = parent.text }
+            else { tv.textStorage?.setAttributedString(parent.shown) }
             tv.setSelectedRange(NSRange(location: min(sel.location, (tv.string as NSString).length), length: 0))
             if sel.length > 0, sel.location + sel.length <= (tv.string as NSString).length { tv.setSelectedRange(sel) }
             applying = false
-        }
-
-        /// Sits the words top, middle or bottom in the box, as the slide does.
-        func place(_ tv: NSTextView) {
-            guard let v = parent.vAlign, let lm = tv.layoutManager, let tc = tv.textContainer, let sv = tv.enclosingScrollView else { return }
-            lm.ensureLayout(for: tc)
-            let used = lm.usedRect(for: tc).height
-            let room = sv.contentSize.height - used
-            let top: CGFloat = v == .top ? 4 : (v == .bottom ? max(4, room - 4) : max(4, room / 2))
-            if abs(tv.textContainerInset.height - top) > 0.5 { tv.textContainerInset = NSSize(width: 4, height: top) }
         }
 
         /// Command-B, I and U on the selection.
@@ -83,17 +83,89 @@ struct RichTextEditor: NSViewRepresentable {
             let now = RichText.common(parent.spans, text: parent.text, range: range)
             parent.spans = RichText.apply(parent.spans, text: parent.text, range: range) { l in
                 switch key {
-                case "b": l.bold = now.bold == true ? nil : true
+                case "b":
+                    let weight = parent.weight ?? 400
+                    l.bold = RichText.bold(!(now.bold ?? (weight >= 600)), boxWeight: weight)
                 case "i": l.italic = now.italic == true ? nil : true
                 default: l.underline = now.underline == true ? nil : true
                 }
             }
-            restyle(tv)
+            if parent.slideLayout == nil { restyle(tv) }
         }
     }
 
     final class TextView: NSTextView {
         weak var owner: Coordinator?
+        private var anchor = 0
+        private var placed = false
+
+        func placeInitialSelection() {
+            guard !placed, window?.firstResponder === self, let parent = owner?.parent else { return }
+            if let point = parent.entryPoint {
+                guard let layout = parent.slideLayout, !layout.cells.isEmpty || string.isEmpty else { return }
+                placed = true
+                setSelectedRange(NSRange(location: min(string.utf16.count, layout.index(at: point)), length: 0))
+            } else {
+                placed = true
+                selectAll(nil)
+            }
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            guard let parent = owner?.parent, let layout = parent.slideLayout else { super.draw(dirtyRect); return }
+            let s = parent.canvasScale
+            let selection = selectedRange()
+            if selection.length == 0 {
+                let r = layout.caret(selection.location)
+                let bar = CGRect(x: r.minX * s - 1, y: r.minY * s, width: 2, height: r.height * s)
+                NSColor.black.withAlphaComponent(0.8).setFill()
+                bar.insetBy(dx: -0.75, dy: 0).fill()
+                NSColor.white.setFill()
+                bar.fill()
+            } else {
+                NSColor.selectedTextBackgroundColor.withAlphaComponent(0.35).setFill()
+                for cell in layout.cells where NSIntersectionRange(cell.range, selection).length > 0 {
+                    cell.rect.applying(CGAffineTransform(scaleX: s, y: s)).fill()
+                }
+            }
+        }
+
+        private func offset(_ event: NSEvent) -> Int? {
+            guard let parent = owner?.parent, let layout = parent.slideLayout, parent.canvasScale > 0 else { return nil }
+            let point = convert(event.locationInWindow, from: nil)
+            return min(string.utf16.count, layout.index(at: CGPoint(x: point.x / parent.canvasScale, y: point.y / parent.canvasScale)))
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let i = offset(event) else { super.mouseDown(with: event); return }
+            placed = true
+            window?.makeFirstResponder(self)
+            if event.modifierFlags.contains(.shift) {
+                let range = selectedRange()
+                anchor = i < range.location ? NSMaxRange(range) : range.location
+                extend(to: i)
+            } else {
+                anchor = i
+                setSelectedRange(NSRange(location: i, length: 0))
+                if event.clickCount == 2 { selectWord(nil) }
+                if event.clickCount >= 3 { selectParagraph(nil) }
+            }
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let i = offset(event) else { super.mouseDragged(with: event); return }
+            extend(to: i)
+        }
+
+        private func extend(to index: Int) {
+            anchor = min(string.utf16.count, anchor)
+            setSelectedRange(NSRange(location: min(anchor, index), length: abs(index - anchor)))
+        }
+
+        override func scrollRangeToVisible(_ range: NSRange) {
+            if owner?.parent.slideLayout == nil { super.scrollRangeToVisible(range) }
+        }
+
         override func performKeyEquivalent(with e: NSEvent) -> Bool {
             if e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, let k = e.charactersIgnoringModifiers?.lowercased(),
                ["b", "i", "u"].contains(k), window?.firstResponder === self, let owner {
@@ -108,7 +180,7 @@ struct RichTextEditor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
+        scroll.hasVerticalScroller = slideLayout == nil
         scroll.drawsBackground = false
         let tv = TextView()
         tv.owner = context.coordinator
@@ -119,25 +191,32 @@ struct RichTextEditor: NSViewRepresentable {
         tv.isAutomaticDashSubstitutionEnabled = false
         tv.delegate = context.coordinator
         tv.textContainerInset = NSSize(width: 4, height: 6)
-        tv.isVerticallyResizable = true
-        tv.autoresizingMask = [.width]
+        tv.isVerticallyResizable = slideLayout == nil
+        tv.autoresizingMask = slideLayout == nil ? [.width] : [.width, .height]
+        if slideLayout != nil {
+            tv.frame = scroll.contentView.bounds
+            tv.textContainerInset = .zero
+            tv.focusRingType = .none
+        }
         tv.textContainer?.widthTracksTextView = true
-        tv.insertionPointColor = textColor
+        tv.insertionPointColor = slideLayout == nil ? textColor : .clear
         scroll.documentView = tv
         context.coordinator.restyle(tv)
         if autoFocus {
-            DispatchQueue.main.async { tv.window?.makeFirstResponder(tv); tv.selectAll(nil) }
+            DispatchQueue.main.async { tv.window?.makeFirstResponder(tv); tv.placeInitialSelection() }
         }
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
-        guard let tv = scroll.documentView as? NSTextView else { return }
-        if tv.string != text || !(tv.textStorage?.isEqual(to: shown) ?? true) {
+        guard let tv = scroll.documentView as? TextView else { return }
+        if slideLayout != nil {
+            if entryPoint != nil { tv.placeInitialSelection() }
+            if tv.string != text && !tv.hasMarkedText() { context.coordinator.restyle(tv) }
+            tv.needsDisplay = true
+        } else if tv.string != text || !(tv.textStorage?.isEqual(to: shown) ?? true) {
             context.coordinator.restyle(tv)
-        } else {
-            context.coordinator.place(tv)
         }
     }
 

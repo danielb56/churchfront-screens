@@ -147,7 +147,7 @@ struct StyledText: View {
     }
 
     /// The runs to draw, live tokens filled and capitals applied.
-    private func runs(now: Date?) -> [TextSpan] {
+    func runs(now: Date?) -> [TextSpan] {
         let fitted = RichText.fit(spans ?? [TextSpan(text: text)], to: text)
         let filled = fitted.map { sp in
             var sp = sp

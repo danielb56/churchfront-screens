@@ -16,6 +16,7 @@ enum DesignSelfTest {
         let wasShowMode = ui.showMode
         let savedProfile = store.show.showProfile
 
+        for (key, passed) in await InlineSelfTest.run(dir) { r[key] = passed }
         r["brand_mark"] = HSHWBrand.mark?.isValid == true
         for family in ["Manrope", "Fraunces"] {
             r["brand_" + family] = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: 14)?.familyName == family

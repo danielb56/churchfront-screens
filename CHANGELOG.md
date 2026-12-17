@@ -17,6 +17,7 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 - The library now looks up presentations by ID through an index, avoiding repeated scans of large libraries.
 
 ### Fixed
+- Editing words on the canvas keeps the slide's own wrapping, sizing, colours and effects visible while typing.
 - Prevent a crash when deleting an item from the stage layout editor.
 - The web remote's refusals of cross-site requests answer "403 Forbidden" instead of "403 Error".
 - The assistant can add a macro, overlay or other object with its own id written in lower case. It was refused with

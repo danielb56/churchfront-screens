@@ -125,8 +125,10 @@ struct SlideCanvasEditor: View {
     @State private var pressMoved = false
     @State private var guidesX: [Double] = []
     @State private var guidesY: [Double] = []
-    @State private var editingText: UUID?
+    @State var editingText: UUID? = nil
     @State private var marquee: CGRect?
+    @State private var entryPoint: CGPoint?
+    @State private var textLayout = SlideTextLayout()
     @State private var inlineSelection = NSRange(location: 0, length: 0)
     @State private var keyMonitor: Any?
     /// The monitor calls through this, refreshed on every pass, so it always acts on the slide on screen.
@@ -142,7 +144,8 @@ struct SlideCanvasEditor: View {
             let w = canvasSize.width * s, h = canvasSize.height * s
             ZStack(alignment: .topLeading) {
                 CanvasFit(transparent: true) {
-                    SlideCanvas(slide: slide, theme: theme, showsSlideMedia: true).environment(\.buildStart, previewStart)
+                    SlideCanvas(slide: slide, theme: theme, showsSlideMedia: true)
+                        .environment(\.buildStart, editingText == nil ? previewStart : nil)
                 }
                 .frame(width: w, height: h)
                 .allowsHitTesting(false)
@@ -231,20 +234,20 @@ struct SlideCanvasEditor: View {
                     }
                 }
 
-                // Typing on the slide.
+                // The slide keeps drawing the words. AppKit handles input and selection only.
                 if let id = editingText, let i = slide.elements.firstIndex(where: { $0.id == id }) {
                     let e = slide.elements[i], b = box(e), st = e.textStyle(theme.text)
                     RichTextEditor(text: $slide.elements[i].text, spans: $slide.elements[i].spans, selection: $inlineSelection,
-                                   fontName: st.font, fontSize: max(8, st.size * s), textColor: NSColor(st.color.color),
-                                   centered: st.hAlign == .center,
-                                   weight: st.weight, italic: st.italic,
-                                   align: st.hAlign == .center ? .center : (st.hAlign == .trailing ? .right : .left),
-                                   lineSpacing: st.lineSpacing * s, vAlign: st.vAlign, autoFocus: true,
-                                   onEnd: { commitText() })
-                        // Solid, so the slide's own drawing of these words doesn't show through as a second copy.
-                        .background(Color.black)
-                        .overlay(Rectangle().stroke(Signal.accent, lineWidth: 2))
-                        .frame(width: max(120, b.w * s), height: max(40, b.h * s))
+                                   weight: st.weight, autoFocus: true, onEnd: { if editingText == id { commitText() } },
+                                   slideLayout: textLayout, canvasScale: s, entryPoint: entryPoint)
+                        .id(id)
+                        .frame(width: b.w * s, height: b.h * s)
+                        .background {
+                            SlideTextLayoutReader(element: e, style: st, box: b)
+                                .onPreferenceChange(SlideLayoutKey.self) { textLayout = $0 }
+                        }
+                        .scaleEffect(x: e.flipX ? -1 : 1, y: e.flipY ? -1 : 1)
+                        .rotationEffect(.degrees(e.rotation))
                         .position(x: (b.x + b.w / 2) * s, y: (b.y + b.h / 2) * s)
                         .focused($textFocused)
                         .onExitCommand { commitText() }
@@ -317,11 +320,16 @@ struct SlideCanvasEditor: View {
                     slide.elements[i].box = Box(x: (start.x + dx).rounded(), y: (start.y + dy).rounded(), w: start.w, h: start.h)
                 }
             }
-            .onEnded { _ in
+            .onEnded { v in
                 dragStart = [:]; guidesX = []; guidesY = []
                 // Click a picked text box again (without moving it) to type in it.
                 let double = (NSApp.currentEvent?.clickCount ?? 1) >= 2
                 if (pressedPicked || double), !pressMoved, let e = slide.elements.first(where: { $0.id == id }), e.kind == .text, !e.locked {
+                    let b = box(e)
+                    let local = CGPoint(x: v.location.x / s - b.rect.midX, y: v.location.y / s - b.rect.midY)
+                        .applying(CGAffineTransform(rotationAngle: -e.rotation * .pi / 180))
+                    entryPoint = CGPoint(x: b.w / 2 + (e.flipX ? -local.x : local.x),
+                                         y: b.h / 2 + (e.flipY ? -local.y : local.y))
                     editingText = id; textFocused = true
                 }
                 pressedPicked = false
@@ -417,7 +425,7 @@ struct SlideCanvasEditor: View {
         case (36, false), (76, false):
             guard selection.count == 1, let id = selection.first,
                   let e = slide.elements.first(where: { $0.id == id }), e.kind == .text, !e.locked else { return ev }
-            editingText = id; textFocused = true; return nil
+            entryPoint = nil; editingText = id; textFocused = true; return nil
         case (8, true): ElementClipboard.copy(selected); return nil
         case (7, true): ElementClipboard.copy(selected); deleteSelected(); return nil
         case (2, true): duplicateSelected(); return nil
