@@ -25,26 +25,18 @@ struct EditTabsBar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(Self.help(t))
+                .help(t.rawValue)
             }
             Spacer()
             let ai = store.changes.filter { $0.who == .ai && Calendar.current.isDateInToday($0.at) }.count
             if ai > 0 {
                 Label("\(ai) AI change\(ai == 1 ? "" : "s") today", systemImage: "sparkles")
                     .font(Signal.sans(11, .semibold)).foregroundStyle(Signal.inkMuted)
-                    .help("Claude's changes through the connector. Each one is in the Changes list, where it can be taken back.")
+                    .help("Changes Claude made today")
             }
         }
         .padding(.horizontal, 16)
         .background(Signal.surfaceHeader)
-    }
-
-    static func help(_ t: UIState.EditTab) -> String {
-        switch t {
-        case .slides: "The slides: their words, and what each one does when it goes live"
-        case .macros: "Macros: the buttons Show mode runs, as steps in order"
-        case .tools: "Outputs, timers, messages, overlays, stage and sync"
-        }
     }
 }
 
@@ -71,6 +63,8 @@ struct SlidePanel: View {
 
     /// The slide clicked last in the open presentation, else the live one, else its first.
     private var target: (Presentation, PlaySlide)? {
+        // A picture's or video's panel is open: no slide is being worked on.
+        if let open = ui.itemPanel, Self.isMedia(open, in: store) { return nil }
         guard let pid = ui.presentationID ?? live.slide?.presentationID, let p = store.shown(pid) else { return nil }
         let o = p.ordered()
         if let sid = ui.selectedSlideID, let ps = o.first(where: { $0.slide.id == sid }) { return (p, ps) }
@@ -78,21 +72,40 @@ struct SlidePanel: View {
         return o.first.map { (p, $0) }
     }
 
+    static func isMedia(_ item: UUID, in store: Store) -> Bool {
+        for pl in store.show.playlists {
+            if let found = pl.items.first(where: { $0.id == item }) {
+                if case .media = found.kind { return true }
+                return false
+            }
+        }
+        return false
+    }
+
     var body: some View {
         if let (p, ps) = target {
             let sid = ps.slide.id
             VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("SLIDE \(ps.index + 1) · \(ps.group.name.uppercased())").font(Signal.eyebrow).tracking(1.4).foregroundStyle(Signal.accent)
-                        Text(p.name).font(Signal.sans(13)).foregroundStyle(Signal.inkMuted).lineLimit(1)
+                let title: String = SlideGroup.isPlain(ps.group.name) ? "SLIDE \(ps.index + 1)" : "SLIDE \(ps.index + 1) · \(ps.group.name.uppercased())"
+                let onAir: Bool = live.slide?.presentationID == p.id && live.slide?.index == ps.index
+                VStack(alignment: .leading, spacing: 2) {
+                    // In a narrow column ON AIR goes under the title, so the title stays on one line.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .top) {
+                            Text(title).font(Signal.eyebrow).tracking(1.4).foregroundStyle(Signal.accent).lineLimit(1).fixedSize()
+                            Spacer(minLength: 8)
+                            if onAir { onAirMark }
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title).font(Signal.eyebrow).tracking(1.4).foregroundStyle(Signal.accent).lineLimit(1)
+                            if onAir { onAirMark }
+                        }
                     }
-                    Spacer()
-                    if live.slide?.presentationID == p.id && live.slide?.index == ps.index {
-                        Text("ON AIR").font(Signal.sans(10, .bold)).tracking(1.2).foregroundStyle(Signal.program)
-                    }
+                    Text(p.name).font(Signal.sans(13)).foregroundStyle(Signal.inkMuted).lineLimit(1)
                 }
-                HeldSlideBar(slide: sid, presentation: p.id)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // The editor, when open, has Save and Revert in its own header.
+                if !ui.editing { HeldSlideBar(slide: sid, presentation: p.id) }
                 words(p, ps)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -102,36 +115,48 @@ struct SlidePanel: View {
                     }
                     StepList(actions: Binding(get: { store.shown(p.id).flatMap { slide(sid, in: $0) }?.actions ?? [] },
                                               set: { new in store.editSlide(sid, in: p.id, held: true) { $0.actions = new } }),
-                             numbered: false, empty: "Nothing extra. The words change; the screens stay as they are.")
+                             numbered: false, empty: "Nothing extra")
                 }
                 timed(p, ps)
             }
             .id(sid)
-            // The panel moving to another slide (the live one moved on, say) lets this one's unsaved changes go.
-            .onDisappear { if !ui.editing { store.dropHeldSlide(unless: target?.1.slide.id) } }
         } else {
-            Text("Open a song or presentation and click a slide to see what it does.")
+            Text("No slide selected")
                 .font(Signal.sans(13)).foregroundStyle(Signal.inkSubtle)
         }
     }
 
     private func slide(_ id: UUID, in p: Presentation) -> Slide? { p.groups.flatMap(\.slides).first { $0.id == id } }
 
+    private var onAirMark: some View {
+        Text("ON AIR").font(Signal.sans(10, .bold)).tracking(1.2).foregroundStyle(Signal.program).lineLimit(1).fixedSize()
+    }
+
     @ViewBuilder private func words(_ p: Presentation, _ ps: PlaySlide) -> some View {
         let sid = ps.slide.id
         if let ei = ps.slide.elements.firstIndex(where: { $0.kind == .text }) {
             VStack(alignment: .leading, spacing: 6) {
                 Caps("Words")
-                TextEditor(text: Binding(get: { store.shown(p.id).flatMap { slide(sid, in: $0) }?.elements[safe: ei]?.text ?? "" },
-                                         set: { t in store.editSlide(sid, in: p.id, held: true) { if $0.elements.indices.contains(ei) { $0.elements[ei].text = t } } }))
-                    .font(Signal.sans(14)).scrollContentBackground(.hidden)
-                    .padding(6).frame(minHeight: 70, maxHeight: 130)
+                let shown: String = store.shown(p.id).flatMap { slide(sid, in: $0) }?.elements[safe: ei]?.text ?? ""
+                // The box is as tall as its words, up to a limit, however the slide was picked: the words
+                // themselves, unseen, set the height and the box to type in lies over them.
+                Text(shown + "\n ").font(Signal.sans(14)).opacity(0).accessibilityHidden(true).allowsHitTesting(false)
+                    .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 11).padding(.vertical, 6)
+                    .frame(minHeight: 70, maxHeight: 240, alignment: .top).clipped()
+                    .overlay {
+                        TextEditor(text: Binding(get: { store.shown(p.id).flatMap { slide(sid, in: $0) }?.elements[safe: ei]?.text ?? "" },
+                                                 set: { t in store.editSlide(sid, in: p.id, held: true) { if $0.elements.indices.contains(ei) { $0.elements[ei].text = t } } }))
+                            .font(Signal.sans(14)).scrollContentBackground(.hidden)
+                            .padding(6)
+                    }
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised))
                     .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.lineStrong))
-                Text(ps.slide.elements.filter { $0.kind == .text }.count > 1
-                     ? "This slide has more text boxes; the editor (Edit, or double-click) has them all."
-                     : "Press Save to keep what you type. It then changes every place this slide is used.")
-                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
+                let moreBoxes: Bool = ps.slide.elements.filter { $0.kind == .text }.count > 1
+                let under: String? = moreBoxes ? "More text boxes are in the editor" : Versions.saveHint(p.id, in: store)
+                if let under {
+                    Text(under).font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
+                }
             }
         }
     }
@@ -156,7 +181,7 @@ struct SlidePanel: View {
                     Text("s").font(Signal.sans(12)).foregroundStyle(Signal.inkMuted)
                 }
             }
-            .help("The slide after it goes up on its own, as in an announcement loop")
+            .help("Goes on by itself")
         }
     }
 
@@ -189,7 +214,6 @@ struct MacrosWorkspace: View {
                 } else {
                     VStack(spacing: 10) {
                         Text("No macros yet").font(Signal.heading)
-                        Text("Ask Claude to set up your service's macros, or make one here.").foregroundStyle(Signal.inkSubtle)
                         Button("New macro") { newMacro() }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -226,7 +250,7 @@ struct MacrosWorkspace: View {
             }
             Hairline()
             HStack {
-                Button { newMacro() } label: { Label("New macro", systemImage: "plus") }.help("Make a macro with no steps yet")
+                Button { newMacro() } label: { Label("New macro", systemImage: "plus") }.help("New macro")
                 Spacer()
             }
             .buttonStyle(.borderless).font(Signal.sans(12, .semibold)).padding(10)
@@ -276,7 +300,7 @@ struct MacroDetail: View {
                 Spacer()
                 ByBadge(by: macro.actions.isEmpty ? nil : macro.stepsBy)
                 Button("Run now") { Live.shared.perform(.macro(macro.id)) }
-                    .help("Runs every step on the screens now, as its Show mode button does")
+                    .help("Run it now")
             }
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -304,10 +328,10 @@ struct MacroDetail: View {
                         Menu {
                             ForEach(MacrosSettings.icons, id: \.self) { i in Button { macro.icon = i } label: { Label(i, systemImage: i) } }
                         } label: { Label("Icon", systemImage: macro.icon ?? "bolt.fill") }
-                        .fixedSize().help("The icon on its button in Show mode")
+                        .fixedSize().help("Button icon")
                     }
                     Toggle("A moment of the service", isOn: $macro.moment).toggleStyle(.checkbox)
-                        .help("Worship, Sermon, Walk-out: its button stays lit in Show mode until another moment runs")
+                        .help("Stays lit in Show mode")
                     collections
                 }
                 .font(Signal.sans(12))
@@ -345,7 +369,7 @@ struct MacroDetail: View {
                         .background(Capsule().fill(on ? Signal.accentSoft : Signal.surfaceRaised))
                 }
                 .buttonStyle(.plain)
-                .help(on ? "Take it off this Show mode page" : "Put it on this Show mode page")
+                .help(on ? "Remove from this page" : "Add to this page")
             }
         }
     }
@@ -361,7 +385,7 @@ struct MacroUses: View {
             Caps("Runs from")
             let uses = id.map(uses(of:)) ?? []
             if uses.isEmpty {
-                Text("Only its Show mode button, or a person running it here.").font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
+                Text("Only its Show mode button").font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
             }
             ForEach(Array(uses.enumerated()), id: \.offset) { _, u in
                 HStack(spacing: 8) {
@@ -415,7 +439,7 @@ struct ChangesPanel: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             if today.isEmpty {
-                Text("Nothing changed yet today. Claude's changes and yours show here, and any one can be taken back.")
+                Text("Nothing changed yet today")
                     .font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle).padding(.horizontal, 14)
                 Spacer()
             } else {
@@ -453,7 +477,7 @@ struct ChangesPanel: View {
                     if c.isEmpty { store.revert(e) } else { conflicts = c; confirm = e }
                 }
                 .buttonStyle(.borderless).font(Signal.sans(11, .semibold))
-                .help("Take back just this change. The rest stays as it is.")
+                .help("Take back this change")
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 7)

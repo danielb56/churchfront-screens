@@ -10,10 +10,10 @@ struct ActionListEditor: View {
                 HStack(alignment: .top) {
                     ActionEditor(action: Binding(get: { actions[safe: i] ?? .next }, set: { if actions.indices.contains(i) { actions[i] = $0 } }))
                     VStack {
-                        Button { if i > 0 { actions.swapAt(i, i - 1) } } label: { Image(systemName: "chevron.up") }
-                        Button { if i < actions.count - 1 { actions.swapAt(i, i + 1) } } label: { Image(systemName: "chevron.down") }
+                        Button { if i > 0 { actions.swapAt(i, i - 1) } } label: { Image(systemName: "chevron.up") }.help("Move up")
+                        Button { if i < actions.count - 1 { actions.swapAt(i, i + 1) } } label: { Image(systemName: "chevron.down") }.help("Move down")
                     }.buttonStyle(.borderless).font(.system(size: 9))
-                    Button(role: .destructive) { actions.remove(at: i) } label: { Image(systemName: "minus.circle") }
+                    Button(role: .destructive) { actions.remove(at: i) } label: { Image(systemName: "minus.circle") }.help("Remove")
                         .buttonStyle(.borderless)
                 }
                 .padding(8).background(RoundedRectangle(cornerRadius: 6).fill(Brand.raised))
@@ -190,7 +190,7 @@ struct ActionEditor: View {
                 TextField("Lightkey page", text: Binding(get: { lk.page }, set: { action = .sendOSC(host: h, port: p, address: Lightkey.address(page: $0, cue: lk.cue), args: []) }))
                 TextField("Cue", text: Binding(get: { lk.cue }, set: { action = .sendOSC(host: h, port: p, address: Lightkey.address(page: lk.page, cue: $0), args: []) }))
             }
-            .help("The Lightkey page and cue names as Lightkey shows them. Lightkey listens for OSC on port 21600.")
+            .help("Lightkey page and cue names")
         case .sendOSC(let h, let p, let a, let args):
             hostPort(h, p) { action = .sendOSC(host: $0, port: $1, address: a, args: args) }
             HStack {

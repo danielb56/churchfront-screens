@@ -46,12 +46,27 @@ struct ChangeEntry: Identifiable {
         }
     }
 
+    /// What changed in the services, when nothing else did: the order only when something was added, taken
+    /// out or moved; else the item or the service that was changed where it stands.
+    static func servicesPart(_ old: ShowConfig, _ new: ShowConfig) -> String {
+        let orderWas: [[UUID]] = old.playlists.map { [$0.id] + $0.items.map(\.id) }
+        let orderNow: [[UUID]] = new.playlists.map { [$0.id] + $0.items.map(\.id) }
+        if orderWas != orderNow { return "the service order" }
+        let itemsWas: [[PlaylistItem]] = old.playlists.map(\.items)
+        let itemsNow: [[PlaylistItem]] = new.playlists.map(\.items)
+        return itemsWas != itemsNow ? "a service item" : "a service"
+    }
+
     /// A name for an operator's change to the show: what parts of it changed.
     static func describe(_ old: ShowConfig, _ new: ShowConfig) -> String {
         let a = parts(old), b = parts(new)
-        let keys = Set(a.keys).union(b.keys).filter { a[$0] != b[$0] }.subtracting(untouchable)
+        let differing = Set(a.keys).union(b.keys).filter { a[$0] != b[$0] }
+        // Nothing differs (a settings window closed as it was opened): no name, so no entry.
+        if differing.isEmpty { return "" }
+        let keys = differing.subtracting(untouchable)
         let names = Array(Set(keys.map(partName))).sorted()
         if names.isEmpty { return "Changed settings" }
+        if names.count == 1, names[0] == "the service order" { return "Changed " + servicesPart(old, new) }
         if names.count == 1, names[0] == "macros" {
             let was = Dictionary(old.macros.map { ($0.id, $0) }, uniquingKeysWith: { x, _ in x })
             let changed = new.macros.filter { was[$0.id] != $0 }

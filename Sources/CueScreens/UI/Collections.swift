@@ -38,7 +38,7 @@ struct CollectionBar: View {
                 }
             }
             .menuStyle(.button).buttonStyle(.plain).fixedSize()
-            .help("Collections group \(noun) into named sets.")
+            .help("Collections")
             Spacer(minLength: 0)
         }
         .alert(naming?.collection == nil ? "New collection" : "Rename collection",

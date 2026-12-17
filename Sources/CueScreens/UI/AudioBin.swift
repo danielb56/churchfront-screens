@@ -68,7 +68,7 @@ struct AudioBin: View {
                         .onTapGesture { select(.playlist(pl.id)) }
                         .onTapGesture(count: 2) { Live.shared.perform(.playAudioPlaylist(pl.id)) }
                         .slideCommand(SlideCommand(title: "Play \(pl.name)", actions: [.playAudioPlaylist(pl.id)]))
-                        .help("Double-click to play this playlist. Drag onto a slide to play it with that slide.")
+                        .help("Music playlist")
                         .dropDestination(for: URL.self) { urls, _ in addTracks(pl.id, urls.compactMap { MediaLibrary.ref($0.path) }) }
                         .contextMenu {
                             Button("Play") { Live.shared.perform(.playAudioPlaylist(pl.id)) }
@@ -131,9 +131,9 @@ struct AudioBin: View {
                 Text(m.name).font(Signal.sans(12, .semibold)).lineLimit(1)
                 Text(time(deck.position) + " / " + time(deck.duration)).font(Signal.mono(11)).foregroundStyle(Signal.inkMuted)
                 PillButton(title: "Next", height: 22) { Live.shared.perform(.nextTrack) }.disabled(deck.playlistID == nil)
-                    .help("Skip to the next track in the music playlist")
+                    .help("Next track")
                 PillButton(title: "Fade out", height: 22) { Live.shared.perform(.stopAudio) }
-                    .help("Fade the music out and stop it")
+                    .help("Fade out and stop")
                     .slideCommand(SlideCommand(title: "Stop music", actions: [.stopAudio]))
             } else {
                 Text("No music playing").font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle)
@@ -184,9 +184,7 @@ struct AudioBin: View {
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden)
         .fixedSize()
-        .help(out.missing
-              ? "\(out.chosenName) isn't connected, so the sound is playing through the Mac's default output. It moves back when the device returns."
-              : "Where Churchfront Screens sends its sound: music, slide audio and video sound. Dante Virtual Soundcard's channels 1 and 2 are left and right.")
+        .help(out.missing ? "\(out.chosenName) isn't connected" : "Sound output")
     }
 
     // MARK: What's here
@@ -236,12 +234,12 @@ struct AudioBin: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Toggle("Shuffle", isOn: Binding(get: { pl.shuffle }, set: { v in edit(pl.id) { $0.shuffle = v } })).toggleStyle(.checkbox)
-                    .help("Play the tracks in a random order")
+                    .help("Shuffle")
                 Toggle("Loop", isOn: Binding(get: { pl.loop }, set: { v in edit(pl.id) { $0.loop = v } })).toggleStyle(.checkbox)
-                    .help("Start the playlist again after the last track")
+                    .help("Repeat")
                 Text("Crossfade").foregroundStyle(Signal.inkMuted)
                 Stepper("\(Int(pl.crossfade)) s", value: Binding(get: { pl.crossfade }, set: { v in edit(pl.id) { $0.crossfade = v } }), in: 0...12)
-                    .help("Seconds each track fades into the next")
+                    .help("Crossfade (seconds)")
                 Text("\(pl.tracks.count) tracks" + total(pl.tracks)).foregroundStyle(Signal.inkSubtle)
                 Spacer()
                 Button("Add music…") { pick(pl.id) }.buttonStyle(.link)
@@ -249,7 +247,7 @@ struct AudioBin: View {
                     Live.shared.perform(.playAudioPlaylist(pl.id))
                 }
                 .disabled(pl.tracks.isEmpty)
-                .help(deck.playlistID == pl.id ? "Playing now. Click to start it over." : "Play this playlist now")
+                .help(deck.playlistID == pl.id ? "Playing now" : "Play")
             }
             .font(Signal.sans(11))
             .padding(.horizontal, 12).frame(height: 32)
@@ -287,7 +285,7 @@ struct AudioBin: View {
             Button { Live.shared.perform(.playMedia(t)) } label: {
                 Image(systemName: "play.fill").font(.system(size: 9)).foregroundStyle(Signal.inkMuted)
             }
-            .buttonStyle(.plain).help("Play this track now")
+            .buttonStyle(.plain).help("Play")
             Text(t.name.replacingOccurrences(of: "." + (t.path as NSString).pathExtension, with: ""))
                 .font(Signal.sans(12, isOn ? .semibold : .regular)).lineLimit(1)
                 .foregroundStyle(isOn ? Signal.ink : Signal.inkMuted)
@@ -299,7 +297,7 @@ struct AudioBin: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { Live.shared.perform(.playMedia(t)) }
         .slideCommand(SlideCommand(title: t.name, media: t))
-        .help("Double-click to play this track now")
+        .help("Double-click to play")
         .contextMenu {
             Button("Play now") { Live.shared.perform(.playMedia(t)) }
             Menu("Add to playlist") {

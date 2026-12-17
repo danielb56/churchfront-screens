@@ -216,9 +216,6 @@ struct SlideActionsList: View {
                             .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Remove")
                     }
                 }
-                if s.actions.count > 1 {
-                    Text("They run in this order. Reorder them in the editor.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
-                }
             }
         }
     }
@@ -239,7 +236,7 @@ struct SlideActionsList: View {
                 Text("Start").tag(0); Text("Stop").tag(1); Text("Reset").tag(2)
             }
             .labelsHidden().fixedSize()
-            .help("What this slide does to the timer when it goes live")
+            .help("Timer action")
             Text(name).font(Signal.sans(12)).lineLimit(1)
         })
     }
@@ -276,7 +273,7 @@ struct CommandPalette: View {
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { Live.shared.perform(action) }
                 .slideCommand(SlideCommand(title: title, actions: [action]))
-                .help("Drag onto a slide. Double-click to run it now.")
+                .help("Drag onto a slide")
             }
         }
     }

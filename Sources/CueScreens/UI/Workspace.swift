@@ -52,8 +52,6 @@ struct MainView: View {
                             ResizeHandle(value: $ui.monitorHeight, range: UIState.monitorMin...max(UIState.monitorMin, total - dock - 140),
                                          reset: UIState.monitorDefault, growsDown: true)
                         }
-                        // The show's transitions, in reach. Edit mode only.
-                        if ui.mode == .program { TransitionBar(); Hairline() }
                         GateChips(gates: [.fireSlides, .editSlides])
                         SlideArea().frame(maxWidth: .infinity, maxHeight: .infinity)
                         // The service order is its own strip under the slides, apart from the media and audio browser.
@@ -65,15 +63,16 @@ struct MainView: View {
                         }
                     }
                 }
-                .frame(minWidth: 420, maxWidth: .infinity)
+                .frame(minWidth: SidebarWidth.middleMinimum, maxWidth: .infinity)
+                .clipped()                      // nothing of the middle draws under a side column
                 .layoutPriority(1)
-                if ui.mode == .program && !ui.customizingShow {
-                    ProgrammerInspector().frame(minWidth: 300, idealWidth: 340, maxWidth: .infinity)
-                        .layoutPriority(0)
-                } else {
-                    Inspector().frame(minWidth: 260, idealWidth: 320, maxWidth: .infinity)
-                        .layoutPriority(0)
+                // One column for both (a real container: a Group would hand its frame to each, and make
+                // two columns of them), so its width stays where it was dragged when the mode changes.
+                ZStack {
+                    if ui.mode == .program && !ui.customizingShow { ProgrammerInspector() } else { Inspector() }
                 }
+                .frame(minWidth: SidebarWidth.inspectorMinimum, idealWidth: 320, maxWidth: .infinity)
+                .layoutPriority(0)
             }
             }
         }
@@ -100,40 +99,72 @@ struct Toolbar: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        HStack(spacing: 0) {
-            HStack(spacing: 12) {
-                HStack(spacing: 7) {
-                    CueScreensLogo().frame(width: 18, height: 19)
-                    Text("SCREENS").font(Signal.sans(13, .bold)).tracking(13 * 0.09)   // the logo says Churchfront
-                }
-                .padding(.leading, 76)          // clear of the window buttons
-                Hairline(vertical: true).frame(height: 16)
-                ModeSwitch()                    // always here, so it never moves
-                if ui.mode == .operate { CustomizeShowButton() }
-                lookMenu.showGate(.lookMenu, compact: true)
-            }
-            .fixedSize()
-            Spacer(minLength: 16)
-            transport
-            Spacer(minLength: 16)
-            HStack(spacing: 12) {
-                paneButtons
-                Hairline(vertical: true).frame(height: 16)
-                monitorsButton.showGate(.monitors, compact: true)
-                screensButton.showGate(.screensButton, compact: true)
-                outputs.showGate(.outputsSwitch, compact: true)
-                Text(StageItemView.clock("h:mm:ss").string(from: live.now)).font(Brand.mono(13, .semibold))
-                    .foregroundStyle(Brand.dim).frame(width: 74, alignment: .trailing)
-                SettingsLink { Image(systemName: "slider.horizontal.3").foregroundStyle(Brand.dim) }
-                    .buttonStyle(.plain).help("Settings").padding(.trailing, 14)
-            }
-            .fixedSize()
+        // A small window has no room for all of it. What goes first is what the operator needs least: the
+        // clear buttons' words, then the app's name, the clock, the words beside icons, and last the gaps.
+        // The buttons all stay. Every step is chosen here: a row that chose for itself would make each
+        // step look as wide as its widest form, and the narrowest would always be picked.
+        ViewThatFits(in: .horizontal) {
+            bar(.wide)
+            bar(.all)
+            bar(.noName)
+            bar(.noClock)
+            bar(.icons)
+            bar(.tight)
         }
         .frame(height: 48)
         .background { ZStack { Signal.chrome; TitleBarArea() } }    // drag to move, double click to zoom
     }
 
-    private var lookMenu: some View {
+    /// How much of the top bar is shown, from all of it down to its buttons alone.
+    enum Fit: Int, CaseIterable {
+        case wide, all, noName, noClock, icons, tight
+        var clearWords: Bool { self == .wide }
+        var name: Bool { rawValue <= Fit.all.rawValue }
+        var clock: Bool { rawValue < Fit.noClock.rawValue }
+        var words: Bool { rawValue < Fit.icons.rawValue }
+        /// The space between neighbours, and at the bar's right end.
+        var gap: CGFloat { self == .tight ? 7 : 12 }
+        var edge: CGFloat { self == .tight ? 8 : 14 }
+    }
+
+    private func bar(_ fit: Fit) -> some View {
+        HStack(spacing: 0) {
+            HStack(spacing: fit.gap) {
+                if fit == .tight {
+                    ModeSwitch().padding(.leading, 76)      // the narrowest window: the logo makes way too
+                } else {
+                    HStack(spacing: 7) {
+                        CueScreensLogo().frame(width: 18, height: 19)
+                        if fit.name {
+                            Text("SCREENS").font(Signal.sans(13, .bold)).tracking(13 * 0.09)   // the logo says Churchfront
+                        }
+                    }
+                    .padding(.leading, 76)          // clear of the window buttons
+                    Hairline(vertical: true).frame(height: 16)
+                    ModeSwitch()
+                }
+                if ui.mode == .operate { CustomizeShowButton() }
+                lookMenu(caption: fit.words).showGate(.lookMenu, compact: true)
+            }
+            .fixedSize()
+            Spacer(minLength: fit.words ? 16 : (fit == .tight ? 4 : 8))
+            transport(clearWords: fit.clearWords)
+            Spacer(minLength: fit.words ? 16 : (fit == .tight ? 4 : 8))
+            HStack(spacing: fit.gap) {
+                paneButtons
+                Hairline(vertical: true).frame(height: 16)
+                monitorsButton.showGate(.monitors, compact: true)
+                screensButton(word: fit.words).showGate(.screensButton, compact: true)
+                outputs(word: fit != .tight).showGate(.outputsSwitch, compact: true)
+                if fit.clock { ToolbarClock() }
+                SettingsLink { Image(systemName: "slider.horizontal.3").foregroundStyle(Brand.dim) }
+                    .buttonStyle(.plain).help("Settings").accessibilityLabel("Settings").padding(.trailing, fit.edge)
+            }
+            .fixedSize()
+        }
+    }
+
+    private func lookMenu(caption: Bool) -> some View {
         Menu {
             ForEach(store.show.looks) { l in
                 Button(l.name) { live.perform(.setLook(l.id)) }
@@ -142,26 +173,26 @@ struct Toolbar: View {
             Button("Edit looks, themes and stage…") { DesignWindow.open(.look(nil)) }
         } label: {
             HStack(spacing: 5) {
-                Caps("Look")
+                if caption { Caps("Look") }
                 Text(store.currentLook.name).font(Signal.sans(13, .semibold))
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(Brand.dim)
             }
         }
         .menuStyle(.button).buttonStyle(.plain).fixedSize()
-        .help("Choose the look: what every screen shows right now")
+        .help("Look")
     }
 
     /// Show or hide the service rail and the media and audio browser from the top bar.
     private var paneButtons: some View {
         HStack(spacing: 2) {
-            paneButton("list.bullet.rectangle", on: ui.serviceVisible, help: ui.serviceOff ? "Show the service (Command Option 1)" : "Hide the service (Command Option 1)") { ui.serviceOff.toggle() }
+            paneButton("list.bullet.rectangle", on: ui.serviceVisible, help: "Service (Command Option 1)") { ui.serviceOff.toggle() }
             if ui.mode == .program {
-                paneButton("square.grid.2x2", on: ui.browserVisible && ui.bottom == .macros, help: "Macros: drag one onto a slide") { ui.toggleBrowser(.macros) }
-                paneButton("clock", on: ui.browserVisible && ui.bottom == .clock, help: "By the clock: everything that runs by itself") { ui.toggleBrowser(.clock) }
+                paneButton("square.grid.2x2", on: ui.browserVisible && ui.bottom == .macros, help: "Macros") { ui.toggleBrowser(.macros) }
+                paneButton("clock", on: ui.browserVisible && ui.bottom == .clock, help: "By the clock") { ui.toggleBrowser(.clock) }
             }
             if ui.shows(.bottomDock) {
-                paneButton("photo.on.rectangle", on: ui.browserVisible && ui.bottom == .media, help: "Media browser (Command Option 2)") { ui.toggleBrowser(.media) }
-                paneButton("music.note.list", on: ui.browserVisible && ui.bottom == .audio, help: "Audio browser (Command Option 3)") { ui.toggleBrowser(.audio) }
+                paneButton("photo.on.rectangle", on: ui.browserVisible && ui.bottom == .media, help: "Media (Command Option 2)") { ui.toggleBrowser(.media) }
+                paneButton("music.note.list", on: ui.browserVisible && ui.bottom == .audio, help: "Audio (Command Option 3)") { ui.toggleBrowser(.audio) }
             }
         }
     }
@@ -186,24 +217,24 @@ struct Toolbar: View {
                 .frame(width: 24, height: 24).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(ui.monitorsOff ? "Show the Program and Next monitors (Command Option P)" : "Hide the Program and Next monitors (Command Option P)")
+        .help(ui.monitorsOff ? "Show monitors (Command Option P)" : "Hide monitors (Command Option P)")
         .accessibilityLabel(ui.monitorsOff ? "Show monitors" : "Hide monitors")
     }
 
-    private var screensButton: some View {
+    private func screensButton(word: Bool) -> some View {
         Button { openWindow(id: "screens") } label: {
             HStack(spacing: 6) {
                 Image(systemName: "display.2").font(.system(size: 12))
                 // The word goes when four modes need the room; the icon and its help stay.
-                if UIState.Mode.visible.count < 4 { LabelText("Screens", size: 11) }
+                if word, UIState.Mode.visible.count < 4 { LabelText("Screens", size: 11) }
                 if !hasPresentationScreen || DisplayCheck.needsLook { Circle().fill(Signal.warning).frame(width: 6, height: 6) }
             }
             .foregroundStyle(Signal.inkMuted)
         }
         .buttonStyle(.plain)
         .help(!hasPresentationScreen ? "Choose your presentation screen"
-              : !DisplayCheck.missing.isEmpty ? "Not connected: \(DisplayCheck.missing.map(\.name).joined(separator: ", ")). Click for Screen setup."
-              : !DisplayCheck.swappable.isEmpty ? "Two identical displays: check they haven't swapped. Click for Screen setup."
+              : !DisplayCheck.missing.isEmpty ? "Not connected: \(DisplayCheck.missing.map(\.name).joined(separator: ", "))"
+              : !DisplayCheck.swappable.isEmpty ? "Check identical displays"
               : "Screen setup")
     }
 
@@ -211,16 +242,16 @@ struct Toolbar: View {
         store.show.screens.contains { $0.role == .audience && $0.enabled && $0.output != .none }
     }
 
-    private var transport: some View {
+    private func transport(clearWords: Bool) -> some View {
         HStack(spacing: 4) {
             transportButton("backward.end.fill", "Previous slide") { live.perform(.previous) }
             PrimaryButton(title: "Next", icon: "play.fill", height: Signal.controlSM) { live.perform(.next) }
                 // Says that announcement loops are stepped over, which surprised a tester.
-                .help("Next slide (space). From the end of an item, the next song, message or reading: announcement loops are skipped, so fire them by clicking.")
+                .help("Next slide (Space)")
                 .accessibilityLabel("Next slide")
-            transportButton("forward.end.fill", "Next playlist item") { live.perform(.nextItem) }
+            transportButton("forward.end.fill", "Next item") { live.perform(.nextItem) }
             Hairline(vertical: true).frame(height: 16).padding(.horizontal, 8)
-            ClearBar()
+            ClearBar(labels: clearWords)
         }
     }
 
@@ -229,15 +260,25 @@ struct Toolbar: View {
             Image(systemName: icon).font(.system(size: 10)).foregroundStyle(Signal.inkMuted)
                 .frame(width: 28, height: 28).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(help)
+        .buttonStyle(.plain).help(help).accessibilityLabel(help)
     }
 
-    private var outputs: some View {
-        SignalSwitch(label: "Outputs", isOn: Binding(get: { live.showScreens }, set: { v in
+    private func outputs(word: Bool) -> some View {
+        SignalSwitch(label: word ? "Outputs" : "", isOn: Binding(get: { live.showScreens }, set: { v in
             live.showScreens = v
             OutputWindows.shared.sync()
         }))
-        .help("Show or hide every output (Command 1)")
+        .help("Outputs on or off (Command 1)").accessibilityLabel("Outputs")
+    }
+}
+
+/// The time of day in the top bar. A view of its own: it is the only part that changes every second, and
+/// as part of the bar it had the whole bar, in every width it can take, worked out again each second.
+struct ToolbarClock: View {
+    var live = Live.shared
+    var body: some View {
+        Text(StageItemView.clock("h:mm:ss").string(from: live.now)).font(Brand.mono(13, .semibold))
+            .foregroundStyle(Brand.dim).frame(width: 74, alignment: .trailing)
     }
 }
 
@@ -355,7 +396,7 @@ struct ResizeHandle: View {
             }
             .onEnded { _ in start = nil })
         .onTapGesture(count: 2) { value = reset }
-        .help("Drag to resize. Double-click to reset.")
+        .help("Drag to resize")
     }
 }
 
@@ -391,7 +432,7 @@ struct ServiceStrip: View {
         HStack(spacing: 0) {
             Text(pl?.name ?? "No service").font(Signal.sans(11, .semibold)).foregroundStyle(Signal.inkMuted)
                 .lineLimit(1).frame(maxWidth: 150, alignment: .leading).padding(.leading, 12)
-                .help("The service shown here. Choose another under Service on the left.")
+                .help("This service")
             Rectangle().fill(Signal.line).frame(width: 1, height: 18).padding(.horizontal, 10)
             if let pl {
                 ScrollViewReader { proxy in
@@ -408,7 +449,7 @@ struct ServiceStrip: View {
                     }
                 }
             } else {
-                Text("No service yet. Make one under Service on the left.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
+                Text("No service yet").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                 Spacer()
             }
         }
@@ -441,7 +482,7 @@ struct ServiceStrip: View {
             Text(name).font(Signal.sans(12).italic()).foregroundStyle(Signal.inkSubtle).lineLimit(1)
                 .padding(.horizontal, 10).frame(height: 26)
                 .overlay(RoundedRectangle(cornerRadius: Signal.rSM).strokeBorder(Signal.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-                .help("A placeholder. Fill it under Service by dropping a presentation on it.")
+                .help("Placeholder")
         case .media(let m):
             HStack(spacing: 6) {
                 Image(systemName: m.kind == .audio ? "waveform" : "film").font(.system(size: 10)).foregroundStyle(Signal.inkSubtle)
@@ -488,7 +529,7 @@ struct ServiceStrip: View {
             live.perform(.triggerPlaylistItem(playlist: pl.id, item: i, slide: 0))
         }
         .onTapGesture { open(pl, i, p) }
-        .help(isLive ? "Live: slide \(n + 1) of \(count)" : isNext ? "Up next. Double-click to start it." : "Click to open. Double-click to start it.")
+        .help(isLive ? "Live: slide \(n + 1) of \(count)" : isNext ? "Up next" : "Double-click to start")
     }
 
     private func open(_ pl: Playlist, _ i: Int, _ p: Presentation) {
@@ -520,7 +561,7 @@ struct ServiceTimeline: View {
                 }
             }
         } else {
-            Text("No playlist yet. Ask for this Sunday's service, or make one under Service.")
+            Text("No playlist yet")
                 .font(Brand.font(12)).foregroundStyle(Brand.dim).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -545,7 +586,7 @@ struct ServiceTimeline: View {
                     .strokeBorder(Signal.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3])).frame(height: 22)
             }
             .frame(width: 110)
-            .help("A placeholder. Fill it under Service by dropping a presentation on it.")
+            .help("Placeholder")
         case .media(let m):
             VStack(alignment: .leading, spacing: 4) {
                 Text(m.name).font(Brand.font(11, .semibold)).lineLimit(1)
@@ -601,7 +642,7 @@ struct ServiceTimeline: View {
         .onTapGesture {
             ui.presentationID = p.id; ui.playlistID = pl.id; ui.itemIndex = i; ui.editing = false; ui.playlistScroll = pl.items[i].id
         }
-        .help("Click to open it. Click a colored slide to put that slide live.")
+        .help("Click a slide to go live")
     }
 }
 
@@ -609,6 +650,8 @@ struct ServiceTimeline: View {
 /// while its layer has something on it. Labels give way to icons when the
 /// window is narrow; the help text names each one either way.
 struct ClearBar: View {
+    /// Words beside the icons, where there is room for them.
+    var labels = false
     var live = Live.shared
     @State private var noLogo = false
 
@@ -646,13 +689,10 @@ struct ClearBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Clear every layer (F1). Drag onto a slide to clear everything there.")
+            .help("Clear all (F1)")
                 .slideCommand(SlideCommand(title: "Clear all", actions: [.clearAll]))
-            ViewThatFits(in: .horizontal) {
-                row(labels: true)
-                row(labels: false)
-            }
-            .showGate(.layerClears, compact: true)
+            row(labels: labels)
+                .showGate(.layerClears, compact: true)
         }
     }
 
@@ -687,8 +727,7 @@ struct ClearBar: View {
                     Text("No logo is set, so the screens were cleared to black. Choose a logo in Settings, General.")
                         .font(Signal.sans(12)).frame(width: 260).padding(12)
                 }
-                .help("Clear \(item.title == "To logo" ? "to the logo" : item.title.lowercased())" + (item.key.map { " (\($0))" } ?? "")
-                      + ". Drag onto a slide to clear it there.")
+                .help("Clear \(item.title == "To logo" ? "to the logo" : item.title.lowercased())" + (item.key.map { " (\($0))" } ?? ""))
                 // Drag a clear onto a slide, as the Layers rows allowed in older versions.
                 .slideCommand(SlideCommand(title: item.title == "To logo" ? "Clear to logo" : "Clear \(item.title.lowercased())", actions: [item.action]))
             }
@@ -716,9 +755,7 @@ struct ShowModeButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(ui.showMode
-              ? "Show mode: slides, messages, stage messages and clears; Churchfront Cues runs the rest. Click for Edit mode (Command-M)."
-              : "Edit mode: everything. Click for Show mode, for services run from Churchfront Cues (Command-M).")
+        .help(ui.showMode ? "Show mode (Command-M)" : "Edit mode (Command-M)")
     }
 }
 
@@ -729,51 +766,81 @@ struct CustomizeShowButton: View {
         Button {
             if ui.customizingShow { ui.finishCustomizing() } else { ui.customizeShowMode() }
         } label: {
-            Image(systemName: "slider.horizontal.below.square.and.square")
+            Image(systemName: "rectangle.3.group")
                 .font(.system(size: 12))
                 .foregroundStyle(ui.customizingShow ? Signal.warning : Signal.inkMuted)
                 .frame(width: 26, height: 24).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Customize Show mode: choose what stays open, locked or hidden while presenting")
+        .help("Customise Show mode")
     }
 }
 
-/// The left sidebar opens at 300 points every launch; it can be
-/// dragged between 280 and 460. SwiftUI's split view gives no handle on its dividers, so
-/// this moves the first divider of the operator window's split view directly.
-@MainActor
 /// The side columns open where the operator left them (by default:
 /// the service 300 wide, the inspector 508). HSplitView keeps no divider positions, so the split view
 /// is found after the first layout, set, and watched for drags.
+@MainActor
 enum SidebarWidth {
-    static let minimum: CGFloat = 280
+    /// Both side columns drag down to this, and out until the middle is down to its own minimum.
+    static let minimum: CGFloat = 220
+    static let inspectorMinimum: CGFloat = 220
+    /// The least the middle is left with: enough for its slides, their header and the fades strip.
+    static let middleMinimum: CGFloat = 560
     static let opening: CGFloat = 300
     static let inspectorDefault: CGFloat = 508
     private static var observer: Any?
+    private static var quietUntil: Date = .distantPast
+
+    /// The widths to open with: what was saved, within what the window has room for.
+    static func widths(saved: (left: CGFloat, right: CGFloat), total: CGFloat, divider: CGFloat) -> (left: CGFloat, right: CGFloat) {
+        let room: CGFloat = total - middleMinimum - 2 * divider
+        let left: CGFloat = max(minimum, min(saved.left, room - inspectorMinimum))
+        let right: CGFloat = max(inspectorMinimum, min(saved.right, room - left))
+        return (left, right)
+    }
 
     static var sidebar: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "sidebarWidth") as? Double ?? Double(opening)) }
     static var inspector: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "inspectorWidth") as? Double ?? Double(inspectorDefault)) }
 
-    static func openNarrow() {
+    /// A change of mode lays the columns out again, and may build them again. What that does to their widths
+    /// is not a drag, so it is not saved; the columns are put back where they were dragged.
+    static func modeChanged() {
+        quietUntil = Date().addingTimeInterval(0.8)
+        openNarrow(after: 0.05)
+        openNarrow(after: 0.4)
+    }
+
+    static func openNarrow(after delay: Double = 0.3) {
         // After the first layout and the first-launch window fit.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            guard let w = NSApp.windows.first(where: { $0.title == "Churchfront Screens" }),
-                  let content = w.contentView, let split = splitView(in: content) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard let split = mainSplit() else { return }
             let total = split.bounds.width, d = split.dividerThickness
-            let left = max(minimum, sidebar)
-            let right = min(max(260, inspector), total - left - 420 - 2 * d)
-            split.setPosition(left, ofDividerAt: 0)
-            split.setPosition(total - right - d, ofDividerAt: 1)
-            if observer == nil {
-                observer = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification, object: split, queue: .main) { n in
-                    guard let s = n.object as? NSSplitView, s.arrangedSubviews.count >= 3,
-                          n.userInfo?["NSSplitViewDividerIndex"] != nil else { return }   // a drag, not a window resize
-                    UserDefaults.standard.set(Double(s.arrangedSubviews[0].frame.width), forKey: "sidebarWidth")
-                    UserDefaults.standard.set(Double(s.arrangedSubviews[2].frame.width), forKey: "inspectorWidth")
-                }
+            let open = widths(saved: (sidebar, inspector), total: total, divider: d)
+            split.setPosition(open.left, ofDividerAt: 0)
+            split.setPosition(total - open.right - d, ofDividerAt: 1)
+            watch()
+        }
+    }
+
+    /// Saves the columns' widths as they are dragged. Every split view is listened to and the main window's
+    /// picked out, since the columns' split view is a new one whenever they are built again.
+    private static func watch() {
+        guard observer == nil else { return }
+        observer = NotificationCenter.default.addObserver(forName: NSSplitView.didResizeSubviewsNotification, object: nil, queue: .main) { n in
+            guard let s = n.object as? NSSplitView, s.arrangedSubviews.count >= 3,
+                  n.userInfo?["NSSplitViewDividerIndex"] != nil else { return }   // a drag, not a window resize
+            let left = Double(s.arrangedSubviews[0].frame.width), right = Double(s.arrangedSubviews[2].frame.width)
+            MainActor.assumeIsolated {
+                guard Date() > quietUntil, s === mainSplit() else { return }
+                UserDefaults.standard.set(left, forKey: "sidebarWidth")
+                UserDefaults.standard.set(right, forKey: "inspectorWidth")
             }
         }
+    }
+
+    private static func mainSplit() -> NSSplitView? {
+        guard let w = NSApp.windows.first(where: { $0.title == "Churchfront Screens" }), let content = w.contentView else { return nil }
+        return splitView(in: content)
     }
 
     private static func splitView(in v: NSView) -> NSSplitView? {

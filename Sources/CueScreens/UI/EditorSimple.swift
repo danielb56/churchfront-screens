@@ -34,6 +34,69 @@ struct FormatBar: View {
         slide.elements.first { textTargets.contains($0.id) }?.textStyle(theme.text) ?? theme.text
     }
 
+    /// The words selected while typing on the slide, when only they should change: some of a box's words,
+    /// not all of them.
+    private var words: (index: Int, range: NSRange)? { WordPick.shared.words(in: slide) }
+    /// The look those words share.
+    private var wordLook: RunLook {
+        guard let w = words else { return RunLook() }
+        return RichText.common(slide.elements[w.index].spans, text: slide.elements[w.index].text, range: w.range)
+    }
+    /// The style of the box they are in.
+    private var wordBox: TextStyle {
+        guard let w = words else { return style }
+        return slide.elements[w.index].textStyle(theme.text)
+    }
+
+    /// Changes the look of the selected words only, leaving the rest of the box as it is.
+    private func look(_ change: (inout RunLook) -> Void) {
+        guard let w = words else { return }
+        slide.elements[w.index].spans = RichText.apply(slide.elements[w.index].spans, text: slide.elements[w.index].text, range: w.range, change)
+    }
+
+    /// Font, size, bold, italic and colour go to the selected words when some are selected, else to the box.
+    private func setFont(_ family: String) {
+        if words != nil { look { $0.font = family } } else { edit { $0.font = family } }
+    }
+    private func setSize(_ points: Double) {
+        if words != nil {
+            let box = wordBox.size
+            look { $0.scale = RichText.scale(points: points, boxSize: box) }
+        } else {
+            edit { $0.size = max(8, points) }
+        }
+    }
+    /// Smaller and Bigger: the selected words from the size they are, else each box from its own.
+    private func nudgeSize(_ by: Double) {
+        if words != nil {
+            let box = wordBox.size
+            let now: Double = box * (wordLook.scale ?? 1)
+            look { $0.scale = RichText.scale(points: now + by, boxSize: box) }
+        } else {
+            edit { $0.size = max(8, $0.size + by) }
+        }
+    }
+    private func toggleBold() {
+        if words != nil {
+            let weight = wordBox.weight
+            let on: Bool = wordLook.bold ?? (weight >= 600)
+            look { $0.bold = RichText.bold(!on, boxWeight: weight) }
+        } else {
+            edit { $0.weight = $0.weight >= 600 ? 400 : 700 }
+        }
+    }
+    private func toggleItalic() {
+        if words != nil {
+            let on: Bool = wordLook.italic == true
+            look { $0.italic = on ? nil : true }
+        } else {
+            edit { $0.italic.toggle() }
+        }
+    }
+    private func setColor(_ color: RGBA) {
+        if words != nil { look { $0.color = color } } else { edit { $0.color = color } }
+    }
+
     /// Changes the style of every target text box (taking it off the theme for that box).
     private func edit(_ change: (inout TextStyle) -> Void) {
         for i in slide.elements.indices where textTargets.contains(slide.elements[i].id) {
@@ -56,7 +119,7 @@ struct FormatBar: View {
                 Spacer(minLength: 8)
                 if let note { Text(note).font(Signal.sans(10)).foregroundStyle(Signal.inkSubtle).lineLimit(1) }
                 if !selection.isEmpty { group {
-                    iconButton("trash", on: false, help: "Delete what is picked (Delete key)") {
+                    iconButton("trash", on: false, help: "Delete (Delete key)") {
                         slide.elements.removeAll { selection.contains($0.id) && !$0.locked }
                         selection = selection.filter { id in slide.elements.contains { $0.id == id } }
                     }
@@ -80,24 +143,33 @@ struct FormatBar: View {
     /// Four controls. Font and size, style and colour, alignment, readability.
     @ViewBuilder private var textTools: some View {
         let st = style
+        // With some words selected, the first two groups show and change those words alone.
+        let partial: Bool = words != nil
+        let run = wordLook, box = wordBox
+        let fontNow: String = partial ? (run.font ?? box.font) : st.font
+        let sizeNow: Int = partial ? Int((box.size * (run.scale ?? 1)).rounded()) : Int(st.size)
+        let boldNow: Bool = partial ? (run.bold ?? (box.weight >= 600)) : st.weight >= 600
+        let italicNow: Bool = partial ? (run.italic == true || box.italic) : st.italic
+        let colorNow: RGBA = partial ? (run.color ?? box.color) : st.color
         group {
             Menu {
-                Menu("Font") { ForEach(Self.families, id: \.self) { f in Button(f) { edit { $0.font = f } } } }
+                Menu("Font") { ForEach(Self.families, id: \.self) { f in Button(f) { setFont(f) } } }
                 Divider()
                 ForEach([48, 56, 64, 72, 80, 88, 96, 110, 120, 140, 160], id: \.self) { n in
-                    Button { edit { $0.size = Double(n) } } label: { Text(Int(st.size) == n ? "✓ \(n)" : "    \(n)") }
+                    Button { setSize(Double(n)) } label: { Text(sizeNow == n ? "✓ \(n)" : "    \(n)") }
                 }
                 Divider()
-                Button("Smaller") { edit { $0.size = max(8, $0.size - 4) } }
-                Button("Bigger") { edit { $0.size += 4 } }
-            } label: { menuLabel("\(st.font) · \(Int(st.size))", width: 0) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Font and size")
+                Button("Smaller") { nudgeSize(-4) }
+                Button("Bigger") { nudgeSize(4) }
+            } label: { menuLabel("\(fontNow) · \(sizeNow)", width: 0) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help(partial ? "Font and size of the selected words" : "Font and size")
         }
         group {
-            iconButton("bold", on: st.weight >= 600, help: "Bold") { edit { $0.weight = $0.weight >= 600 ? 400 : 700 } }
-            iconButton("italic", on: st.italic, help: "Italic") { edit { $0.italic.toggle() } }
-            ColorPicker("", selection: Binding(get: { st.color.color }, set: { c in edit { $0.color = RGBA(c) } }))
-                .labelsHidden().frame(width: 30).help("Text colour")
+            iconButton("bold", on: boldNow, help: partial ? "Bold (selected words)" : "Bold") { toggleBold() }
+            iconButton("italic", on: italicNow, help: partial ? "Italic (selected words)" : "Italic") { toggleItalic() }
+            ColorPicker("", selection: Binding(get: { colorNow.color }, set: { c in setColor(RGBA(c)) }))
+                .labelsHidden().frame(width: 30).help(partial ? "Colour of the selected words" : "Text colour")
         }
         group {
             Menu {
@@ -123,7 +195,7 @@ struct FormatBar: View {
                 }
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(Signal.inkMuted).padding(.horizontal, 6).frame(height: 24)
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Alignment, line spacing and caps")
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Alignment, spacing and caps")
         }
         // Readability, for words over bright pictures on a weak projector.
         let any = st.outline > 0 || st.lineBox != nil || picked.first?.fill != nil || st.shadow
@@ -152,7 +224,12 @@ struct FormatBar: View {
                 .padding(.horizontal, 6).frame(height: 24)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Outline, a bar behind the words, or a shadow, for words over bright pictures")
+            .help("Outline, bar or shadow")
+        }
+        // After the buttons, so none of them moves when words are selected.
+        if partial {
+            Text("Selected words").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.accent).fixedSize()
+                .help("Changes only the selected words")
         }
     }
 
@@ -162,13 +239,13 @@ struct FormatBar: View {
         Caps("Outline")
         Text("Thickness")
         Slider(value: Binding(get: { st.outline }, set: { v in edit { $0.outline = v } }), in: 0...16).frame(width: 140)
-            .help("How thick the outline around the words is")
+            .help("Outline width")
         Text("\(Int(st.outline))").monospacedDigit().frame(width: 20)
         Text("Colour")
         ColorPicker("", selection: Binding(get: { st.outlineColor.color }, set: { c in edit { $0.outlineColor = RGBA(c) } })).labelsHidden()
             .help("Outline colour")
         Button("Off") { edit { $0.outline = 0 }; panel = .none }.buttonStyle(.link)
-            .help("Take the outline off and close these options")
+            .help("Remove the outline")
     }
 
     @ViewBuilder private func barRow(_ st: TextStyle) -> some View {
@@ -186,7 +263,7 @@ struct FormatBar: View {
             Text("Each line").tag(1)
             Text("Whole box").tag(2)
         }.pickerStyle(.segmented).labelsHidden().fixedSize()
-        .help("No bar, a bar behind each line of words, or one bar filling the whole text box")
+        .help("Bar behind the words")
         ColorPicker("", selection: Binding(get: { box.color.color }, set: { c in
             let col = RGBA(c)
             edit { if let a = $0.lineBox?.color.a { $0.lineBox?.color = RGBA(r: col.r, g: col.g, b: col.b, a: a) } }
@@ -197,14 +274,14 @@ struct FormatBar: View {
             edit { $0.lineBox?.color.a = a }
             if wholeBox, let f = picked.first?.fill { setBoxFill(RGBA(r: f.r, g: f.g, b: f.b, a: a)) }
         }), in: 0.1...1).frame(width: 90)
-        .help("How solid the bar is")
+        .help("Bar opacity")
         if st.lineBox != nil {
             Text("Padding")
             Slider(value: Binding(get: { box.padding }, set: { v in edit { $0.lineBox?.padding = v } }), in: 0...60).frame(width: 80)
-                .help("Space between the words and the edge of the bar")
+                .help("Bar padding")
             Text("Corners")
             Slider(value: Binding(get: { box.radius }, set: { v in edit { $0.lineBox?.radius = v } }), in: 0...30).frame(width: 70)
-                .help("How rounded the bar's corners are")
+                .help("Bar corners")
         }
     }
 
@@ -445,7 +522,7 @@ struct LayersPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             Caps("Layers").padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 4)
             if slide.elements.isEmpty && slide.media == nil {
-                Text("Nothing on this slide yet. Add text, a shape or media from the top.")
+                Text("Nothing on this slide yet")
                     .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).padding(.horizontal, 12)
                 Spacer()
             } else {
@@ -482,7 +559,7 @@ struct LayersPanel: View {
             }.buttonStyle(.plain).foregroundStyle(hidden ? Signal.warning : Signal.inkSubtle).help(hidden ? "Show" : "Hide")
             Button { edit(e.id) { $0.locked.toggle() } } label: {
                 Image(systemName: e.locked ? "lock.fill" : "lock.open").font(.system(size: 10))
-            }.buttonStyle(.plain).foregroundStyle(e.locked ? Signal.warning : Signal.inkSubtle).help(e.locked ? "Unlock" : "Lock in place")
+            }.buttonStyle(.plain).foregroundStyle(e.locked ? Signal.warning : Signal.inkSubtle).help(e.locked ? "Unlock" : "Lock")
         }
         .contextMenu {
             Button("Duplicate") {

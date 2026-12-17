@@ -95,7 +95,7 @@ struct Inspector: View {
                                 return true
                             }
                             .contextMenu { ScreenOrder.menu(s.id) }
-                            .help("\(s.name). Drag onto another screen to reorder them, or right-click to move it.")
+                            .help(s.name)
                     }
                 }
             } else if let s = shown {
@@ -145,7 +145,7 @@ struct Inspector: View {
                 .contentShape(Rectangle())
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden)
-            .help("Which screen to preview")
+            .help("Screen to preview")
             Button { outputsShowAll.toggle() } label: {
                 Image(systemName: outputsShowAll ? "rectangle" : "square.grid.2x2")
                     .font(.system(size: 12, weight: .semibold))

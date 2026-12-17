@@ -45,7 +45,7 @@ struct PlaylistBin: View {
                     Button("Add placeholder to this playlist", action: addPlaceholder)
                 } label: { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).foregroundStyle(Signal.inkMuted).fixedSize()
-                    .help("New playlist or folder, or add to this playlist")
+                    .help("New playlist or folder")
             }
             .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 2)
             // Native selection, not tap handlers: in a reorderable list a tap can be taken for a drag.
@@ -100,7 +100,8 @@ struct PlaylistBin: View {
 
     private func row(_ pl: Playlist, indent: CGFloat) -> some View {
         let on = pl.id == current
-        let isLive = Live.shared.slide?.playlistID == pl.id
+        // A picture or video of the service on show counts, as a live slide from any service does.
+        let isLive = Live.shared.slide?.playlistID == pl.id || (on && Live.shared.mediaItemIndex(in: pl) != nil)
         return HStack(spacing: 7) {
             Image(systemName: pl.date != nil ? "calendar" : "list.bullet")
                 .font(.system(size: 11)).foregroundStyle(on ? Signal.accent : Signal.inkSubtle).frame(width: 14)

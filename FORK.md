@@ -94,10 +94,68 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   `Sources/CueScreens/UI/Versions.swift`.
 - Slides are saved with Save. A change to what is in a slide (its words, its boxes, how they look, what goes
   with it), made in the editor or the slide panel, is held until Save is pressed (or Command-S). Until then
-  the library keeps the slide as it was, so the screens and the stream do too, and clicking another slide,
-  closing the editor or switching to Show mode puts it back. A slide added, moved or removed, the name and
-  the look are saved as they are made. A duplicate in a service becomes a version of its own when its slide
-  is saved. `Sources/CueScreens/UI/SlideDraft.swift`.
+  the library keeps the slide as it was, so the screens and the stream do too. Changes wait across the slides
+  of one presentation: moving to another slide, or adding one, leaves them waiting, and Save keeps them all
+  at once ("3 slides not saved"). Closing the editor, opening another presentation or switching to Show mode
+  without Save puts them back. A slide added, moved or removed, the name and the look are saved as they are
+  made. A duplicate in a service becomes a version of its own when its slide
+  is saved, and the words box says so, with the name it will take, before Save is pressed. In the editor's
+  header Revert, Save and Close without saving go to a second row when the window is too narrow for them,
+  and in a small window the header folds to three short rows; it takes the width it is given and no more,
+  so it no longer pushes its column wider and shifts what is under it. The top bar does the same in a small
+  window: the app's name goes first, then the clock, then the words beside icons (`Toolbar.Fit`). `Sources/CueScreens/UI/SlideDraft.swift`.
+- The side columns drag narrower, down to 220 (`SidebarWidth`), and their tab strips close up, shrink and at
+  the last scroll sideways instead of being cut off (`Segments`). The right column is one column for Show and
+  Edit, so it keeps its width when the mode changes, and both columns go back to where they were dragged
+  after a visit to Setup or Stream.
+- The middle keeps at least 560 points (`SidebarWidth.middleMinimum`) however wide a side column is dragged,
+  and is clipped to its own space, so its strips are not crushed and nothing of it shows under the right
+  column. The right column is one real container for Show and Edit (a `ZStack`; a `Group` made two columns
+  of them), a change of mode puts both columns back where they were dragged and is not itself saved as a
+  drag (`SidebarWidth.modeChanged`), and drags are saved in every mode. The fades are set in one place in
+  Edit mode, not two.
+- The Words box in Edit mode's right column is as tall as its words, up to a limit, however the slide was
+  picked. In a short editor the slide gives up height first and then the Layers, Notes and Chords boxes make
+  way (`EditorFit`), and the editor is clipped to its own space. The top bar's clock is a view of its own
+  (`ToolbarClock`), so the bar is not worked out again every second.
+- The strip under the slides (fades and slide size) folds in a narrow middle: the word "Transitions" gives way
+  to its picture and the slider to its two buttons, and at the last it scrolls sideways (`SlideSizeBar.steps`).
+  A text box's handles are drawn just outside its outline, off the words (`Handle.place`). The editor's header
+  has a two-row form with Done at the end of the second row, and a very short editor keeps its row of slides
+  whole by letting the slide go lower. In Edit mode's right column ON AIR goes under the title when the
+  column is narrow.
+- The two-second look at the Mac's sound devices is asked off the main thread (`AudioOutput.poll`), so a slow
+  answer from the system while devices come and go cannot hold up the window. The live item's slide count
+  is plain on the picked row of the service, where the on-air colour was hard to read.
+- The top bar picks its own steps, starting with the clear buttons' words (`Toolbar.Fit.wide`). Before, the
+  clear buttons chose for themselves, which made every step look too wide and the narrowest was always used.
+- Bold taken off one word in a bold box shows while typing, the formatting bar's "Selected words" label sits
+  after the buttons so none moves, the slide panel beside the editor follows the slide being edited, and
+  shows no slide while a picture's or video's panel is open.
+- Figtree, the app's typeface and the usual one for slides, now comes with the app (`Resources/Fonts`, under
+  the SIL Open Font License) and is registered at launch (`AppFonts`). Before, a Mac without Figtree
+  installed drew another font and none of the weights: nothing was semibold or bold in the window, and Bold
+  did nothing to slide words set in Figtree. `Signal.sans` falls back to the system font if it is ever missing.
+- Command with the up or down arrow (next and previous service item) no longer puts a slide on the screens
+  while words are being typed or a presentation is open for editing (`ItemKeys`).
+- A slide added in the editor is saved at once so it can be worked on, but counts as not saved: Revert, or
+  leaving without Save, takes it out again (`HeldSlides.added`).
+- The top bar has one more step for the narrowest window (`Toolbar.Fit.tight`): smaller gaps, no logo, and the
+  Outputs switch without its word. The Customise Show mode button, which drew nothing, has an icon. The box
+  being typed in on a slide is solid, so the slide's own copy of the words no longer shows through it.
+- Resting the pointer on something says its name in a few words ("Next slide (Space)", "Media", "Save"),
+  not a sentence about it (`HoverName` holds the rule). Icon buttons that said nothing now say what they are.
+  The grey lines that explained a control under it are gone from the Show and Edit screens, the item panels
+  and the editors; what is left is a short line where there is nothing to show yet, where something is locked,
+  where a format has to be typed, and under the words box of a duplicate ("Saves as ..."). The Setup pages and
+  Settings keep their explanations for now.
+- A new message, announcement or set of slides starts as one blank slide in a plain group, and its slides are
+  named Slide 1, Slide 2 and on (`PlaySlide.caption`), with no Title and Points sections to fill in. Imported
+  decks, which arrive in the same plain group, are named the same way.
+- The bar over the slide in the simple editor changes only the selected words when some of a box's words are
+  selected while typing on the slide: font, size, bold, italic and colour go on those words (`WordPick`,
+  over the per-word looks the full editor already had). With nothing selected, or all of it, the bar changes
+  the whole box as before.
 - Show mode closes the slide editor, on the item that is on air.
 - A service item under the pointer shows a pencil at its right, in Show mode as in Edit. It opens the
   item's panel where the slides are (also "Swap or edit…" in its right-click menu). From the panel the item
@@ -105,7 +163,14 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   changed: a song or slides in the editor, a picture or video in its player settings. A click on a row of
   the swap list opens it to show every slide of that presentation, three across, before it is swapped in.
   A video swapped for a
-  video keeps the sound and the ending the one before it had. A reading's panel opens on its verses, read
+  video keeps the sound and the ending the one before it had. A picture's panel and pencil use a picture's
+  words (how it looks, not how it plays), and the note after a media swap says the one that left is still in
+  the media bin when it is. In the service list a picture has a picture's icon, a picture or video that is
+  on screen is marked as a live song is (its row, "On air", the service's dot, and Next on the item a video
+  would go on to), and while a panel is open its row is the one selected. Edit mode's
+  Changes list names a change to one service item as that ("Changed a service item"), keeps "the service
+  order" for something added, removed or moved, and lists nothing when a settings window is closed as it
+  was opened (`Model/ChangeLog.swift`). A reading's panel opens on its verses, read
   back from its name and groups, which are picked again and kept with Update verses; a reading no other
   item uses is made again where it is, and one that is used elsewhere or is on screen is left alone while
   the item gets its own. Swapping or updating what is on screen asks first. A header's pencil turns its

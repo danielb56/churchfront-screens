@@ -38,7 +38,7 @@ struct LowerThirdEditor: View {
                     PrimaryButton(title: "Play in", icon: "play.fill", height: Signal.controlSM) { playEnd = nil; playStart = Date() }
                     PillButton(title: "Play out") { if playStart == nil { playStart = Date().addingTimeInterval(-10) }; playEnd = Date() }
                     PillButton(title: "Backdrop…") { backdrop = pickFile(images: true) }
-                        .help("A picture to preview it over, such as a frame of your stream")
+                        .help("Preview picture")
                     if backdrop != nil { PillButton(title: "No backdrop") { backdrop = nil } }
                     Spacer()
                     Text("Drag the bar to move it.").font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)
@@ -104,7 +104,7 @@ struct LowerThirdEditor: View {
         return VStack(alignment: .leading, spacing: 6) {
             Caps("Used by")
             if looks.isEmpty {
-                Text("No look uses it yet. Open a look and choose it as a screen's lower third, usually the stream's.")
+                Text("No look uses it yet")
                     .font(Signal.bodySm).foregroundStyle(Signal.inkMuted)
             } else {
                 Text(looks.map(\.name).joined(separator: ", ")).font(Signal.bodySm).foregroundStyle(Signal.inkMuted)
@@ -192,8 +192,6 @@ struct LowerThirdEditor: View {
             if design.textBuild != nil {
                 slider("Words wait", $design.textDelay, 0...2, unit: "s")
             }
-            Text("It goes out the way it came in, as the words leave or the next slide comes.")
-                .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
         }
     }
 

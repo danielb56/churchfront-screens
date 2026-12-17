@@ -219,7 +219,7 @@ struct ImageModelPicker: View {
                 .onChange(of: choice) { _, v in AssistantPrefs.imageModel = v }
                 if loading { ProgressView().controlSize(.small) }
                 Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.borderless).help("Ask OpenAI again which image models this key can use")
+                    .buttonStyle(.borderless).help("Refresh the model list")
             }
             Text(note ?? "Each image is billed to this OpenAI account. Sunburst is OpenAI's higher quality model, Flare its faster one.")
                 .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)

@@ -26,7 +26,7 @@ struct BroadcastTool: View {
                 OpenSettingsButton(title: "Change", page: .audio)
             }
             if b.audioDeviceID != nil && (b.recording || b.streaming) {
-                LevelMeter(levels: b.inputLevels).frame(height: 12).help("The sound going into the recording or stream")
+                LevelMeter(levels: b.inputLevels).frame(height: 12).help("Stream sound")
             }
 
             Hairline()

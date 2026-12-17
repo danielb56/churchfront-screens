@@ -447,6 +447,25 @@ final class Live {
         return nil
     }
 
+    /// The item of this service whose picture or video is on the media layer, when it is one of its items:
+    /// from the live item on when the file is in there twice. Nil for media no item holds (a slide's own).
+    func mediaItemIndex(in pl: Playlist) -> Int? {
+        guard let m = media else { return nil }
+        func isIt(_ i: Int) -> Bool {
+            if case .media(let x) = pl.items[i].kind { return x.id == m.id || x.path == m.path }
+            return false
+        }
+        let near: Int = slide?.playlistID == pl.id ? (slide?.itemIndex ?? 0) : 0
+        let ahead: Int? = pl.items.indices.first(where: { $0 >= near && isIt($0) })
+        return ahead ?? pl.items.indices.first(where: { isIt($0) })
+    }
+
+    /// True for a service item that is on the screens: its slide is live, or its picture or video is showing.
+    func itemOnAir(_ index: Int, in pl: Playlist) -> Bool {
+        if slide?.playlistID == pl.id, slide?.itemIndex == index { return true }
+        return mediaItemIndex(in: pl) == index
+    }
+
     /// Goes on from a video that has ended to the service's next item. A presentation goes live on its first
     /// slide and the video leaves the media layer unless that slide brought media of its own; a picture or
     /// video takes its place. False when there is nothing to go on to.

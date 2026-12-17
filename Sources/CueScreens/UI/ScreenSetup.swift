@@ -64,7 +64,7 @@ struct ScreenSetupView: View {
                 Text(TestPatterns.shared.active.isEmpty ? "Test patterns" : "Test patterns (\(TestPatterns.shared.active.count) on)")
             }
             .fixedSize()
-            .help("A grid, color bars, a gray ramp or the screen's name on a screen, over everything it shows, to line up projectors and walls")
+            .help("Test pattern")
             SignalSwitch(label: "Outputs", isOn: Binding(get: { live.showScreens }, set: { v in
                 live.showScreens = v
                 OutputWindows.shared.sync()
@@ -161,16 +161,16 @@ struct ScreenSetupView: View {
                     Toggle("Follows the main media", isOn: Binding(get: { store.show.canvases.indices.contains(i) ? store.show.canvases[i].followsMain : true },
                                                                   set: { if store.show.canvases.indices.contains(i) { store.show.canvases[i].followsMain = $0; store.showChanged() } }))
                         .toggleStyle(.checkbox)
-                        .help("With no media of its own, the canvas shows the main media layer stretched across it.")
+                        .help("Canvas media")
                     Toggle("Span across its screens", isOn: Binding(get: { store.show.canvases.indices.contains(i) ? store.show.canvases[i].spans : true },
                                                                    set: { if store.show.canvases.indices.contains(i) { Live.shared.perform(.spanCanvas(canvas: store.show.canvases[i].id, on: $0)) } }))
                         .toggleStyle(.checkbox)
-                        .help("Off: each screen on this canvas shows its own media, as if it weren't on a canvas. Live command: span <canvas> on|off|toggle.")
+                        .help("Span media across the canvas")
                     Spacer()
                     let on = store.show.screens.filter { $0.canvasID == c.id }.count
                     Text(on == 0 ? "no screens" : "\(on) screen\(on == 1 ? "" : "s")").font(Signal.mono(11)).foregroundStyle(Signal.inkSubtle)
                     Button("Split across its screens") { split(c.id) }.buttonStyle(.link).disabled(on == 0)
-                        .help("Gives each screen on this canvas an equal slice, left to right, in the order they are listed.")
+                        .help("Split evenly")
                     Button(role: .destructive) {
                         for k in store.show.screens.indices where store.show.screens[k].canvasID == c.id { store.show.screens[k].canvasID = nil; store.show.screens[k].canvasPart = nil }
                         store.show.canvases.removeAll { $0.id == c.id }; store.showChanged()
@@ -488,7 +488,7 @@ struct ScreenRow: View {
                     Spacer()
                     SignalSwitch(label: "On", isOn: $screen.enabled)
                     Button(role: .destructive, action: onDelete) { Image(systemName: "trash").foregroundStyle(Signal.inkSubtle) }
-                        .buttonStyle(.plain).help("Remove this screen")
+                        .buttonStyle(.plain).help("Remove screen")
                 }
                 HStack(spacing: 8) {
                     Text("OUTPUT").font(Signal.label).tracking(12 * 0.09).foregroundStyle(Signal.inkMuted).frame(width: 70, alignment: .leading)
@@ -826,7 +826,7 @@ struct OutputGroupEditor: View {
                     }.font(Signal.mono(11)).foregroundStyle(Signal.inkSubtle)
                     Button { var t = tiles; t.remove(at: i); t.isEmpty ? (screen.output = .none) : set(t) } label: {
                         Image(systemName: "minus.circle").foregroundStyle(Signal.inkSubtle)
-                    }.buttonStyle(.plain).help("Remove this part")
+                    }.buttonStyle(.plain).help("Remove part")
                 }
             }
             HStack(spacing: 12) {

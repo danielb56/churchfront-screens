@@ -32,7 +32,7 @@ struct ChordEditor: View {
                     .frame(minHeight: 80)
                     .scrollContentBackground(.hidden)
                     .padding(6).background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised))
-                Text("Put a chord in brackets right before the syllable it lands on: [G]Amazing [D]grace.")
+                Text("Chords go in brackets: [G]Amazing [D]grace")
                     .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
             } else {
                 VStack(alignment: .leading, spacing: 14) {
@@ -47,8 +47,6 @@ struct ChordEditor: View {
                 }
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceSunken))
-                Text("Drag a chord to move it. Click a chord to change it, or in the words to add one.")
-                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
             }
         }
         .frame(maxWidth: 720, alignment: .leading)
@@ -127,7 +125,7 @@ struct ChordLineEditor: View {
                         .popover(isPresented: Binding(get: { editing == p.id }, set: { if !$0 { editing = nil } })) {
                             chordPopover(placed: placed, text: text, index: p.id)
                         }
-                        .help("Drag to move. Click to change.")
+                        .help("Drag to move")
                 }
             }
             Text(text.isEmpty ? " " : text)

@@ -4,6 +4,14 @@ import SwiftUI
 // read as one app: a page header, panels, section labels, kind tags, status chips, label and value rows,
 // page navigation rows, and the four-mode switch in the toolbar.
 
+/// The rule for what shows when the pointer rests on something: its name in a few words, never a sentence.
+enum HoverName {
+    static let longest = 44
+    static func fits(_ name: String) -> Bool {
+        !name.isEmpty && name.count <= longest && !name.contains(". ") && !name.hasSuffix(".")
+    }
+}
+
 /// The switch between Operator, Programmer, Engineer and Broadcast, always in the toolbar.
 struct ModeSwitch: View {
     var ui = UIState.shared

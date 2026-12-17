@@ -44,7 +44,6 @@ struct MediaEditorSheet: View {
                 .frame(width: 330)
             }
             HStack {
-                Text("Drag the picture to move it.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                 Spacer()
                 Button("Cancel") { dismiss() }
                 Button("Done") {
@@ -99,7 +98,7 @@ struct MediaEditorSheet: View {
     private var transport: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Button { preview.toggle() } label: { Image(systemName: preview.playing ? "pause.fill" : "play.fill") }
+                Button { preview.toggle() } label: { Image(systemName: preview.playing ? "pause.fill" : "play.fill") }.help(preview.playing ? "Pause" : "Play")
                     .buttonStyle(.plain).frame(width: 20)
                 Slider(value: Binding(get: { preview.time }, set: { preview.seek($0) }), in: 0...max(0.1, preview.duration))
                 Text(time(preview.time) + " / " + time(preview.duration)).font(Signal.mono(11)).foregroundStyle(Signal.inkMuted)
@@ -147,7 +146,6 @@ struct MediaEditorSheet: View {
             row("Contrast", $draft.contrast, 0.5...1.5, "%.2f")
             row("Saturation", $draft.saturation, 0...2, "%.2f")
             row("Blur", $draft.blur, 0...40, "%.0f")
-            Text("Blur and darken a busy background so the words read.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
         }
     }
 

@@ -28,9 +28,9 @@ struct TimersTool: View {
                         PillButton(title: running ? "Stop" : "Start", active: running) {
                             live.perform(running ? .stopTimer(t.id) : .startTimer(t.id))
                         }
-                        .help(running ? "Stop this timer" : "Start this timer")
+                        .help(running ? "Stop" : "Start")
                         PillButton(title: "Reset") { live.perform(.resetTimer(t.id)) }
-                            .help("Put this timer back to its starting time")
+                            .help("Reset")
                         Spacer()
                         Text(t.kind == .elapsed ? "Elapsed" : (t.kind == .countdown ? "Countdown" : "To time"))
                             .font(Brand.font(10)).foregroundStyle(Brand.dim)
@@ -39,15 +39,8 @@ struct TimersTool: View {
                 .padding(10).background(RoundedRectangle(cornerRadius: 6).fill(Brand.raised))
                 .slideCommand(SlideCommand(title: "Start \(t.name)", actions: [.startTimer(t.id)]))
             }
-            if !store.show.timers.isEmpty { dragHint }
         }
     }
-}
-
-/// The line under a panel saying its items go onto slides.
-var dragHint: some View {
-    Text("Drag any of these onto a slide to fire it when the slide goes live.")
-        .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).frame(maxWidth: .infinity, alignment: .leading)
 }
 
 struct MessagesTool: View {
@@ -71,15 +64,14 @@ struct MessagesTool: View {
                         PillButton(title: showing ? "Update" : "Show", active: showing) {
                             live.perform(.showMessage(m.id, values[m.id] ?? [:]))
                         }
-                        .help(showing ? "Update the message on the screens with the text above" : "Show this message on the screens with the text above")
-                        if showing { PillButton(title: "Hide") { live.perform(.hideMessage) }.help("Take this message off the screens") }
+                        .help(showing ? "Update the message" : "Show the message")
+                        if showing { PillButton(title: "Hide") { live.perform(.hideMessage) }.help("Hide the message") }
                     }
                 }
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Brand.raised))
                 .slideCommand(SlideCommand(title: "Show \(m.name)", actions: [.showMessage(m.id, values[m.id] ?? [:])]))
             }
-            if !store.show.messages.isEmpty { dragHint }
         }
     }
 }
@@ -111,12 +103,11 @@ struct PropsTool: View {
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(on ? Brand.refresh : .clear, lineWidth: 2))
                 }
                 .buttonStyle(.plain)
-                .help(on ? "Showing now. Click to take this overlay off the screens" : "Show this overlay on the screens")
+                .help(on ? "Hide this overlay" : "Show this overlay")
                 .contextMenu { CollectionMembership(path: \.propCollections, itemID: p.id) }
                 .slideCommand(SlideCommand(title: p.name, actions: [.toggleProp(p.id)]))
             }
         }
-        if !store.show.props.isEmpty { dragHint.padding(.top, 6) }
     }
 }
 
@@ -161,7 +152,7 @@ struct MacrosTool: View {
                     .buttonStyle(.plain).foregroundStyle(Signal.inkMuted).help(addHelp)
             }
             Button(action: edit) { Image(systemName: "slider.horizontal.3").font(.system(size: 11, weight: .semibold)) }
-                .buttonStyle(.plain).foregroundStyle(Signal.inkMuted).help(title == "Look" ? "Edit looks in the Looks, Themes and Stage window" : "Edit \(title.lowercased()) in Settings")
+                .buttonStyle(.plain).foregroundStyle(Signal.inkMuted).help(title == "Look" ? "Edit looks" : "Edit \(title.lowercased())")
         }
     }
 
@@ -169,7 +160,7 @@ struct MacrosTool: View {
 
     private var lookSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            header("Look", help: "A look decides what every screen shows at once. Switch looks between parts of the service.") { openWindow(id: "design") }
+            header("Look", help: "Look") { openWindow(id: "design") }
             HStack(spacing: 0) {
                 ForEach(Array(store.show.looks.enumerated()), id: \.element.id) { i, l in
                     let on = store.show.lookID == l.id
@@ -181,7 +172,7 @@ struct MacrosTool: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help(on ? "The \(l.name) look is on now" : "Switch every screen to the \(l.name) look")
+                    .help(on ? "\(l.name) is on" : "Switch to \(l.name)")
                     .slideCommand(SlideCommand(title: "Look \(l.name)", actions: [.setLook(l.id)]))
                     if i < store.show.looks.count - 1 { Rectangle().fill(Signal.lineStrong).frame(width: 1, height: 30) }
                 }
@@ -218,7 +209,7 @@ struct MacrosTool: View {
 
     private var macroSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            header("Macros", help: "A macro runs several commands with one click.", add: newMacro, addHelp: "New macro") { settings(.macros) }
+            header("Macros", help: "Macros", add: newMacro, addHelp: "New macro") { settings(.macros) }
             let current = store.show.macroCollections.first { $0.id == collection }
             if !store.show.macroCollections.isEmpty { collectionChips }
             let list = CollectionBar.visible(store.show.macros, in: current)
@@ -261,7 +252,7 @@ struct MacrosTool: View {
                 .background(Capsule().fill(on ? Signal.accentSoft : Signal.surfaceRaised))
         }
         .buttonStyle(.plain)
-        .help(title == "All" ? "Show every macro" : "Show only the macros in this collection")
+        .help(title == "All" ? "Every macro" : "This collection")
     }
 
     private func newMacro() {
@@ -295,7 +286,7 @@ struct ClearPanel: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    Caps("Clear").help("Clear a layer on every screen. A dot means that layer is showing now.")
+                    Caps("Clear").help("Clear a layer")
                     clearAll(height: 34)
                     layers
                 }
@@ -341,7 +332,7 @@ struct ClearPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Clear every layer on every screen")
+        .help("Clear all")
         .slideCommand(SlideCommand(title: "Clear all", actions: [.clearAll]))
     }
 
@@ -363,7 +354,7 @@ struct ClearPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(on ? "Showing now. Click to clear it." : "Nothing showing on this layer")
+        .help(on ? "Click to clear" : "Nothing showing")
         .slideCommand(SlideCommand(title: action.title, actions: [action]))
     }
 }
@@ -444,7 +435,7 @@ struct OperatorPanel: View {
                                 }
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain).help(isFolded ? "Show these macros" : "Fold this group away")
+                            .buttonStyle(.plain).help(isFolded ? "Show" : "Hide")
                             if !isFolded {
                                 if listView {
                                     VStack(spacing: 2) { ForEach(g.macros) { MacroRow(macro: $0, number: numbers[$0.id]) } }
@@ -498,7 +489,7 @@ struct KeyBadge: View {
             .foregroundStyle(lit ? Signal.onAction.opacity(0.8) : Signal.inkSubtle)
             .padding(.horizontal, 5).frame(height: 16)
             .background(RoundedRectangle(cornerRadius: 3).fill(lit ? Color.white.opacity(0.15) : Signal.surfaceRaised))
-            .help("Press \(n == 10 ? "0" : "\(n)") in Show mode to run it")
+            .help("Key \(n == 10 ? "0" : "\(n)")")
     }
 }
 
@@ -603,11 +594,11 @@ struct MacroTile: View {
         .overlay(alignment: .topTrailing) {
             if hovering {
                 Button(action: edit) { Image(systemName: "pencil").font(.system(size: 10, weight: .semibold)) }
-                    .buttonStyle(.plain).foregroundStyle(Signal.inkMuted).padding(6).help("Edit this macro")
+                    .buttonStyle(.plain).foregroundStyle(Signal.inkMuted).padding(6).help("Edit macro")
             }
         }
         .onHover { hovering = $0 }
-        .help(last ? "Ran last. " + Self.summary(macro) : Self.summary(macro))
+        .help(Self.summary(macro))
         .contextMenu {
             Button("Run") { Live.shared.perform(.macro(macro.id)) }
             Button("Edit…", action: edit)
@@ -682,8 +673,6 @@ struct MacroEditorSheet: View {
                     Spacer()
                     Button("Run it now") { Live.shared.perform(.macro(macroID)) }
                 }
-                Text("It runs these in order. Add one with Add action, or drag a timer, overlay, message, look or command here from the panel.")
-                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                 ScrollView {
                     ActionListEditor(actions: m.actions).padding(.vertical, 4)
                 }
@@ -715,10 +704,6 @@ struct ModesEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Looks").font(Signal.sans(18, .bold))
-            Text("A look is one switch for every screen at once. For each screen it says which layers show and, if you like, a theme that redraws the words (a lower third on the stream). Typical: Pre-service shows announcements and walk-in media; Service shows everything in the room and only the words on the stream; Lyrics only hides the media.")
-                .font(Signal.sans(12)).foregroundStyle(Signal.inkMuted).fixedSize(horizontal: false, vertical: true)
-            Text("Layers, bottom to top: Media (backgrounds, video, cameras), Slide (the words), Announcements, Overlays (logos, bugs), Messages (nursery calls and the like).")
-                .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
             LooksSettings()
             HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
         }
@@ -738,13 +723,13 @@ struct StageTool: View {
                 .onSubmit { live.perform(.stageMessage(text)) }
             HStack {
                 PillButton(title: "Send", active: live.stageMessage != nil) { live.perform(.stageMessage(text)) }
-                    .help("Show this message on the stage screens")
+                    .help("Show on the stage screens")
                 PillButton(title: "Hide") { live.perform(.hideStageMessage) }
-                    .help("Take the message off the stage screens")
+                    .help("Hide from the stage screens")
             }
             ForEach(["Wrap it up", "Two minutes", "Go to chorus", "Stretch", "Watch me"], id: \.self) { q in
                 Button(q) { text = q; live.perform(.stageMessage(q)) }.buttonStyle(.link).font(Brand.font(12))
-                    .help("Send “\(q)” to the stage screens")
+                    .help("Send “\(q)”")
                     .slideCommand(SlideCommand(title: "Stage: \(q)", actions: [.stageMessage(q)]))
             }
             if !text.isEmpty {

@@ -104,14 +104,14 @@ struct FolderTreeRows: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(open ? "Hide the folders inside" : "Show the folders inside")
+                .help(open ? "Hide folders" : "Show folders")
                 .padding(.leading, CGFloat(depth) * 12)
                 BrowserRow(icon: open ? "folder.fill" : "folder", title: title, selected: selection == path)
                     .overlay(alignment: .trailing) {
                         if sync?.wrappedValue == true {
                             Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 9, weight: .semibold))
                                 .foregroundStyle(Signal.inkSubtle).padding(.trailing, 8)
-                                .help("The media bin is kept in step with this folder")
+                                .help("Synced folder")
                         }
                     }
                     .onTapGesture { selection = path; library.refresh(path) }
@@ -278,7 +278,7 @@ struct MediaPane: View {
                 Image(systemName: "slider.horizontal.3").font(.system(size: 12))
                     .foregroundStyle(kind == .all ? Signal.inkMuted : Signal.accent)
             }
-            .buttonStyle(.plain).help("Show videos or images, thumbnail size, list")
+            .buttonStyle(.plain).help("View options")
             .popover(isPresented: $viewOptions, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: 10) {
                     Picker("Show", selection: $kind) { ForEach(Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
@@ -299,7 +299,7 @@ struct MediaPane: View {
                 Button("Show a folder here…") { linkFolder() }
             } label: { Image(systemName: "plus").font(.system(size: 12, weight: .semibold)) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Add media files or an app window, make a collection, or show a folder here")
+            .help("Add media")
         }
         .padding(.horizontal, 12).frame(height: 36)
         .background(Signal.surfaceHeader)
@@ -430,7 +430,7 @@ struct MediaPane: View {
         .onTapGesture { live.perform(.playMedia(m)) }
         .slideCommand(SlideCommand(title: m.name, media: m))
         .contextMenu { menu(m) }
-        .help(m.path)
+        .help(m.name)
     }
 
     private func folderTile(_ d: String) -> some View {
@@ -490,7 +490,7 @@ struct MediaPane: View {
         .onTapGesture { live.perform(.playMedia(m)) }
         .slideCommand(SlideCommand(title: m.name, media: m))
         .contextMenu { menu(m) }
-        .help("Click to play. Drag onto a slide to play it with that slide.")
+        .help("Click to play")
     }
 
     private func picture(_ m: MediaRef) -> NSImage? {

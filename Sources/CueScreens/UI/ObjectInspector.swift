@@ -55,7 +55,7 @@ struct CanvasToolbar: View {
                 Button("Current slide") { addLive(.currentSlide) }
                 Button("Next slide") { addLive(.nextSlide) }
             } label: { Label("Live", systemImage: "rectangle.on.rectangle") }.fixedSize()
-                .help("A box showing another screen's output or the live slide: for multiviews and confidence screens")
+                .help("Live view box")
             Divider().frame(height: 18)
             Menu {
                 let one = selection.count == 1
@@ -86,14 +86,14 @@ struct CanvasToolbar: View {
     @ViewBuilder private var viewTools: some View {
             if let buildLabel, let showBuild {
                 Button { showBuild() } label: { Label(buildLabel, systemImage: "sparkles").fixedSize() }
-                    .help("Shows the selected words' build (or the first box that builds) and where to change it")
+                    .help("Build of the selected words")
             }
             if let previewBuild {
                 Button { previewBuild() } label: { Label("Play build", systemImage: "play.fill").fixedSize() }
-                    .help("Plays this slide's text build on the canvas, as the screens will")
+                    .help("Play the build")
             }
-            if let guides { Toggle("Guides", isOn: guides).toggleStyle(.checkbox).fixedSize().help("A grid, the middle and the 5% safe area on the canvas") }
-            Toggle("Snap", isOn: $snapping).toggleStyle(.checkbox).fixedSize().help("Snap to the middle, the edges, the safe area and other objects")
+            if let guides { Toggle("Guides", isOn: guides).toggleStyle(.checkbox).fixedSize().help("Guides") }
+            Toggle("Snap", isOn: $snapping).toggleStyle(.checkbox).fixedSize().help("Snapping")
             Button { undo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(!canUndo).help("Undo (Command-Z)")
             Button { redo() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(!canRedo).help("Redo (Shift-Command-Z)")
     }
@@ -137,7 +137,7 @@ struct ObjectList: View {
         VStack(alignment: .leading, spacing: 4) {
             Caps("Objects")
             if slide.elements.isEmpty {
-                Text("Nothing on this slide yet. Add text, a shape or media above.").font(Signal.bodySm).foregroundStyle(Signal.inkMuted)
+                Text("Nothing on this slide yet").font(Signal.bodySm).foregroundStyle(Signal.inkMuted)
             }
             // Top of the list is the top of the slide.
             ForEach(slide.elements.indices.reversed(), id: \.self) { i in
@@ -155,10 +155,10 @@ struct ObjectList: View {
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                        .help("\(a.sentence) Click to change it.")
+                        .help("Build")
                     }
                     Button { slide.elements[i].locked.toggle() } label: { Image(systemName: e.locked ? "lock.fill" : "lock.open") }
-                        .buttonStyle(.borderless).help(e.locked ? "Unlock" : "Lock: it can't be moved or sized on the canvas")
+                        .buttonStyle(.borderless).help(e.locked ? "Unlock" : "Lock")
                     Button { if i + 1 < slide.elements.count { slide.elements.swapAt(i, i + 1) } } label: { Image(systemName: "chevron.up") }
                         .buttonStyle(.borderless).disabled(i + 1 >= slide.elements.count).help("Bring forward")
                     Button { if i > 0 { slide.elements.swapAt(i, i - 1) } } label: { Image(systemName: "chevron.down") }
@@ -202,14 +202,14 @@ struct ObjectInspector: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 TextField(element.title, text: $element.name).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
-                    .help("A name for the object list")
+                    .help("Name")
                 Spacer()
                 Menu("Style") {
                     Button("Copy style") { StyleClipboard.copied = StyleClipboard.Copied(element) }
                     Button("Paste style") { StyleClipboard.copied?.apply(to: &element) }.disabled(StyleClipboard.copied == nil)
                 }
                 .fixedSize()
-                .help("Copy this object's look (font, effects, build, fill, outline, corners, opacity) to paste onto another")
+                .help("Copy this object's look")
                 Toggle("Locked", isOn: $element.locked).toggleStyle(.checkbox)
                 Button(role: .destructive, action: onDelete) { Image(systemName: "trash") }.buttonStyle(.borderless)
             }
@@ -264,25 +264,21 @@ struct ObjectInspector: View {
                 }
             }
             .fixedSize().font(Signal.sans(11))
-            .help("Live words that keep themselves current on every screen")
+            .help("Live words")
         }
         RichFormatBar(text: $element.text, spans: $element.spans, selection: wordSelection)
         RichTextEditor(text: $element.text, spans: $element.spans, selection: $wordSelection)
             .frame(minHeight: 80, maxHeight: 160)
             .padding(4).background(RoundedRectangle(cornerRadius: 6).fill(Brand.raised))
-        Text("Select words to change only them; with nothing selected the bar changes the whole box. Command-B, I and U work as you type.")
-            .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
         Picker("Style", selection: Binding(get: { element.style != nil }, set: { element.style = $0 ? (element.style ?? theme.text) : nil })) {
             Text("Theme's (\(theme.name))").tag(false)
             Text("Its own").tag(true)
         }
         .pickerStyle(.segmented)
-        .help("Follow the theme, so a theme change restyles it, or give this box its own font and effects")
+        .help("Follow the theme or its own")
         if element.style != nil {
             ThemeTextInspector(style: ownStyle)
         } else {
-            Text("Font and effects come from the theme. Choose Its own to change them for this box only. The build has its own card, marked Build.")
-                .font(Signal.bodySm).foregroundStyle(Signal.inkMuted)
             Button("Edit the \(theme.name) theme…") { DesignWindow.open(.themes(theme.id)) }.buttonStyle(.link)
         }
         Caps("Box behind the words")
@@ -342,10 +338,10 @@ struct ObjectInspector: View {
                 }
             } label: { Text(element.source?.title ?? "Nothing") }
             .fixedSize()
-            .help("Fill this box with a picture, a video, a camera, another screen's output (a multiview) or the live slide")
+            .help("Fill with media")
             if element.kind == .text, element.source != nil {
                 Toggle("Inside the letters", isOn: $element.sourceFillsText).toggleStyle(.checkbox)
-                    .help("Fill the words themselves with it")
+                    .help("Fill the words")
             }
         }
         HStack {
@@ -381,7 +377,7 @@ struct ObjectInspector: View {
             HStack {
                 BoxEditor(box: $element.box)
                 Toggle(isOn: $element.keepsShape) { Image(systemName: element.keepsShape ? "lock" : "lock.open") }
-                    .toggleStyle(.button).help("Keep the shape: width and height change together")
+                    .toggleStyle(.button).help("Keep the shape")
             }
             if element.kind == .text {
                 Button("Back to the theme's text box") { element.box = .safe }.buttonStyle(.link).font(Signal.sans(11))
@@ -495,12 +491,11 @@ struct ElementBuildCard: View {
                 Text(whole != nil ? "This slide" : "Its own").tag(Mode.own)
             }
             .pickerStyle(.segmented).labelsHidden()
-            .help(whole.map { "Follow the build set for the whole \($0.name), give these words none, or give them their own" }
-                  ?? "How these words arrive when the slide goes live")
+            .help("Build")
             switch mode.wrappedValue {
             case .theme: followingText
             case .off:
-                Text("No build: these words appear with the slide.").font(Signal.bodySm).foregroundStyle(Signal.inkMuted)
+                Text("No build").font(Signal.bodySm).foregroundStyle(Signal.inkMuted)
                 if let whole {
                     Button("Use no build on every slide of this \(whole.name)") { whole.useEverywhere(nil) }
                         .buttonStyle(.link).font(Signal.sans(11))
@@ -510,7 +505,7 @@ struct ElementBuildCard: View {
                 if let whole, let a = own.wrappedValue {
                     Button("Use this build on every slide of this \(whole.name)") { whole.useEverywhere(a) }
                         .font(Signal.sans(11))
-                        .help("Makes it the whole \(whole.name)'s build, and every slide follows it")
+                        .help("Use for the whole \(whole.name)")
                 }
             }
         }
@@ -542,7 +537,7 @@ struct ElementBuildCard: View {
                 Button("Edit the theme's build…") { DesignWindow.open(.themes(theme.id)) }.buttonStyle(.link)
             }.font(Signal.sans(11))
         } else {
-            Text("The \(theme.name) theme has no build, so these words appear with the slide. Choose Its own to give them one.")
+            Text("The \(theme.name) theme has no build")
                 .font(Signal.bodySm).foregroundStyle(Signal.inkMuted).fixedSize(horizontal: false, vertical: true)
         }
     }

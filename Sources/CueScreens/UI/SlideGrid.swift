@@ -43,15 +43,23 @@ struct SlideArea: View {
 /// The foot of the slides: one slide size for every presentation, kept between launches.
 struct SlideSizeBar: View {
     @Bindable var ui = UIState.shared
+
+    /// The forms the strip takes, widest first. In a narrow middle the word "Transitions" gives way to its
+    /// picture and the slider to its two buttons, so the fades are never squeezed to half a word.
+    static let steps: [(word: Bool, slider: CGFloat)] = [(true, 140), (false, 90), (true, 0), (false, 0)]
+    /// About how much width a form takes on top of the narrowest: enough to put the forms in order.
+    static func extra(_ step: (word: Bool, slider: CGFloat)) -> CGFloat {
+        (step.word ? 66 : 0) + (step.slider > 0 ? step.slider + 8 : 0)
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            ScreenTransitionsBar()
-            Spacer()
-            Button { ui.thumbSize = max(140, ui.thumbSize - 40) } label: { Image(systemName: "square.grid.3x3").font(.system(size: 10)) }
-                .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Smaller slides")
-            Slider(value: $ui.thumbSize, in: 140...420).frame(width: 140).controlSize(.mini).help("Slide size")
-            Button { ui.thumbSize = min(420, ui.thumbSize + 40) } label: { Image(systemName: "square.grid.2x2").font(.system(size: 12)) }
-                .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Bigger slides")
+        ViewThatFits(in: .horizontal) {
+            row(Self.steps[0])
+            row(Self.steps[1])
+            row(Self.steps[2])
+            row(Self.steps[3])
+            // Narrower still (a long fade's name): the strip scrolls sideways.
+            ScrollView(.horizontal, showsIndicators: false) { row((false, 0)) }
         }
         .padding(.horizontal, 14).frame(height: 28)
         .background(Signal.surface)
@@ -59,9 +67,27 @@ struct SlideSizeBar: View {
     }
 }
 
+extension SlideSizeBar {
+    private func row(_ step: (word: Bool, slider: CGFloat)) -> some View {
+        HStack(spacing: 8) {
+            ScreenTransitionsBar(word: step.word)
+            Spacer(minLength: 0)
+            Button { ui.thumbSize = max(140, ui.thumbSize - 40) } label: { Image(systemName: "square.grid.3x3").font(.system(size: 10)) }
+                .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Smaller slides")
+            if step.slider > 0 {
+                Slider(value: $ui.thumbSize, in: 140...420).frame(width: step.slider).controlSize(.mini).help("Slide size")
+            }
+            Button { ui.thumbSize = min(420, ui.thumbSize + 40) } label: { Image(systemName: "square.grid.2x2").font(.system(size: 12)) }
+                .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Bigger slides")
+        }
+    }
+}
+
 /// Words and media fades for the whole show or one screen, at the foot of the slides.
 /// A screen's own fade wins over the show's, the presentation's and the slide's.
 struct ScreenTransitionsBar: View {
+    /// The word "Transitions" beside its picture; without it, the picture alone.
+    var word = true
     @State private var store = Store.shared
     @AppStorage("transitionBarScreen") private var screenKey = ""      // "" is the show's (every screen)
     @State private var table = false
@@ -73,10 +99,14 @@ struct ScreenTransitionsBar: View {
     var body: some View {
         HStack(spacing: 8) {
             Button { table.toggle() } label: {
-                Label("Transitions", systemImage: "rectangle.righthalf.inset.filled.arrow.right").font(Signal.sans(11))
+                HStack(spacing: 5) {
+                    Image(systemName: "rectangle.righthalf.inset.filled.arrow.right")
+                    if word { Text("Transitions").lineLimit(1).fixedSize() }
+                }
+                .font(Signal.sans(11))
             }
             .buttonStyle(.plain).foregroundStyle(table ? Signal.accent : Signal.inkMuted)
-            .help("Words and media fades for every screen")
+            .help("Fades").accessibilityLabel("Transitions")
             .popover(isPresented: $table, arrowEdge: .top) { ScreenTransitionsTable().padding(14) }
 
             Menu {
@@ -85,7 +115,7 @@ struct ScreenTransitionsBar: View {
                 ForEach(screens) { s in Button(s.name) { screenKey = s.id.uuidString } }
             } label: { Text(screen?.name ?? "All screens").font(Signal.sans(11)) }
             .menuStyle(.borderlessButton).fixedSize()
-            .help("Which screen the Words and Media fades change")
+            .help("Screen")
 
             chip("Words", .slide)
             chip("Media", .media)
@@ -101,15 +131,15 @@ struct ScreenTransitionsBar: View {
     private func chip(_ title: String, _ layer: Layer) -> some View {
         let own = current(layer)
         return HStack(spacing: 5) {
-            Text(title).font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
+            Text(title).font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).lineLimit(1).fixedSize()
             Button { editing = layer } label: {
-                Text((own ?? show(layer)).summary).font(Signal.mono(11))
+                Text((own ?? show(layer)).summary).font(Signal.mono(11)).lineLimit(1).fixedSize()
                     .foregroundStyle(own != nil ? Signal.accent : Signal.ink)
                     .padding(.horizontal, 7).padding(.vertical, 2)
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(own != nil ? Signal.accentSoft : Signal.surfaceRaised))
             }
             .buttonStyle(.plain)
-            .help(own != nil ? "\(screen?.name ?? "") has its own \(title.lowercased()) fade" : "The show's \(title.lowercased()) fade")
+            .help(own != nil ? "\(screen?.name ?? "") \(title.lowercased()) fade" : "\(title) fade")
             .popover(isPresented: Binding(get: { editing == layer }, set: { if !$0 { editing = nil } }), arrowEdge: .top) {
                 Group {
                     if let s = screen {
@@ -119,8 +149,6 @@ struct ScreenTransitionsBar: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Every screen: \(title.lowercased())").font(Signal.sans(12, .semibold))
                             TransitionEditor(transition: ScreenTransitions.showBinding(layer), opaque: layer == .media)
-                            Text("Songs and slides can set their own. A screen's own fade wins over all of them.")
-                                .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                         }
                     }
                 }
@@ -157,8 +185,6 @@ struct ScreenTransitionsTable: View {
                     }
                 }
             }
-            Text("A screen's own fade wins over the show's, the song's and the slide's. Stage screens always cut.")
-                .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
         }
         .frame(width: 800)
     }
@@ -176,17 +202,17 @@ struct CompactScreenTransition: View {
         HStack(spacing: 6) {
             Toggle("Own", isOn: Binding(get: { b.wrappedValue != nil }, set: { b.wrappedValue = $0 ? inherited : nil }))
                 .toggleStyle(.checkbox).font(Signal.sans(11))
-                .help("Give this screen its own fade instead of the show's")
+                .help("Its own fade")
             if let t = b.wrappedValue {
                 Picker("", selection: Binding(get: { t.kind }, set: { var n = t; n.kind = $0; b.wrappedValue = n })) {
                     ForEach(Transition.Kind.allCases) { Text($0.title).tag($0) }
                 }
                 .labelsHidden().fixedSize().controlSize(.small)
-                .help("How the change looks: Cut is instant, the others blend or move")
+                .help("Fade style")
                 if t.kind != .cut {
                     Slider(value: Binding(get: { t.duration }, set: { var n = t; n.duration = ($0 * 10).rounded() / 10; b.wrappedValue = n }), in: 0.1...3)
                         .frame(width: 70).controlSize(.mini)
-                        .help("How long the fade takes, in seconds")
+                        .help("Fade length (seconds)")
                     Text(String(format: "%.1f s", t.duration)).font(Signal.mono(11)).foregroundStyle(Signal.accent)
                 }
             } else {
@@ -468,7 +494,7 @@ struct SlideGrid: View {
             .foregroundStyle(has ? Signal.accent : Signal.inkMuted)
         }
         .menuStyle(.button).buttonStyle(.plain).fixedSize()
-        .help("Chord charts show on the stage display")
+        .help("Chord charts on stage")
     }
 
     private var stageNumbers: Bool {
@@ -521,7 +547,7 @@ struct SlideGrid: View {
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(open ? Signal.accent.opacity(0.12) : Signal.surfaceRaised.opacity(0.6)))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(open ? "Hide the settings" : "Show the settings: arrangement, theme, chords, intro, timing")
+                .buttonStyle(.plain).help(open ? "Hide settings" : "Show settings")
                 if !ui.showMode, ui.gate(.editSlides) == .open {
                     // A new slide at the end (the grid's big New slide tile took a whole cell).
                     Button { ui.newSlideAfter = NewSlideRequest(presentationID: p.id, after: nil) } label: {
@@ -532,10 +558,10 @@ struct SlideGrid: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("New slide at the end (Command-V pastes copied slides after the selected one)")
+                    .help("New slide")
                 }
                 PillButton(title: "Edit") { edit(p) }
-                    .help("Open this presentation in the editor")
+                    .help("Open in the editor")
             }
             .padding(.horizontal, 14).frame(height: 46)
             if open {
@@ -566,7 +592,7 @@ struct SlideGrid: View {
                           editing: Binding(get: { renamingTitle == p.id }, set: { renamingTitle = $0 ? p.id : nil }))
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { if renamingTitle != p.id, ui.allows(.editLibrary) { renamingTitle = p.id } }
-                .help("Double-click to rename")
+                .help("Name")
         }
     }
 
@@ -584,16 +610,16 @@ struct SlideGrid: View {
                 }.pickerStyle(.inline)
             } label: { Text(p.introMode == "words" ? "Intro: words" : p.introMode == "blank" ? "Intro: blank" : "Intro: auto") }
             .menuStyle(.borderlessButton).fixedSize()
-            .help("With playback: show the first words from the start of the track, or the blank intro until just before the singing. Automatic goes straight to words when the singing starts within 8 seconds.")
+            .help("Intro with playback")
         }
         if p.kind == .song {
             Button { timing = true } label: { Image(systemName: "timeline.selection") }
-                .buttonStyle(.plain).help("Timing: see every slide on the track and nudge some or all earlier or later")
+                .buttonStyle(.plain).help("Timing")
                 .sheet(isPresented: $timing) { TimingEditor(presentationID: p.id) }
         }
         if p.kind == .song || !p.arrangements.isEmpty {
             Button { arranging = true } label: { Image(systemName: "list.bullet.rectangle") }
-                .buttonStyle(.plain).help("Arrangements: the order the sections are sung")
+                .buttonStyle(.plain).help("Arrangements")
                 .sheet(isPresented: $arranging) { ArrangementSheet(presentationID: p.id) }
         }
         if !p.arrangements.isEmpty {
@@ -637,7 +663,7 @@ struct SlideThumb: View {
                         if let m = ps.slide.media {
                             if MediaCheck.isMissing(m) {   // the file isn't where the slide expects it
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Signal.warning)
-                                    .help("Missing: \(m.path). Settings, Library and Backups can find it.")
+                                    .help("Missing: \(m.path)")
                             } else { Image(systemName: m.kind == .video ? "film" : (m.kind == .image ? "photo" : "video.fill")).help(m.name) }
                         }
                         if let a = ps.slide.audio {
@@ -667,7 +693,7 @@ struct SlideThumb: View {
             HStack(spacing: 6) {
                 Text("\(ps.index + 1)").font(Signal.mono(11, .medium)).foregroundStyle(isLive ? Signal.program : Signal.inkSubtle)
                 Circle().fill(ps.group.color.color).frame(width: 6, height: 6)
-                Text(ps.slide.label.isEmpty ? ps.group.name : ps.slide.label).font(Signal.sans(12, .semibold))
+                Text(ps.caption).font(Signal.sans(12, .semibold))
                     .foregroundStyle(isLive ? Signal.ink : Signal.inkMuted).lineLimit(1)
                 Spacer(minLength: 0)
                 if let t = cueTime, !isLive, !isNext {

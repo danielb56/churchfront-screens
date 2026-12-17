@@ -41,8 +41,11 @@ enum Signal {
     static let rXS: CGFloat = 2, rSM: CGFloat = 4, rMD: CGFloat = 6, rLG: CGFloat = 10
     static let controlSM: CGFloat = 28, controlMD: CGFloat = 36, controlLG: CGFloat = 44
 
-    // Type. Figtree only; system monospace for data.
-    static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .custom("Figtree", size: size).weight(weight) }
+    // Type. Figtree only; system monospace for data. Should Figtree be missing, the system font, which
+    // still draws every weight.
+    static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        AppFonts.ready ? .custom("Figtree", size: size).weight(weight) : .system(size: size, weight: weight)
+    }
     static let title = sans(28, .bold)          // ALL CAPS, five words at most
     static let heading = sans(20, .bold)
     static let subheading = sans(16, .semibold)
@@ -159,7 +162,7 @@ final class UIState {
     var presentationID: UUID? {
         didSet {
             // Leaving a presentation lets its unsaved slide go.
-            if let h = Store.shared.heldSlide, h.presentation != presentationID { Store.shared.heldSlide = nil }
+            if let h = Store.shared.heldSlides, h.presentation != presentationID { Store.shared.dropHeldSlides() }
             // A panel open on a service item closes when the window moves to another presentation.
             if let open = itemPanel, let item = Store.shared.playlist(playlistID)?.items.first(where: { $0.id == open }),
                case .presentation(let shown) = item.kind, shown != presentationID {
@@ -181,7 +184,7 @@ final class UIState {
     }
     var itemIndex: Int? { didSet { Live.shared.focusItemIndex = itemIndex } }
     /// The slide editor is open. Closing it lets an unsaved slide go. Opening it closes a service item's panel.
-    var editing = false { didSet { if editing { itemPanel = nil } else { Store.shared.dropHeldSlide() } } }
+    var editing = false { didSet { if editing { itemPanel = nil } else { Store.shared.dropHeldSlides() } } }
     /// The service item whose panel is open in the middle of the window, from its pencil: swap it for
     /// another, or go on to edit it (`ItemPanel`).
     var itemPanel: UUID?
@@ -228,10 +231,10 @@ final class UIState {
         }
         var help: String {
             switch self {
-            case .operate: "Show: run the service (Control-Command-1)"
-            case .program: "Edit: slides, macros, looks and canvases (Control-Command-2)"
-            case .broadcast: "Stream: the live stream from this Mac (Control-Command-3)"
-            case .engineer: "Setup: video, audio, MIDI and network ins and outs (Control-Command-4)"
+            case .operate: "Show (Control-Command-1)"
+            case .program: "Edit (Control-Command-2)"
+            case .broadcast: "Stream (Control-Command-3)"
+            case .engineer: "Setup (Control-Command-4)"
             }
         }
     }
@@ -240,10 +243,11 @@ final class UIState {
         didSet {
             UserDefaults.standard.set(mode.rawValue, forKey: "uiMode")
             UserDefaults.standard.set(mode == .operate, forKey: "showMode")
+            if mode != oldValue { SidebarWidth.modeChanged() }
             if mode != .operate { customizingShow = false }
             // Show mode leaves editing behind: the editor closes, on what is on air, and nothing is left half changed.
             if mode == .operate {
-                Store.shared.dropHeldSlide()
+                Store.shared.dropHeldSlides()
                 itemPanel = nil
                 if editing {
                     editing = false
@@ -334,8 +338,8 @@ final class UIState {
     }
     var playlistScrollTick = 0
     /// The slide last clicked in the grid: what Copy, Paste and New slide work from. Clicking another slide
-    /// lets an unsaved one go; inside the editor, the editor's own slide decides that.
-    var selectedSlideID: UUID? { didSet { if !editing { Store.shared.dropHeldSlide(unless: selectedSlideID) } } }
+    /// of the same presentation leaves unsaved changes waiting.
+    var selectedSlideID: UUID?
     /// Set to show the New slide sheet, after this slide (nil: at the end).
     var newSlideAfter: NewSlideRequest?
     var search = ""
@@ -515,6 +519,17 @@ struct Segments<T: Hashable>: View {
     var spacing: CGFloat = 20
     var size: CGFloat = 11
     var body: some View {
+        // In a narrow column the tabs close up, then shrink, and at the last scroll sideways: never cut off.
+        ViewThatFits(in: .horizontal) {
+            row(spacing, size)
+            row(max(6, spacing * 0.5), size)
+            row(6, max(9, size - 1.5))
+            ScrollView(.horizontal, showsIndicators: false) { row(6, max(9, size - 1.5)) }
+        }
+        .overlay(alignment: .bottom) { Hairline() }
+    }
+
+    private func row(_ spacing: CGFloat, _ size: CGFloat) -> some View {
         HStack(spacing: spacing) {
             ForEach(items, id: \.0) { item in
                 let on = selection == item.0
@@ -530,7 +545,6 @@ struct Segments<T: Hashable>: View {
             }
             Spacer(minLength: 0)
         }
-        .overlay(alignment: .bottom) { Hairline() }
     }
 }
 

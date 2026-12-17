@@ -215,7 +215,7 @@ struct ClockStrip: View {
         }
         .buttonStyle(.plain)
         .overlay(alignment: .bottom) { Hairline() }
-        .help("Everything that happens with nobody pressing a button")
+        .help("What runs by itself")
         .popover(isPresented: $ui.clockPanel, arrowEdge: .bottom) {
             ClockPanel().frame(width: 640).frame(maxHeight: 640)
         }
@@ -260,11 +260,6 @@ struct ClockPanel: View {
                     }
                 }
                 .padding(.bottom, 8)
-            }
-            if !embedded {
-                Hairline()
-                Text("Hold pauses a countdown and its cues. Fire now runs a cue straight away. Timing is changed in Edit.")
-                    .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).padding(.horizontal, 16).padding(.vertical, 10)
             }
         }
         .background(embedded ? Signal.surface : Signal.surfaceRaised)

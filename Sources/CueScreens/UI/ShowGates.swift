@@ -86,7 +86,7 @@ struct ShowGateModifier: ViewModifier {
                         Image(systemName: "lock.fill").font(.system(size: 8)).foregroundStyle(Signal.warning)
                             .padding(3).allowsHitTesting(false)
                     }
-                    .help("Locked in Show mode: \(gate.detail)")
+                    .help("Locked in Show mode")
             case .open: content
             }
         }
@@ -112,7 +112,7 @@ struct GateBadge: View {
             .overlay(Capsule().stroke(Signal.lineStrong, lineWidth: 0.5))
         }
         .buttonStyle(.plain)
-        .help("\(gate.title) in Show mode: \(state.title.lowercased()). Click for \(store.show.showProfile.next(gate).title.lowercased()).")
+        .help("\(gate.title): \(state.title.lowercased())")
     }
 }
 
@@ -139,15 +139,15 @@ struct CustomizeShowBanner: View {
         if ui.customizingShow {
             HStack(spacing: 10) {
                 Image(systemName: "slider.horizontal.below.square.filled.and.square").foregroundStyle(Signal.warning)
-                Text("Customizing Show mode. Click any part to switch it: open, locked or hidden. Next, Previous and Clear all always work.")
+                Text("Customising Show mode: click a part to change it")
                     .font(Signal.sans(12, .semibold)).foregroundStyle(Signal.warning).lineLimit(2)
                 Spacer(minLength: 8)
                 Button("Reset to standard") { Store.shared.editShow { $0.showProfile = ShowProfile() } }
                     .buttonStyle(.plain).font(Signal.sans(12)).foregroundStyle(Signal.inkMuted)
-                    .help("Show mode as it came: presentation only, the rest hidden")
+                    .help("Reset Show mode")
                 PillButton(title: "Done", prominent: true) { ui.finishCustomizing() }
                     .keyboardShortcut(.cancelAction)
-                    .help("Finish customizing (Escape)")
+                    .help("Done (Escape)")
             }
             .padding(.horizontal, 16).frame(height: 40)
             .background(Signal.warningSoft)

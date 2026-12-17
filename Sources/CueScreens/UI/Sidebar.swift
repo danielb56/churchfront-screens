@@ -215,12 +215,12 @@ struct Sidebar: View {
                     Button("New playlist") { newPlaylist() }
                 } label: { Image(systemName: "plus") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("New song, message, announcement, scripture, other or playlist")
+                .help("New")
                 Button { if ui.allows(.editLibrary) { ui.showImport = true } } label: { Image(systemName: "square.and.arrow.down") }
-                    .help("Import ProPresenter, text, ChordPro or OpenLyrics files, pictures, PDFs and exported playlists")
+                    .help("Import")
                 Button { export(picks) } label: { Image(systemName: "square.and.arrow.up") }
                     .disabled(picks.isEmpty)
-                    .help("Export the selected playlists and presentations, with their media, to open in Churchfront Screens on another Mac")
+                    .help("Export")
                 Spacer()
                 Text("\(store.presentations.count)").font(Brand.font(11)).foregroundStyle(Brand.dim)
             }
@@ -249,7 +249,7 @@ struct Sidebar: View {
                     Text(store.typeTheme(kind)?.name ?? "No theme").font(Signal.sans(10)).foregroundStyle(Signal.inkSubtle).lineLimit(1)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("\(kind.plural) show with this theme unless one picks its own")
+                .help("\(kind.plural) theme")
             }
             Button { kind.map(newPresentation) ?? newPlaylist() } label: { Image(systemName: "plus").font(.system(size: 10, weight: .semibold)) }
                 .buttonStyle(.plain).foregroundStyle(Signal.inkMuted)
@@ -279,12 +279,12 @@ struct Sidebar: View {
 
     private func playlistLibraryRow(_ pl: Playlist) -> some View {
         let running = (ui.playlistID ?? store.currentPlaylist?.id) == pl.id
-        let onAir = live.slide?.playlistID == pl.id
+        let onAir = live.slide?.playlistID == pl.id || (running && live.mediaItemIndex(in: pl) != nil)
         return HStack(spacing: 8) {
             Circle().fill(onAir ? Signal.program : .clear).frame(width: 6, height: 6)
             Text("\(store.playlistNumber(pl.id) ?? 0)").font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
                 .frame(minWidth: 14, alignment: .trailing)
-                .help("Playlist \(store.playlistNumber(pl.id) ?? 0) for MIDI and remote control: the newest playlist is always 1")
+                .help("Playlist number \(store.playlistNumber(pl.id) ?? 0)")
             Image(systemName: "list.bullet.rectangle").font(.system(size: 11)).foregroundStyle(running ? Signal.accent : Signal.inkSubtle)
             Text(pl.name).font(Brand.font(13, running ? .semibold : .medium)).lineLimit(1)
                 .foregroundStyle(running ? Signal.accent : Signal.ink)
@@ -292,7 +292,7 @@ struct Sidebar: View {
             if let d = pl.date { Text(d, format: .dateTime.month(.abbreviated).day()).font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle) }
             Text("\(pl.items.filter { !$0.isHeader }.count)").font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
         }
-        .help(running ? "Running in Service" : "Double-click to run in Service")
+        .help(running ? "Running in Service" : "Double-click to run")
     }
 
     /// Makes a playlist the one Service and the timeline run, and shows it.
@@ -513,7 +513,7 @@ struct Sidebar: View {
                 // Native selection, not a tap handler: in a reorderable list a
                 // tap can be taken for the start of a drag and lost.
                 List(selection: Binding<UUID?>(
-                    get: { ui.playlistID == pl.id ? ui.itemIndex.flatMap { pl.items.indices.contains($0) ? pl.items[$0].id : nil } : nil },
+                    get: { Self.selectedItem(in: pl, ui) },
                     set: { id in
                         guard let i = pl.items.firstIndex(where: { $0.id == id }) else { return }
                         tapItem(pl, i, pl.items[i])
@@ -613,7 +613,7 @@ struct Sidebar: View {
                 Button("New playlist") { newPlaylist() }
             } label: { Image(systemName: "plus") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("Add to this service: a song, slides, scripture, a picture or video, a header, a placeholder or imported files")
+            .help("Add to this service")
             .popover(item: $addRequest, arrowEdge: .trailing) { what in addPopover(what) }
             Spacer()
             if let pl = currentPlaylist {
@@ -794,7 +794,7 @@ struct Sidebar: View {
         case .presentation(let pid):
             let on = isLive(pl, i)
             let next = !on && nextItem(pl) == i
-            let selected = ui.playlistID == pl.id && ui.itemIndex == i
+            let selected = Self.rowSelected(item.id, at: i, in: pl.id, ui)
             let p = store.presentation(pid)
             HStack(spacing: 9) {
                 Image(systemName: Self.icon(p)).font(.system(size: 12))
@@ -804,14 +804,14 @@ struct Sidebar: View {
                     .foregroundStyle(selected ? Signal.accent : Signal.ink).lineLimit(1)
                 Spacer(minLength: 4)
                 if on, let p, let cue = live.slide {
-                    Text("\(cue.index + 1)/\(p.ordered().count)").font(Signal.mono(10, .semibold)).foregroundStyle(Signal.program)
+                    Text("\(cue.index + 1)/\(p.ordered().count)").font(Signal.mono(10, .semibold)).foregroundStyle(Self.counterInk(selected: selected))
                 } else if next {
                     Text("Next").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.success)
                 }
                 // Under the pointer, in Show mode as in Edit (unless Show mode has both the service and its
                 // slides locked): its panel, to swap it or go on to edit it. It stays while the panel is open.
                 if hoveredItem == item.id || ui.itemPanel == item.id, let p, ServiceItems.pencilShows(ui) {
-                    pencil(p.kind == .scripture ? "Change its verses, or edit its slides" : "Swap it for another, or edit its slides",
+                    pencil(p.kind == .scripture ? "Change verses or edit" : "Swap or edit",
                            on: ui.itemPanel == item.id) { ServiceItems.openPanel(item.id, in: pl.id) }
                 }
             }
@@ -819,12 +819,24 @@ struct Sidebar: View {
             .contentShape(Rectangle())
             .onHover { hover(item.id, $0) }
         case .media(let m):
+            // On screen, it is marked as a live song is; with its panel open, as a selected one is.
+            let on = isLive(pl, i)
+            let next = !on && nextItem(pl) == i
+            let panelOpen = ui.itemPanel == item.id
             HStack(spacing: 9) {
-                Image(systemName: m.kind == .audio ? "speaker.wave.2" : "film").font(.system(size: 12)).foregroundStyle(Signal.inkSubtle).frame(width: 16)
-                Text(m.name).font(Signal.sans(13)).lineLimit(1)
+                Image(systemName: Self.icon(m.kind)).font(.system(size: 12))
+                    .foregroundStyle(on ? Signal.program : next ? Signal.success : Signal.inkSubtle).frame(width: 16)
+                Text(m.name).font(Signal.sans(13, panelOpen || on ? .semibold : .regular))
+                    .foregroundStyle(panelOpen ? Signal.accent : Signal.ink).lineLimit(1)
                 Spacer(minLength: 4)
-                if hoveredItem == item.id || ui.itemPanel == item.id, m.kind == .image || m.kind == .video, ui.gate(.editPlaylist) == .open {
-                    pencil("Swap it for another, or edit how it plays", on: ui.itemPanel == item.id) { ServiceItems.openPanel(item.id, in: pl.id) }
+                if on {
+                    Text("On air").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.program)
+                } else if next {
+                    Text("Next").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.success)
+                }
+                if hoveredItem == item.id || panelOpen, m.kind == .image || m.kind == .video, ui.gate(.editPlaylist) == .open {
+                    pencil("Swap or edit",
+                           on: panelOpen) { ServiceItems.openPanel(item.id, in: pl.id) }
                 }
             }
             .contentShape(Rectangle())
@@ -832,14 +844,47 @@ struct Sidebar: View {
         }
     }
 
-    private func isLive(_ pl: Playlist, _ i: Int) -> Bool { live.slide?.playlistID == pl.id && live.slide?.itemIndex == i }
+    /// On the screens: its slide is live, or its picture or video is showing.
+    private func isLive(_ pl: Playlist, _ i: Int) -> Bool { live.itemOnAir(i, in: pl) }
 
-    /// The next presentation after the live one in this playlist.
+    /// The next presentation after the live one in this playlist. With no slide live from here and a picture
+    /// or video of this service showing, the item a video would go on to.
     private func nextItem(_ pl: Playlist) -> Int? {
-        guard live.slide?.playlistID == pl.id, let i = live.slide?.itemIndex else { return nil }
+        guard live.slide?.playlistID == pl.id, let i = live.slide?.itemIndex else {
+            guard let m = live.media, live.mediaItemIndex(in: pl) != nil, let after = live.itemAfter(m), after.playlist == pl.id else { return nil }
+            return after.index
+        }
         for j in pl.items.indices where j > i { if case .presentation = pl.items[j].kind { return j } }
         return nil
     }
+
+    /// The row the list shows as selected: the item whose panel is open, else the one the window is on.
+    static func selectedItem(in pl: Playlist, _ ui: UIState) -> UUID? {
+        guard ui.playlistID == pl.id else { return nil }
+        if let open = ui.itemPanel, pl.items.contains(where: { $0.id == open }) { return open }
+        guard let i = ui.itemIndex, pl.items.indices.contains(i) else { return nil }
+        return pl.items[i].id
+    }
+
+    /// A service row's icon for a picture, a video or a sound.
+    static func icon(_ kind: MediaKind) -> String {
+        switch kind {
+        case .audio: return "speaker.wave.2"
+        case .image: return "photo"
+        default: return "film"
+        }
+    }
+
+    /// True for the row the window is on. While a panel is open on another item, that one is the row
+    /// being worked on, so this one is not marked.
+    static func rowSelected(_ item: UUID, at index: Int, in playlist: UUID, _ ui: UIState) -> Bool {
+        guard ui.playlistID == playlist, ui.itemIndex == index else { return false }
+        return ui.itemPanel == nil || ui.itemPanel == item
+    }
+
+    /// The live item's slide count: the on-air colour, but plain on the picked row, whose own tint the
+    /// on-air colour is hard to read against.
+    static func counterInk(selected: Bool) -> Color { selected ? Signal.ink : Signal.program }
 
     static func icon(_ p: Presentation?) -> String {
         guard let p else { return "questionmark.square.dashed" }
@@ -905,7 +950,7 @@ struct ServiceHeader: View {
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(ui.playlistBinOpen ? Signal.accent.opacity(0.14) : Signal.surfaceRaised.opacity(0.6)))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help(ui.playlistBinOpen ? "Hide the playlists (Option Command 0)" : "Show the playlists (Option Command 0)")
+            .buttonStyle(.plain).help(ui.playlistBinOpen ? "Hide playlists (Option Command 0)" : "Show playlists (Option Command 0)")
             VStack(alignment: .leading, spacing: 3) {
                 Text(current.map { p in p.date.map(Self.dateText) ?? p.name } ?? "No service")
                     .font(Signal.sans(15, .semibold)).foregroundStyle(Signal.ink).lineLimit(1)
@@ -916,10 +961,10 @@ struct ServiceHeader: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { ui.playlistBinOpen.toggle() } }
-            .help(ui.playlistBinOpen ? "Click to hide the playlists" : "Click to show the playlists and pick another service")
+            .help(ui.playlistBinOpen ? "Hide playlists" : "Show playlists")
             HStack(spacing: 4) {
-                arrow("chevron.left", step(-1), "Service before")
-                arrow("chevron.right", step(1), "Service after")
+                arrow("chevron.left", step(-1), "Previous service")
+                arrow("chevron.right", step(1), "Next service")
             }
         }
     }
@@ -932,7 +977,7 @@ struct ServiceHeader: View {
                 .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised.opacity(0.6)))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(target.map { help + ": " + ($0.date.map(Self.dateText) ?? $0.name) } ?? help)
+        .buttonStyle(.plain).help(target.map { help + ": " + $0.name } ?? help)
     }
 }
 
@@ -968,7 +1013,7 @@ struct PlaceholderRow: View {
         .dropDestination(for: String.self) { strings, _ in
             fill(strings.compactMap(UUID.init(uuidString:)).filter { Store.shared.presentation($0) != nil })
         } isTargeted: { targeted = $0 }
-        .help("A slot to fill later. Drop a presentation here from the Library.")
+        .help("Placeholder")
     }
 }
 
@@ -1060,13 +1105,13 @@ struct HeaderBand: View {
                 Button(action: rename) {
                     Image(systemName: "pencil").font(.system(size: 12)).frame(width: 20, height: 18).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).foregroundStyle(Signal.inkMuted).help("Rename this header")
+                .buttonStyle(.plain).foregroundStyle(Signal.inkMuted).help("Rename")
             }
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2, perform: rename)
-        .help("Double-click or use the pencil to rename. Right-click for the header color.")
+        .help("Double-click to rename")
     }
 
     private func rename() { draft = name; editing = true }
@@ -1090,9 +1135,22 @@ enum NewItems {
     static var ui: UIState { UIState.shared }
     static var store: Store { Store.shared }
 
-    /// A new presentation of a type, started the way that type is made:
-    /// a song from its lyrics, scripture from the Bible, the rest with the
-    /// groups they usually have.
+    /// A new message, announcement or set of slides: one blank slide in a plain group, so its slides are
+    /// Slide 1, Slide 2 and on, with no title or point sections to fill in. An announcement loops and moves on
+    /// by itself.
+    static func blank(_ kind: PresentationKind) -> Presentation {
+        var p = Presentation(name: "New \(kind.title)", kind: kind)
+        var first = Slide.text("")
+        if kind == .announcement {
+            first.autoAdvance = 8
+            p.loops = true
+        }
+        p.groups = [SlideGroup.plain([first])]
+        return p
+    }
+
+    /// A new presentation of a type, started the way that type is made: a song from its lyrics, scripture
+    /// from the Bible, the rest blank.
     static func presentation(_ kind: PresentationKind) {
         guard ui.allows(.editLibrary) else { return }
         switch kind {
@@ -1100,18 +1158,7 @@ enum NewItems {
         case .scripture: ui.showBible = true; return
         default: break
         }
-        var p = Presentation(name: "New \(kind.title)", kind: kind)
-        switch kind {
-        case .message:
-            p.groups = [SlideGroup(name: "Title", color: SlideGroup.defaultColor(for: "Title"), slides: [.text("Message title")]),
-                        SlideGroup(name: "Points", color: SlideGroup.defaultColor(for: "Points"), slides: [.text("")])]
-        case .announcement:
-            var s = Slide.text(""); s.autoAdvance = 8
-            p.groups = [SlideGroup(name: "Announcements", color: SlideGroup.defaultColor(for: "Announcements"), slides: [s])]
-            p.loops = true
-        default:
-            p.groups = [SlideGroup(name: "Group", color: SlideGroup.defaultColor(for: ""), slides: [.text("")])]
-        }
+        let p = blank(kind)
         store.update(p)
         if p.id != ui.presentationID { ui.editing = false }
         ui.presentationID = p.id; ui.itemIndex = nil
@@ -1358,18 +1405,18 @@ struct ServiceAddPicker: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .help(inService.contains(p.id) ? "Already in this service. Click to add it again." : "Add to this service")
+                            .help(inService.contains(p.id) ? "Add again" : "Add to this service")
                             if hovered == p.id {
                                 Button { edit(p) } label: {
                                     Image(systemName: "pencil").font(.system(size: 12)).frame(width: 22, height: 22).contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).foregroundStyle(Brand.dim).help("Edit its slides")
+                                .buttonStyle(.plain).foregroundStyle(Brand.dim).help("Edit slides")
                                 Button {
                                     if let why = Self.cannotDelete(p) { refusal = why } else { deleting = p }
                                 } label: {
                                     Image(systemName: "trash").font(.system(size: 12)).frame(width: 22, height: 22).contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).foregroundStyle(Brand.dim).help("Delete it from the library…")
+                                .buttonStyle(.plain).foregroundStyle(Brand.dim).help("Delete from the library")
                             }
                         }
                         .padding(.trailing, 4)

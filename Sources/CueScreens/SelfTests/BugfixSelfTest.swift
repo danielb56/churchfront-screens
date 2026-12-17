@@ -57,6 +57,7 @@ enum BugfixSelfTest {
             itemPanel(check)
             keptLists(check)
             songCredits(check)
+            plainWords(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -1685,6 +1686,16 @@ enum BugfixSelfTest {
         change { $0.playKey = "D" }
         check("versions.duplicate.keyShared", store.presentations.count == count && holds(items()[2]) == song.id && store.presentation(song.id)?.playKey == "D")
 
+        // Before a change through the duplicate, the words box says it will be saved as a version of its own.
+        let ownHint: String? = Versions.saveHint(song.id)
+        let ownName2: String? = Versions.nameIfChanged(song.id)
+        select(1)
+        let sharedHint: String? = Versions.saveHint(song.id)
+        let sharedName: String? = Versions.nameIfChanged(song.id)
+        select(2)
+        let saysOwn = ownName2 == "Version Test Song 2" && ownHint == "Saves as Version Test Song 2"
+        check("versions.duplicate.saysSo", saysOwn && sharedName == nil && sharedHint == nil)
+
         // The connector's change is to the song it named, whatever the operator has selected.
         let byTool = await AssistantTools.run("update_presentation", ["presentation": song.id.uuidString, "loop": true]) { _ in true }
         check("versions.connector.shared", !byTool.isError && store.presentations.count == count && store.presentation(song.id)?.loops == true)
@@ -1857,15 +1868,16 @@ enum BugfixSelfTest {
     }
 
     // What is in a slide waits for Save. Until then the library, and so the screens, hold the slide as it was;
-    // the editor and the slide panel show it as it stands. Leaving the slide lets the change go. Anything else
-    // (a name, a slide added) is saved as it is made, and Show mode closes the editor.
+    // the editor and the slide panel show it as it stands. Changes wait across slides, and Save keeps them all;
+    // leaving the presentation lets them go. Anything else (a name, a slide added) is saved as it is made, and
+    // Show mode closes the editor.
     private static func slideSaving(_ check: (String, Bool) -> Void) {
         let store = Store.shared, ui = UIState.shared
         let keepUI = (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex, ui.sidebar)
         let keepEditing = ui.editing, keepMode = ui.mode
         let keepPlaylists = store.show.playlists
         ui.editing = false
-        store.heldSlide = nil
+        store.heldSlides = nil
         let song = Presentation(name: "Save Test Song", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("one"), .text("two")])])
         store.update(song)
         let a = song.groups[0].slides[0].id, b = song.groups[0].slides[1].id
@@ -1887,19 +1899,36 @@ enum BugfixSelfTest {
         write("one, changed", on: a)
         check("save.held", store.holds(a, in: song.id) && saved(0) == "one" && seen(0) == "one, changed")
         write("one", on: a)
-        check("save.typedBack", store.heldSlide == nil && seen(0) == "one")
-        // Clicking another slide puts it back.
+        check("save.typedBack", store.heldSlides == nil && seen(0) == "one")
+        // Clicking another slide leaves it waiting, and a change there waits beside it.
         write("one, changed", on: a)
         ui.selectedSlideID = b
-        check("save.clickOff", store.heldSlide == nil && saved(0) == "one" && seen(0) == "one")
+        let stillWaiting = store.holds(a, in: song.id) && saved(0) == "one" && seen(0) == "one, changed"
+        write("two, changed too", on: b)
+        let bothWait = store.holds(a, in: song.id) && store.holds(b, in: song.id) && store.heldCount(in: song.id) == 2
+        check("save.clickOff.waits", stillWaiting && bothWait && saved(1) == "two" && seen(1) == "two, changed too")
+        check("save.label", HeldSlides.label(1) == "Not saved" && HeldSlides.label(2) == "2 slides not saved")
+        // Revert puts them all back; Save keeps them all.
+        store.dropHeldSlides()
+        let reverted = store.heldSlides == nil && seen(0) == "one" && seen(1) == "two"
+        write("one, changed", on: a)
+        write("two, changed too", on: b)
+        let savedBoth = store.saveHeldSlides()
+        check("save.all", reverted && savedBoth && store.heldSlides == nil && saved(0) == "one, changed" && saved(1) == "two, changed too")
+        // Opening another presentation lets what waits go.
+        write("one, left behind", on: a)
+        let leftWaiting = store.holds(a, in: song.id)
+        ui.presentationID = nil
+        check("save.leaving", leftWaiting && store.heldSlides == nil && saved(0) == "one, changed")
+        ui.presentationID = song.id
         // Save keeps it; with nothing held there is nothing to save.
         ui.selectedSlideID = a
         write("one, kept", on: a)
-        let kept = store.saveHeldSlide()
-        check("save.saved", kept && store.heldSlide == nil && saved(0) == "one, kept" && !store.saveHeldSlide())
+        let kept = store.saveHeldSlides()
+        check("save.saved", kept && store.heldSlides == nil && saved(0) == "one, kept" && !store.saveHeldSlides())
         // A change from somewhere that isn't working on the slide is saved as before.
         store.editSlide(b, in: song.id) { put("two, at once", in: &$0) }
-        check("save.elsewhere", store.heldSlide == nil && saved(1) == "two, at once")
+        check("save.elsewhere", store.heldSlides == nil && saved(1) == "two, at once")
 
         // The editor, on its second slide.
         ui.editing = true
@@ -1925,14 +1954,32 @@ enum BugfixSelfTest {
         split.groups[0].slides.append(.text("second half"))
         editor.wrappedValue = split
         let slideCount = store.presentation(song.id)?.groups.first?.slides.count ?? 0
-        check("save.editor.madeFromIt", store.heldSlide == nil && slideCount == 3 && saved(1) == "two, first half" && saved(2) == "second half")
+        check("save.editor.madeFromIt", store.heldSlides == nil && slideCount == 3 && saved(1) == "two, first half" && saved(2) == "second half")
+        // In the editor, moving to another slide and adding one leave what waits where it is; Save keeps it all.
+        let c: UUID = store.presentation(song.id)?.groups.first?.slides.last?.id ?? UUID()
+        var onSecond = editor.wrappedValue
+        put("two, waiting", in: &onSecond.groups[0].slides[1])
+        editor.wrappedValue = onSecond
+        let third = store.binding(song.id, editing: c)
+        var onThird = third.wrappedValue
+        put("third, waiting", in: &onThird.groups[0].slides[2])
+        third.wrappedValue = onThird
+        var added = third.wrappedValue
+        added.groups[0].slides.append(.text("fourth"))
+        third.wrappedValue = added
+        let acrossWaiting = store.holds(b, in: song.id) && store.holds(c, in: song.id) && store.heldCount(in: song.id) == 3
+        let libraryAsWas = saved(1) == "two, first half" && saved(2) == "second half" && saved(3) == "fourth"
+        let shownAsTyped = seen(1) == "two, waiting" && seen(2) == "third, waiting"
+        store.saveHeldSlides()
+        let keptAll = saved(1) == "two, waiting" && saved(2) == "third, waiting" && saved(3) == "fourth" && store.heldSlides == nil
+        check("save.editor.across", acrossWaiting && libraryAsWas && shownAsTyped && keptAll)
         // Closing the editor without Save puts the slide back.
         var closing = editor.wrappedValue
         put("two, never saved", in: &closing.groups[0].slides[1])
         editor.wrappedValue = closing
         let wasHeld = store.holds(b, in: song.id)
         ui.editing = false
-        check("save.editor.closed", wasHeld && store.heldSlide == nil && saved(1) == "two, first half")
+        check("save.editor.closed", wasHeld && store.heldSlides == nil && saved(1) == "two, waiting")
         // Show mode closes the editor and leaves nothing half changed.
         ui.mode = .program
         ui.editing = true
@@ -1940,8 +1987,40 @@ enum BugfixSelfTest {
         put("two, mid service", in: &show.groups[0].slides[1])
         editor.wrappedValue = show
         ui.mode = .operate
-        check("save.showMode", !ui.editing && store.heldSlide == nil && saved(1) == "two, first half")
+        check("save.showMode", !ui.editing && store.heldSlides == nil && saved(1) == "two, waiting")
         ui.mode = keepMode
+
+        // A slide added since the last Save counts as not saved: Revert, or leaving, takes it out again.
+        ui.editing = true
+        let countBefore: Int = store.presentation(song.id)?.groups.first?.slides.count ?? 0
+        let fresh: Slide = .text("")
+        var plus = editor.wrappedValue
+        plus.groups[0].slides.append(fresh)
+        editor.wrappedValue = plus
+        let countedNew: Bool = store.heldCount(in: song.id) == 1 && store.holds(fresh.id, in: song.id)
+        let onNew = store.binding(song.id, editing: fresh.id)
+        var typedNew = onNew.wrappedValue
+        put("typed on the new one", in: &typedNew.groups[0].slides[countBefore])
+        onNew.wrappedValue = typedNew
+        let stillOne: Bool = store.heldCount(in: song.id) == 1
+        store.dropHeldSlides()
+        let countReverted: Int = store.presentation(song.id)?.groups.first?.slides.count ?? 0
+        check("save.added.reverts", countedNew && stillOne && countReverted == countBefore && store.heldSlides == nil)
+        var plusLeft = editor.wrappedValue
+        plusLeft.groups[0].slides.append(.text(""))
+        editor.wrappedValue = plusLeft
+        ui.editing = false
+        let countLeft: Int = store.presentation(song.id)?.groups.first?.slides.count ?? 0
+        check("save.added.leaving", countLeft == countBefore && store.heldSlides == nil)
+        // Saved, it stays.
+        ui.editing = true
+        var plusKept = editor.wrappedValue
+        plusKept.groups[0].slides.append(.text("kept"))
+        editor.wrappedValue = plusKept
+        let savedNew: Bool = store.saveHeldSlides()
+        ui.editing = false
+        let countKept: Int = store.presentation(song.id)?.groups.first?.slides.count ?? 0
+        check("save.added.kept", savedNew && countKept == countBefore + 1 && store.heldSlides == nil)
 
         // A duplicate in a service becomes a presentation of its own when its slide is saved, not while it is typed.
         let first = PlaylistItem(kind: .presentation(song.id))
@@ -1956,14 +2035,14 @@ enum BugfixSelfTest {
         let count = store.presentations.count
         write("one, for the second time through", on: a)
         let waiting = store.presentations.count == count && store.holds(a, in: song.id)
-        store.saveHeldSlide()
+        store.saveHeldSlides()
         var ownID: UUID?
         if let item = store.playlist(pl.id)?.items.last, case .presentation(let id) = item.kind { ownID = id }
         let ownWords = words(store.presentation(ownID), 0)
         check("save.version", waiting && store.presentations.count == count + 1 && ownID != song.id
               && ownWords == "one, for the second time through" && saved(0) == "one, from the strip")
 
-        store.heldSlide = nil
+        store.heldSlides = nil
         if let ownID, ownID != song.id { store.delete(ownID) }
         store.delete(song.id)
         store.editShow { $0.playlists = keepPlaylists }
@@ -2290,6 +2369,195 @@ enum BugfixSelfTest {
         live.perform(.clear(.slide), source: "test")
         store.editShow { $0.looks[li] = beforeLook; $0.credits = beforeCredits; $0.lowerThirds.removeAll { $0.id == lt.id } }
         store.delete(song.id)
+    }
+
+    /// What the app says matches what happened: a picture's panel has no video words, a row is marked for the
+    /// item being worked on, and the Changes list names the change that was made.
+    private static func plainWords(_ check: (String, Bool) -> Void) {
+        let ui = UIState.shared
+        // A picture's panel doesn't talk about playing, sound or endings; a video's does.
+        let pictureWords: String = MediaItemPanel.editTitle(.image)
+        let videoWords: String = MediaItemPanel.editTitle(.video)
+        check("panel.picture.words", !pictureWords.contains("plays") && videoWords.contains("plays"))
+        // What shows when the pointer rests on something is its name: a few words, not a sentence.
+        let modeNames: [String] = UIState.Mode.allCases.map(\.help)
+        let tabNames: [String] = UIState.EditTab.allCases.map(\.rawValue)
+        let short: Bool = (modeNames + tabNames + [pictureWords, videoWords]).allSatisfy(HoverName.fits)
+        let long: String = "Next slide (space). From the end of an item, the next song, message or reading."
+        check("hover.names.short", short && HoverName.fits("Next slide (Space)") && !HoverName.fits(long) && !HoverName.fits(""))
+        // The note after a swap says the one that left is still in the bin, when it is.
+        let inBin = MediaRef(path: "/tmp/plain-words-in-bin.png", kind: .image)
+        let fromDisk = MediaRef(path: "/tmp/plain-words-from-disk.png", kind: .image)
+        let keptNote: String = MediaItemPanel.swapNote(new: "New", old: inBin, bin: [inBin])
+        let goneNote: String = MediaItemPanel.swapNote(new: "New", old: fromDisk, bin: [inBin])
+        check("panel.media.note", keptNote.contains("still in the media bin") && goneNote == "New is in its place.")
+        // A picture's row has a picture's icon.
+        check("row.icon", Sidebar.icon(.image) == "photo" && Sidebar.icon(.video) == "film" && Sidebar.icon(.audio) == "speaker.wave.2")
+
+        // With a panel open on another item, the row the window was on is no longer the marked one.
+        let keepUI = (ui.playlistID, ui.itemIndex, ui.itemPanel)
+        let list = UUID(), song = UUID(), picture = UUID()
+        ui.playlistID = list
+        ui.itemIndex = 0
+        ui.itemPanel = nil
+        let alone = Sidebar.rowSelected(song, at: 0, in: list, ui)
+        ui.itemPanel = picture
+        let elsewhere = Sidebar.rowSelected(song, at: 0, in: list, ui)
+        ui.itemPanel = song
+        let own = Sidebar.rowSelected(song, at: 0, in: list, ui)
+        let otherRow = Sidebar.rowSelected(song, at: 1, in: list, ui) || Sidebar.rowSelected(song, at: 0, in: UUID(), ui)
+        check("row.selected", alone && !elsewhere && own && !otherRow)
+        // The list's own selection follows the open panel too, so a picture's row is the highlighted one.
+        let title = MediaRef(path: "/tmp/plain-words-title.png", kind: .image)
+        let songRow = PlaylistItem(kind: .presentation(UUID()))
+        let titleRow = PlaylistItem(kind: .media(title))
+        let closing = PlaylistItem(kind: .media(MediaRef(path: "/tmp/plain-words-closing.png", kind: .image)))
+        let service = Playlist(name: "Plain Words Order", items: [songRow, titleRow, closing])
+        ui.playlistID = service.id
+        ui.itemIndex = 0
+        ui.itemPanel = nil
+        let onSong = Sidebar.selectedItem(in: service, ui) == songRow.id
+        ui.itemPanel = titleRow.id
+        let onPicture = Sidebar.selectedItem(in: service, ui) == titleRow.id
+        ui.itemPanel = UUID()
+        let strayPanel = Sidebar.selectedItem(in: service, ui) == songRow.id
+        ui.itemPanel = nil
+        check("row.selection.panel", onSong && onPicture && strayPanel && Sidebar.selectedItem(in: Playlist(name: "Other"), ui) == nil)
+
+        // A picture on the screens marks its own item as on air, and no other.
+        let live = Live.shared
+        live.perform(.clearAll, source: "test")
+        let quietBefore = live.mediaItemIndex(in: service) == nil && !live.itemOnAir(1, in: service)
+        live.perform(.playMedia(title), source: "test")
+        let marked = live.mediaItemIndex(in: service) == 1 && live.itemOnAir(1, in: service)
+        let others = live.itemOnAir(0, in: service) || live.itemOnAir(2, in: service)
+        live.perform(.clearAll, source: "test")
+        check("row.media.onAir", quietBefore && marked && !others && live.mediaItemIndex(in: service) == nil)
+
+        ui.itemPanel = nil
+        ui.playlistID = keepUI.0
+        ui.itemIndex = keepUI.1
+        ui.itemPanel = keepUI.2
+
+        // A small window drops the top bar's name first, then its clock, then the words beside icons.
+        let fits: [[Bool]] = Toolbar.Fit.allCases.map { [$0.name, $0.clock, $0.words] }
+        let tighter: Bool = Toolbar.Fit.tight.gap < Toolbar.Fit.icons.gap && Toolbar.Fit.tight.edge < Toolbar.Fit.icons.edge
+        let clearWords: [Bool] = Toolbar.Fit.allCases.map(\.clearWords)
+        let steps: Bool = fits == [[true, true, true], [true, true, true], [false, true, true], [false, false, true], [false, false, false], [false, false, false]]
+        check("toolbar.fit", tighter && steps && clearWords == [true, false, false, false, false, false])
+        // The side columns drag down to 220, and open where they were left when the window has room.
+        let roomy = SidebarWidth.widths(saved: (230, 240), total: 1440, divider: 1)
+        let cramped = SidebarWidth.widths(saved: (150, 900), total: 1180, divider: 1)
+        let columnsOpen: Bool = roomy.left == 230 && roomy.right == 240 && cramped.left == SidebarWidth.minimum && cramped.right == 1180 - 220 - 560 - 2
+        check("columns.widths", SidebarWidth.minimum <= 220 && SidebarWidth.inspectorMinimum <= 220 && columnsOpen)
+        // Two wide columns from before still leave the middle its minimum.
+        let greedy = SidebarWidth.widths(saved: (798, 798), total: 1440, divider: 1)
+        check("columns.middleKept", 1440 - greedy.left - greedy.right - 2 >= SidebarWidth.middleMinimum && greedy.right >= SidebarWidth.inspectorMinimum)
+        // A short editor: the slide gives way first, then the Layers, Notes and Chords boxes make way, and
+        // what is shown always fits the height there is.
+        let tallFit = EditorFit(height: 700), shortFit = EditorFit(height: 420), tinyFit = EditorFit(height: 330)
+        let fitsShort: Bool = shortFit.panels && shortFit.slide + EditorFit.strip + EditorFit.panelsMin + EditorFit.pad * 3 <= 420
+        let fitsTiny: Bool = !tinyFit.panels && tinyFit.slide + EditorFit.strip + EditorFit.pad * 3 <= 330
+        check("editor.short.fits", tallFit.panels && tallFit.slide >= 180 && fitsShort && fitsTiny)
+        // Lower still, the slide goes on giving way so the row of slides under it stays whole.
+        let lowFit = EditorFit(height: 240)
+        check("editor.low.stripWhole", !lowFit.panels && lowFit.slide + EditorFit.strip + EditorFit.pad * 3 <= 240)
+        // The strip under the slides: each form is narrower than the one before, down to no word and no slider.
+        let stripWidths: [CGFloat] = SlideSizeBar.steps.map { SlideSizeBar.extra($0) }
+        let narrowing: Bool = stripWidths.indices.dropFirst().allSatisfy { stripWidths[$0] < stripWidths[$0 - 1] }
+        check("fades.strip.steps", narrowing && stripWidths.last == 0)
+        // A text box's handles sit just outside its outline, off the words, and stay on the slide.
+        let handleBox = Box(x: 200, y: 100, w: 400, h: 200), handleSlide = CGSize(width: 960, height: 540)
+        let leftHandle: CGPoint = SlideCanvasEditor.Handle.left.place(in: handleBox, scale: 0.5, slide: handleSlide)
+        let cornerHandle: CGPoint = SlideCanvasEditor.Handle.bottomRight.place(in: handleBox, scale: 0.5, slide: handleSlide)
+        let edgeHandle: CGPoint = SlideCanvasEditor.Handle.topLeft.place(in: Box(x: 0, y: 0, w: 400, h: 200), scale: 0.5, slide: handleSlide)
+        // The two-second look at the sound devices is asked off the main thread and taken in on it.
+        let heard = AudioOutput.gather()
+        AudioOutput.shared.take(heard.devices, heard.defaultName, force: false)
+        check("audio.look.takenIn", AudioOutput.shared.devices == heard.devices && AudioOutput.shared.defaultName == heard.defaultName)
+        check("service.counter.readable", Sidebar.counterInk(selected: true) != Sidebar.counterInk(selected: false))
+        check("handles.outside", leftHandle.x < 100 && leftHandle.y == 100 && cornerHandle.x > 300 && cornerHandle.y > 150 && edgeHandle.x >= 5 && edgeHandle.y >= 5)
+        // Bold taken off one word of a bold box shows while typing: that word's font is not the box's bold.
+        var unbold = RunLook()
+        unbold.bold = false
+        let typed = RichTextEditor.attributed("one two", [TextSpan(text: "one "), TextSpan(text: "two", look: unbold)], name: "Figtree",
+                                               size: 40, color: .white, centered: false, weight: 700)
+        let boxFace: String = (typed.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.fontName ?? ""
+        let wordFace: String = (typed.attribute(.font, at: 5, effectiveRange: nil) as? NSFont)?.fontName ?? ""
+        check("words.unbold.shows", !boxFace.isEmpty && !wordFace.isEmpty && boxFace != wordFace)
+        // Command with the up or down arrow never puts a slide on the screens while words are being typed
+        // or a presentation is open for editing.
+        let keysHeld: Bool = !ItemKeys.goesLive(typing: true, editing: false) && !ItemKeys.goesLive(typing: false, editing: true)
+        check("keys.item.notWhileTyping", keysHeld && ItemKeys.goesLive(typing: false, editing: false))
+        // Figtree comes with the app, so its bold is a different drawing from its regular.
+        let regular: NSFont? = NSFontManager.shared.font(withFamily: "Figtree", traits: [], weight: 5, size: 40)
+        let bold: NSFont? = NSFontManager.shared.font(withFamily: "Figtree", traits: [], weight: 9, size: 40)
+        let sample: NSString = "Bold or regular"
+        let regularWidth: CGFloat = regular.map { sample.size(withAttributes: [.font: $0]).width } ?? 0
+        let boldWidth: CGFloat = bold.map { sample.size(withAttributes: [.font: $0]).width } ?? 0
+        check("fonts.figtree.weights", AppFonts.ready && regularWidth > 0 && boldWidth > regularWidth + 1)
+        // A picture's panel says nothing under it; a video's says what its sound and ending are set to.
+        check("panel.picture.quiet", MediaItemPanel.summary(MediaRef(path: "/tmp/quiet.png", kind: .image)).isEmpty)
+
+        // A new message, announcement or set of slides is one plain group: Slide 1, Slide 2, with no title or
+        // point sections. A song's sections and a slide's own label are still named.
+        var message = NewItems.blank(.message)
+        message.groups[0].slides.append(.text("second"))
+        message.groups[0].slides.append(.text("third", label: "Offering"))
+        let captions: [String] = message.ordered().map(\.caption)
+        let plainStart = message.groups.count == 1 && NewItems.blank(.other).groups.first?.slides.count == 1
+        check("new.slides.plain", plainStart && captions == ["Slide 1", "Slide 2", "Offering"])
+        let notices = NewItems.blank(.announcement)
+        let loops = notices.loops && notices.groups.first?.slides.first?.autoAdvance == 8 && notices.ordered().first?.caption == "Slide 1"
+        let verse = Presentation(name: "Plain Words Song", kind: .song, groups: [SlideGroup(name: "Verse 1", color: .white, slides: [.text("one")])])
+        check("new.slides.named", loops && verse.ordered().first?.caption == "Verse 1" && SlideGroup.isPlain("Slides") && !SlideGroup.isPlain("Title"))
+
+        // The bar over the slide changes only the selected words when some, not all, are selected.
+        let line = "Amazing grace"
+        let nothingPicked = WordPick.part(NSRange(location: 3, length: 0), of: line) == nil
+        let allPicked = WordPick.part(NSRange(location: 0, length: 13), of: line) == nil
+        let somePicked = WordPick.part(NSRange(location: 0, length: 7), of: line) == NSRange(location: 0, length: 7)
+        let pastEnd = WordPick.part(NSRange(location: 8, length: 9), of: line) == nil
+        check("words.part", nothingPicked && allPicked && somePicked && pastEnd)
+        var boxed = Slide.text(line)
+        let pick = WordPick.shared
+        let keepPick = (pick.element, pick.range)
+        var onlyThose = false
+        if let ei = boxed.elements.firstIndex(where: { $0.kind == .text }) {
+            pick.set(boxed.elements[ei].id, NSRange(location: 0, length: 7))
+            if let w = pick.words(in: boxed) {
+                boxed.elements[w.index].spans = RichText.apply(boxed.elements[w.index].spans, text: line, range: w.range) { $0.font = "Georgia"; $0.scale = 1.5 }
+            }
+            let spans: [TextSpan] = boxed.elements[ei].spans ?? []
+            let first: Bool = spans.first?.text == "Amazing" && spans.first?.font == "Georgia" && spans.first?.scale == 1.5
+            let rest: Bool = spans.count == 2 && spans.last?.text == " grace" && spans.last?.look.isPlain == true
+            onlyThose = first && rest && boxed.elements[ei].style == nil
+            pick.set(boxed.elements[ei].id, NSRange(location: 0, length: 13))
+            onlyThose = onlyThose && pick.words(in: boxed) == nil
+        }
+        pick.set(keepPick.0, keepPick.1)
+        check("words.onlySelected", onlyThose)
+        let boldRules = RichText.bold(true, boxWeight: 700) == nil && RichText.bold(false, boxWeight: 700) == false && RichText.bold(true, boxWeight: 400) == true
+        let sizeRules = RichText.scale(points: 88, boxSize: 88) == nil && RichText.scale(points: 44, boxSize: 88) == 0.5
+        check("words.rules", boldRules && sizeRules)
+
+        // The Changes list: nothing changed is no entry; a switch on an item is not a change of order.
+        var base = Store.shared.show
+        let a = PlaylistItem(kind: .header("One")), b = PlaylistItem(kind: .header("Two"))
+        base.playlists = [Playlist(name: "Plain Words Service", items: [a, b])]
+        var relabelled = base
+        relabelled.playlists[0].items[1].label = "Changed"
+        var moved = base
+        moved.playlists[0].items = [b, a]
+        var renamed = base
+        renamed.playlists[0].name = "Plain Words Service, late"
+        let nothing: String = ChangeEntry.describe(base, base)
+        let itemChange: String = ChangeEntry.describe(base, relabelled)
+        let orderChange: String = ChangeEntry.describe(base, moved)
+        let serviceChange: String = ChangeEntry.describe(base, renamed)
+        check("changes.nothing", nothing.isEmpty)
+        check("changes.item", itemChange == "Changed a service item")
+        check("changes.order", orderChange == "Changed the service order" && serviceChange == "Changed a service")
     }
 
 }
