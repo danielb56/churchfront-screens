@@ -427,7 +427,7 @@ struct MediaPane: View {
                 .foregroundStyle(isLive(m) ? Signal.ink : Signal.inkMuted)
         }
         .contentShape(Rectangle())
-        .onTapGesture { live.perform(.playMedia(m)) }
+        .onTapGesture { openMedia(m) }
         .slideCommand(SlideCommand(title: m.name, media: m))
         .contextMenu { menu(m) }
         .help(m.name)
@@ -487,10 +487,15 @@ struct MediaPane: View {
         .padding(.horizontal, 12).frame(height: 36)
         .background(isLive(m) ? Signal.accentSoft.opacity(0.5) : .clear)
         .contentShape(Rectangle())
-        .onTapGesture { live.perform(.playMedia(m)) }
+        .onTapGesture { openMedia(m) }
         .slideCommand(SlideCommand(title: m.name, media: m))
         .contextMenu { menu(m) }
-        .help("Click to play")
+        .help(UIState.shared.simpleEditing ? "Edit media" : "Click to play")
+    }
+
+    private func openMedia(_ media: MediaRef) {
+        if UIState.shared.simpleEditing { editing = bin(media).id }
+        else { live.perform(.playMedia(media)) }
     }
 
     private func picture(_ m: MediaRef) -> NSImage? {

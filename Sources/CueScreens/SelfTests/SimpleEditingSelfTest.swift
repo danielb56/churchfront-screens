@@ -19,6 +19,17 @@ extension BugfixSelfTest {
         check("editing.fullTabs", UIState.SidebarMode.visible == UIState.SidebarMode.allCases)
         check("editing.full", !ui.simpleEditing && UIState().allEditingTools)
         ui.allEditingTools = false
+        let slot = PlaylistItem(kind: .placeholder("Reading"))
+        let end = PlaylistItem(kind: .header("End"))
+        let pl = Playlist(name: "Test service", items: [slot, end])
+        let store = Store.shared
+        store.editShow { $0.playlists.append(pl) }
+        let pic = PlaylistItem(kind: .media(MediaRef(path: "sample.png", kind: .image)))
+        let placed = ServiceItems.insert([pic], into: pl.id, after: nil, filling: slot.id)
+        let items = store.playlist(pl.id)?.items
+        check("editing.fill", placed == [slot.id] && items?.first?.kind == pic.kind && items?.last == end && items?.count == 2)
+        check("editing.slotChanged", ServiceItems.insert([pic], into: pl.id, after: nil, filling: slot.id).isEmpty)
+        store.editShow { $0.playlists.removeAll { $0.id == pl.id } }
         ui.mode = .operate
         check("editing.showIsSeparate", !ui.simpleEditing)
     }

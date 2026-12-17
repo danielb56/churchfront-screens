@@ -110,7 +110,12 @@ struct PlaylistSlides: View {
                     Image(systemName: m.kind == .audio ? "waveform" : Sidebar.icon(m.kind)).foregroundStyle(Signal.inkMuted)
                     Text(m.name).font(Signal.sans(13, .semibold))
                     Spacer()
-                    PillButton(title: "Play", quiet: true, height: 24) { live.perform(.playMedia(m)) }
+                    if ui.simpleEditing {
+                        if ServiceItems.hasPanel(item) {
+                            PillButton(title: "Edit", height: 24) { ServiceItems.openPanel(item.id, in: pl.id) }
+                                .help("Swap or edit")
+                        }
+                    } else { PillButton(title: "Play", quiet: true, height: 24) { live.perform(.playMedia(m)) } }
                 }
                 .padding(.horizontal, 14).frame(minHeight: 40)
                 if MediaThumb.shows(m.kind) {
@@ -118,7 +123,8 @@ struct PlaylistSlides: View {
                     // slides around it. A click plays it, as a click on a slide shows the slide.
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: ui.thumbSize), spacing: 14)], spacing: 16) {
                         MediaThumb(media: m, isLive: live.media?.path == m.path) {
-                            if ui.allows(.fireSlides) { live.perform(.playMedia(m)) }
+                            if ui.simpleEditing { ServiceItems.openPanel(item.id, in: pl.id) }
+                            else if ui.allows(.fireSlides) { live.perform(.playMedia(m)) }
                         }
                     }
                     .padding(.horizontal, 14).padding(.bottom, 14)
@@ -168,7 +174,7 @@ struct MediaThumb: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { play() }
-        .help(missing ? "Missing file" : "Play")
+        .help(missing ? "Missing file" : UIState.shared.simpleEditing ? "Swap or edit" : "Play")
         .task(id: media.path) {
             guard media.kind == .video, !missing else { return }
             await StillFrames.shared.warm(media)

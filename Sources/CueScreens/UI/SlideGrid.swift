@@ -523,7 +523,39 @@ struct SlideGrid: View {
 
     /// The name, with the presentation's settings folded away behind a button. Open, they sit
     /// in a row underneath (wrapping when narrow).
-    private func header(_ p: Presentation) -> some View {
+    @ViewBuilder private func header(_ p: Presentation) -> some View {
+        if ui.simpleEditing {
+            HStack(spacing: 12) {
+                title(p)
+                Spacer(minLength: 8)
+                PillButton(title: "Edit") { edit(p) }.help("Edit slides")
+                Menu {
+                    Button("New slide…") { ui.newSlideAfter = NewSlideRequest(presentationID: p.id, after: nil) }
+                    Button("Rename") { renamingTitle = p.id }
+                    if p.kind == .song || !p.arrangements.isEmpty {
+                        Button("Arrangement…") { arranging = true }
+                    }
+                    Menu("Theme") {
+                        ThemePicker(presentation: p) { theme in
+                            guard var saved = store.presentation(p.id) else { return }
+                            saved.themeID = theme
+                            store.update(saved)
+                        }
+                    }
+                    if p.kind == .song { Button("Timing…") { timing = true } }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 26, height: 24).contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More options")
+                .accessibilityLabel("More options")
+                .sheet(isPresented: $arranging) { ArrangementSheet(presentationID: p.id) }
+                .sheet(isPresented: $timing) { TimingEditor(presentationID: p.id) }
+            }
+            .padding(.horizontal, 14).frame(height: 46)
+        } else { fullHeader(p) }
+    }
+
+    private func fullHeader(_ p: Presentation) -> some View {
         let open = ui.openSettings.contains(p.id)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {

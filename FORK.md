@@ -241,3 +241,5 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
 - Simple editing is the default in Edit. View or Settings, General can show all editing tools on this Mac.
 - Simple Edit leaves Service, Library, the slides and the Slide panel. Media opens separately.
   The last change can still be undone beside the daily count. Show keeps its own panel choices.
+- Simple Edit keeps slide settings under More options. Fill replaces an empty slot in place.
+  Picture and video clicks open editing controls without starting playback.

@@ -32,6 +32,7 @@ struct Sidebar: View {
             guard let request else { return }
             ui.serviceRequest = nil
             lastAdded = nil
+            filling = nil
             switch request {
             case .pick(let kind): addRequest = kind
             case .scripture: addScripture()
@@ -659,6 +660,13 @@ struct Sidebar: View {
 
     /// The last item put in while the picker is open, so the next one goes under it and they stay in order.
     @State private var lastAdded: UUID?
+    @State private var filling: UUID?
+
+    private func fill(_ id: UUID, with what: ServiceAdd) {
+        lastAdded = nil
+        filling = id
+        addRequest = what
+    }
 
     @ViewBuilder private func addPopover(_ what: ServiceAdd) -> some View {
         let inService = Set((currentPlaylist?.items ?? []).compactMap { item -> UUID? in
@@ -694,8 +702,8 @@ struct Sidebar: View {
     /// Puts a picture or video in the service as an item of its own: clicked, it shows on the media layer.
     private func addMedia(_ m: MediaRef) {
         guard let pl = currentPlaylist, ui.allows(.editPlaylist) else { return }
-        let placed = ServiceItems.insert([PlaylistItem(kind: .media(m))], into: pl.id, after: lastAdded ?? selectedItem)
-        if let id = placed.last { lastAdded = id }
+        let placed = ServiceItems.insert([PlaylistItem(kind: .media(m))], into: pl.id, after: lastAdded ?? selectedItem, filling: filling)
+        if let id = placed.last { filling = nil; lastAdded = id }
     }
 
     /// Pictures and videos chosen from disk go in the media bin, then in the service.
@@ -725,8 +733,8 @@ struct Sidebar: View {
     /// song sung again).
     private func addExisting(_ p: Presentation) {
         guard let pl = currentPlaylist, ui.allows(.editPlaylist) else { return }
-        let placed = ServiceItems.insert([PlaylistItem(kind: .presentation(p.id))], into: pl.id, after: lastAdded ?? selectedItem, skipExisting: false)
-        if let id = placed.last { lastAdded = id }
+        let placed = ServiceItems.insert([PlaylistItem(kind: .presentation(p.id))], into: pl.id, after: lastAdded ?? selectedItem, skipExisting: false, filling: filling)
+        if let id = placed.last { filling = nil; lastAdded = id }
     }
 
     /// What the + is making, until it is done: the service it goes in, the item it goes under, and the
@@ -758,7 +766,8 @@ struct Sidebar: View {
         guard let a = adding else { return }
         adding = nil
         let new = store.presentations.filter { !a.before.contains($0.id) }.map(\.id)
-        let placed = ServiceItems.insert(new.map { PlaylistItem(kind: .presentation($0)) }, into: a.playlist, after: a.after)
+        let placed = ServiceItems.insert(new.map { PlaylistItem(kind: .presentation($0)) }, into: a.playlist, after: a.after, filling: filling)
+        filling = nil
         // The service stays open, on the first new item.
         if let first = placed.first, let i = store.playlist(a.playlist)?.items.firstIndex(where: { $0.id == first }) {
             ui.playlistID = a.playlist
@@ -789,7 +798,9 @@ struct Sidebar: View {
         if !item.isPlaceholder { ui.playlistScroll = item.id }   // placeholders aren't in the slide area
         switch item.kind {
         case .presentation(let pid): select(pid, playlist: pl.id, item: i)
-        case .media(let m): live.perform(.playMedia(m))
+        case .media(let m):
+            if ui.simpleEditing { ServiceItems.openPanel(item.id, in: pl.id) }
+            else { live.perform(.playMedia(m)) }
         case .header, .placeholder: break
         }
     }
@@ -800,11 +811,20 @@ struct Sidebar: View {
             // A colored band; right-click to change the color.
             HeaderBand(name: Binding(get: { name }, set: { v in editItem(item.id) { $0.kind = .header(v) } }), color: item.color)
         case .placeholder(let name):
+            HStack(spacing: 6) {
             PlaceholderRow(name: Binding(get: { name }, set: { v in editItem(item.id) { $0.kind = .placeholder(v) } })) { ids in
                 // A presentation dropped on a placeholder takes its place.
                 guard let id = ids.first else { return false }
                 editItem(item.id) { $0.kind = .presentation(id) }
                 return true
+            }
+            if ui.simpleEditing {
+                Menu("Fill") {
+                    Button("Song…") { fill(item.id, with: .song) }
+                    Button("Pictures and video…") { fill(item.id, with: .media) }
+                    Button("Slides…") { fill(item.id, with: .slides) }
+                }.menuStyle(.borderlessButton).fixedSize().help("Fill empty slot")
+            }
             }
         case .presentation(let pid):
             let on = isLive(pl, i)
@@ -1217,19 +1237,28 @@ enum ServiceItems {
     /// `skipExisting`, a presentation already in the playlist is left out (something just made may have put
     /// itself in). Returns the ids of the items that went in.
     @discardableResult
-    static func insert(_ items: [PlaylistItem], into playlist: UUID, after: UUID?, skipExisting: Bool = true) -> [UUID] {
+    static func insert(_ items: [PlaylistItem], into playlist: UUID, after: UUID?, skipExisting: Bool = true, filling slot: UUID? = nil) -> [UUID] {
         guard let pl = store.playlist(playlist) else { return [] }
         let there = Set(pl.items.compactMap { item -> UUID? in
             if case .presentation(let id) = item.kind { return id }
             return nil
         })
-        let new = items.filter { item in
+        var new = items.filter { item in
             if skipExisting, case .presentation(let id) = item.kind { return !there.contains(id) }
             return true
         }
         guard !new.isEmpty else { return [] }
+        // Keep the slot's identity so the row selection and any following additions stay in place.
+        if let slot {
+            guard pl.items.contains(where: { $0.id == slot && $0.isPlaceholder }) else { return [] }
+            new[0].id = slot
+        }
         store.editShow { s in
             guard let i = s.playlists.firstIndex(where: { $0.id == playlist }) else { return }
+            if let slot, let j = s.playlists[i].items.firstIndex(where: { $0.id == slot && $0.isPlaceholder }) {
+                s.playlists[i].items.replaceSubrange(j...j, with: new)
+                return
+            }
             let at = s.playlists[i].items.firstIndex(where: { $0.id == after }).map { $0 + 1 } ?? s.playlists[i].items.count
             s.playlists[i].items.insert(contentsOf: new, at: at)
         }
