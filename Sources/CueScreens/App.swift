@@ -10,6 +10,7 @@ enum Launch {
         AppFonts.register()
         if args.contains("--screens-guard") { runScreensGuard() }
         if args.contains("--screens-engine") { ScreensEngine.run() }
+        HSHWBrand.registerFonts()
         CueScreensApp.main()
     }
 }
@@ -32,6 +33,7 @@ struct CueScreensApp: App {
 
         Window("Screen Setup", id: "screens") {
             ScreenSetupView()
+                .tint(Signal.accent)
                 .preferredColorScheme(.dark)
                 // Fill the window: with contentSize the page would otherwise sit at its ideal width, centred.
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -52,12 +54,13 @@ struct CueScreensApp: App {
 
         // Help > CueScreens Help (the item only said help isn't available).
         Window("Churchfront Screens Help", id: "help") {
-            HelpView().preferredColorScheme(.dark)
+            HelpView().tint(Signal.accent).preferredColorScheme(.dark)
         }
         .windowResizability(.contentSize)
 
         Settings {
             SettingsView()
+                .tint(Signal.accent)
                 .preferredColorScheme(.dark)
                 .frame(minWidth: 1120, idealWidth: 1220, minHeight: 640, idealHeight: 840)   // room for the sidebar and a screen card
         }

@@ -133,13 +133,8 @@ struct Toolbar: View {
                 if fit == .tight {
                     ModeSwitch().padding(.leading, 76)      // the narrowest window: the logo makes way too
                 } else {
-                    HStack(spacing: 7) {
-                        CueScreensLogo().frame(width: 18, height: 19)
-                        if fit.name {
-                            Text("SCREENS").font(Signal.sans(13, .bold)).tracking(13 * 0.09).centeredOnCaps(13)   // the logo says Churchfront
-                        }
-                    }
-                    .padding(.leading, 76)          // clear of the window buttons
+                    HSHWLogo(showName: fit.name)
+                        .padding(.leading, 76)          // clear of the window buttons
                     Hairline(vertical: true).frame(height: 16)
                     ModeSwitch()
                 }

@@ -39,6 +39,7 @@ cp Connector/CueScreens.mcpb "$APP/Contents/Resources/"
 cp -R Resources/Bibles "$APP/Contents/Resources/"
 # Figtree, the app's typeface, registered at launch (AppFonts) so its weights draw on any Mac.
 cp -R Resources/Fonts "$APP/Contents/Resources/"
+cp -R Resources/Brand "$APP/Contents/Resources/"
 # The license and notices go with every copy (Apache 2.0, section 4); Settings, About opens them.
 cp LICENSE "$APP/Contents/Resources/LICENSE.txt"
 cp NOTICE "$APP/Contents/Resources/NOTICE.txt"

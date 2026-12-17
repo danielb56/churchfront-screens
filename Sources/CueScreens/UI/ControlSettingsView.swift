@@ -71,7 +71,7 @@ struct ControlSettingsView: View {
                 if !embedded {
                     VStack(alignment: .leading, spacing: 4) {
                         Caps("System", color: Signal.accent)
-                        Text("AUTOMATION AND CONTROL").font(Signal.title).tracking(-0.28)
+                        Text("Automation and control").font(Signal.title).tracking(-0.28)
                     }
                 }
                 if part == nil { status }

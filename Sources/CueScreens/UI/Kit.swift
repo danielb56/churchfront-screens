@@ -23,9 +23,9 @@ struct ModeSwitch: View {
                     Text(m.rawValue.uppercased())
                         .font(Signal.sans(10.5, .bold)).tracking(10.5 * 0.08).centeredOnCaps(10.5)
                         .lineLimit(1).fixedSize()
-                        .foregroundStyle(on ? Signal.accent : Signal.inkSubtle)
+                        .foregroundStyle(on ? Signal.ink : Signal.inkMuted)
                         .padding(.horizontal, 10).frame(height: 24)
-                        .background(Capsule().fill(on ? Signal.surfaceRaised : .clear))
+                        .background(Capsule().fill(on ? Signal.action : .clear))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -39,7 +39,7 @@ struct ModeSwitch: View {
     }
 }
 
-/// The top of a page: a small accent eyebrow, the title in caps, and a line about what the page is for.
+/// The top of a page: a small accent eyebrow, the page title, and a line about what the page is for.
 struct PageHeader<Trailing: View>: View {
     var eyebrow: String
     var title: String
@@ -49,7 +49,7 @@ struct PageHeader<Trailing: View>: View {
         HStack(alignment: .bottom, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(eyebrow.uppercased()).font(Signal.eyebrow).tracking(11 * 0.14).foregroundStyle(Signal.accent)
-                Text(title.uppercased()).font(Signal.sans(20, .bold)).tracking(0.4)
+                Text(title).font(Signal.heading).tracking(-0.3)
                 if let subtitle { Text(subtitle).font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle) }
             }
             Spacer(minLength: 12)

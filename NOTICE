@@ -44,3 +44,8 @@ ebible.org, engwebp_vpl.txt). Their publishers have dedicated both texts to the 
 Builds of HSHWVersion also include the Figtree typeface (Resources/Fonts), Copyright 2022 The
 Figtree Project Authors (https://github.com/erikdkennedy/figtree), under the SIL Open Font
 License, Version 1.1. The licence is in Resources/Fonts/OFL.txt.
+
+The operator interface uses the HSHW Ministries mark from https://www.hshwministries.org/.
+Manrope and Fraunces are distributed under the SIL Open Font License, Version 1.1.
+Their copyright notices and licences are in Resources/Brand/Manrope-OFL.txt and
+Resources/Brand/Fraunces-OFL.txt.

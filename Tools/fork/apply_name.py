@@ -41,13 +41,6 @@ EDITS = [
     ("Sources/CueScreens/App.swift",
      'Link("Churchfront support: churchfront.com", destination: URL(string: "https://churchfront.com")!)',
      'Link("' + NAME + ' on GitHub", destination: URL(string: "' + HOME_URL + '")!)'),
-    # The header of the operator window: the name in words, without the upstream logo.
-    ("Sources/CueScreens/UI/Workspace.swift",
-     "CueScreensLogo().frame(width: 18, height: 19)",
-     "EmptyView()"),
-    ("Sources/CueScreens/UI/Workspace.swift",
-     'Text("SCREENS").font(Signal.sans(13, .bold))',
-     'Text("' + NAME.upper() + '").font(Signal.sans(13, .bold))'),
     # The connector: its own name, so an MCP client can hold it beside the upstream one.
     ("Sources/CueScreensMCP/main.swift",
      '"serverInfo": ["name": "churchfront-screens"',

@@ -1,31 +1,27 @@
 import SwiftUI
 
-/// Churchfront Signal, the design system for Churchfront software, dark theme. Build with these semantic tokens;
-/// the brand core (Midnight, Grey, Refresh) is never tinted.
+/// HSHW dark palette on an OLED black ground. Reserve red and green for live status.
 enum Signal {
     static func hex(_ s: String) -> Color { (RGBA(hex: s) ?? .black).color }
 
-    // Areas are told apart by steps of neutral grey, lighter nearer the controls
-    //. No tint, so content
-    // colour reads true; colour is kept for meaning: accent, tally, status.
-    static let bg = hex("#121212")              // ground: the slide grid, the darkest area
-    static let surface = hex("#1C1C1C")         // panels: sidebars, inspector, monitors, dock
-    static let surfaceHeader = hex("#262626")   // tab bars and section headers inside panels
-    static let chrome = hex("#232323")          // the toolbar along the top
-    static let surfaceRaised = hex("#2E2E2E")   // menus, inputs, hovered rows
-    static let surfaceSunken = hex("#0A0A0A")   // wells: video, meters
-    static let line = hex("#333333")            // hairlines, decorative
-    static let lineStrong = hex("#6B6B6B")      // control borders, 3:1
-    static let ink = hex("#E6E7E8")             // Grey, primary text
-    static let inkMuted = hex("#ABABAB")        // secondary text
-    static let inkSubtle = hex("#8A8A8A")       // metadata, placeholders
-    static let accent = hex("#CAE7F9")          // Refresh: where you are
-    static let accentStrong = hex("#7CC2EE")
-    static let accentSoft = hex("#2B3A45")      // selected rows, active chips
-    static let action = hex("#CAE7F9")          // the one primary fill per view
-    static let actionHover = hex("#A6D6F4")
-    static let onAction = hex("#121212")
-    static let focus = hex("#7CC2EE")
+    static let bg = hex("#000000")
+    static let surface = hex("#050B13")
+    static let surfaceHeader = hex("#0D1724")
+    static let chrome = bg
+    static let surfaceRaised = hex("#182638")
+    static let surfaceSunken = bg
+    static let line = hex("#2B3C52")
+    static let lineStrong = hex("#6B7D94")
+    static let ink = hex("#F2F6FC")
+    static let inkMuted = hex("#AAB6C7")
+    static let inkSubtle = hex("#95A6BD")
+    static let accent = hex("#529CFF")
+    static let accentStrong = hex("#A3CAFF")
+    static let accentSoft = hex("#082650")
+    static let action = hex("#004AAD")
+    static let actionHover = hex("#005EDB")
+    static let onAction = hex("#FFFFFF")
+    static let focus = hex("#F0C474")
     static let success = hex("#4FD8C4")
     static let successSoft = hex("#0A2B28")
     static let warning = hex("#F2B84B")
@@ -41,15 +37,16 @@ enum Signal {
     static let rXS: CGFloat = 2, rSM: CGFloat = 4, rMD: CGFloat = 6, rLG: CGFloat = 10
     static let controlSM: CGFloat = 28, controlMD: CGFloat = 36, controlLG: CGFloat = 44
 
-    // Type. Figtree only; system monospace for data. Should Figtree be missing, the system font, which
-    // still draws every weight.
     static func sans(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        AppFonts.ready ? .custom("Figtree", size: size).weight(weight) : .system(size: size, weight: weight)
+        .custom("Manrope", size: size).weight(weight)
     }
-    static let title = sans(28, .bold)          // ALL CAPS, five words at most
-    static let heading = sans(20, .bold)
-    static let subheading = sans(16, .semibold)
-    static let statement = sans(20, .semibold)
+    static func display(_ size: CGFloat) -> Font {
+        .custom("Fraunces", size: size).weight(.semibold)
+    }
+    static let title = display(28)
+    static let heading = display(20)
+    static let subheading = display(16)
+    static let statement = display(20)
     static let body = sans(14)
     static let bodySm = sans(13)
     static let label = sans(12, .bold)          // ALL CAPS, 0.09em
@@ -448,22 +445,6 @@ struct PanelHeader: View {
     }
 }
 
-/// The signature shape: a true semicircle on the left, a straight edge
-/// slanted about 12 degrees on the right (bottom right inset 0.211 x height).
-struct SignatureShape: Shape {
-    func path(in r: CGRect) -> Path {
-        let h = r.height, rad = h / 2, inset = h * 0.211
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX + rad, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX - inset, y: r.maxY))
-        p.addLine(to: CGPoint(x: r.minX + rad, y: r.maxY))
-        p.addArc(center: CGPoint(x: r.minX + rad, y: r.midY), radius: rad, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: false)
-        p.closeSubpath()
-        return p
-    }
-}
-
 /// The primary action, at most once per view.
 struct PrimaryButton: View {
     var title: String
@@ -479,11 +460,10 @@ struct PrimaryButton: View {
             }
             .centeredOnCaps(height <= Signal.controlSM ? 11 : 12)   // on the stack: the frame below centres its box
             .foregroundStyle(Signal.onAction)
-            .padding(.leading, height * 0.5)
-            .padding(.trailing, height * 0.211 + 16)
+            .padding(.horizontal, 16)
             .frame(height: height)
-            .background(SignatureShape().fill(hovering ? Signal.actionHover : Signal.action))
-            .contentShape(SignatureShape())
+            .background(Capsule().fill(hovering ? Signal.actionHover : Signal.action))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -547,7 +527,7 @@ struct Segments<T: Hashable>: View {
                         .lineLimit(1).fixedSize()
                         .foregroundStyle(on ? Signal.accent : Signal.inkSubtle)
                         .frame(height: 36)
-                        .overlay(alignment: .bottom) { Rectangle().fill(on ? Signal.accent : .clear).frame(height: 2) }
+                        .overlay(alignment: .bottom) { Rectangle().fill(on ? Signal.focus : .clear).frame(height: 2) }
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -623,83 +603,6 @@ struct SignalSwitch: View {
     }
 }
 
-/// The CueScreens mark: the Churchfront icon's top piece (from the brand
-/// kit EPS) and a copy spun 180 degrees below it, the copy's upturned end
-/// level with the top piece's lower end. Same as Tools/make_logo.swift "twin".
-struct CueScreensMark: Shape {
-    enum Part { case whole, upper, lower }
-    var part: Part = .whole
-
-    static let cgPath: CGPath = {
-        let top = CGMutablePath()
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
-        top.move(to: pt(452.738, 0.155932))
-        top.addLine(to: pt(424.208, 128.126))
-        top.addLine(to: pt(180.694, 128.126))
-        top.addCurve(to: pt(139.939, 145.041), control1: pt(164.8, 128.126), control2: pt(150.332, 134.648))
-        top.addCurve(to: pt(123.026, 185.797), control1: pt(129.343, 155.434), control2: pt(123.026, 169.901))
-        top.addCurve(to: pt(176.008, 243.263), control1: pt(123.026, 215.955), control2: pt(146.256, 240.815))
-        top.addLine(to: pt(149.517, 367.768))
-        top.addCurve(to: pt(0.148132, 185.797), control1: pt(64.3384, 351.06), control2: pt(0.148132, 275.865))
-        top.addCurve(to: pt(185.789, 0.155932), control1: pt(0.148132, 83.2961), control2: pt(83.2896, 0.155932))
-        top.closeSubpath()
-        var spin = CGAffineTransform(a: -1, b: 0, c: 0, d: -1, tx: 452.886, ty: 243.669 + 367.768)
-        let p = CGMutablePath()
-        p.addPath(top)
-        p.addPath(top.copy(using: &spin)!)
-        return p
-    }()
-    /// The two pieces on their own, in the same frame as the whole.
-    static let upperPath: CGPath = { var parts = cgPath.componentsSeparated(); return parts.removeFirst() }()
-    static let lowerPath: CGPath = { cgPath.componentsSeparated().last! }()
-
-    func path(in rect: CGRect) -> Path {
-        let box = Self.cgPath.boundingBoxOfPath
-        let scale = min(rect.width / box.maxX, rect.height / box.maxY)
-        let piece = part == .upper ? Self.upperPath : part == .lower ? Self.lowerPath : Self.cgPath
-        return Path(piece).applying(CGAffineTransform(scaleX: scale, y: scale)
-            .concatenating(CGAffineTransform(translationX: rect.midX - box.maxX * scale / 2, y: rect.midY - box.maxY * scale / 2)))
-    }
-}
-
-/// The S in two tones: Refresh above, the CueStack mark's middle blue below.
-/// The toolbar mark: CueScreens's, a screen showing a stack of cues on its stand (the Cue family artwork).
-/// Drawn from the app icon's shapes (Tools/make_icons.swift), in the artwork's units, fitted to the frame.
-struct CueScreensLogo: View {
-    static let light = Signal.hex("#DAEDFA"), mid = Signal.hex("#5CA2D9"), dark = Signal.hex("#2F5F87")
-    var body: some View {
-        Canvas { ctx, size in
-            // The artwork spans x 108...557, y 112...520.
-            let s = min(size.width / 449, size.height / 408)
-            let ox = (size.width - 449 * s) / 2, oy = (size.height - 408 * s) / 2
-            func P(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: ox + (x - 108) * s, y: oy + (y - 112) * s) }
-            func bar(_ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat, _ c: Color) {
-                let h = y1 - y0, r = h / 2
-                var p = Path()
-                p.move(to: P(x0 + r, y0)); p.addLine(to: P(x1, y0)); p.addLine(to: P(x1 - h * 0.2, y1)); p.addLine(to: P(x0 + r, y1))
-                p.addArc(center: P(x0 + r, y0 + r), radius: r * s, startAngle: .degrees(90), endAngle: .degrees(270), clockwise: false)
-                ctx.fill(p, with: .color(c))
-            }
-            func frame(_ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat, _ r: CGFloat) -> Path {
-                var p = Path()
-                p.move(to: P(x0 + r, y0)); p.addLine(to: P(x1, y0)); p.addLine(to: P(x1 - (y1 - y0) * 0.124, y1)); p.addLine(to: P(x0 + r, y1))
-                p.addArc(center: P(x0 + r, y1 - r), radius: r * s, startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
-                p.addLine(to: P(x0, y0 + r))
-                p.addArc(center: P(x0 + r, y0 + r), radius: r * s, startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
-                return p
-            }
-            var neck = Path()
-            neck.move(to: P(292, 405)); neck.addLine(to: P(360, 405)); neck.addLine(to: P(352, 458)); neck.addLine(to: P(284, 458))
-            ctx.fill(neck, with: .color(Self.dark))
-            bar(177, 452, 465, 520, Self.dark)
-            ctx.fill(frame(108, 112, 557, 413, 46), with: .color(Self.light))
-            ctx.fill(frame(130, 133, 531, 391, 28), with: .color(Signal.chrome))
-            bar(177, 184, 465, 247, Self.mid)
-            bar(165, 274, 385, 338, Self.dark)
-        }
-    }
-}
-
 /// Tabs as an icon over a short name, sharing the width evenly, for a narrow
 /// panel with many tools. Names give way to icons alone before they would be
 /// cut short; the help text names each tab either way.
@@ -728,7 +631,7 @@ struct IconTabs<T: Hashable>: View {
                     .padding(.horizontal, 4)
                     .frame(maxWidth: .infinity).frame(height: labels ? 44 : 36)
                     .background(on ? Signal.accentSoft : .clear)
-                    .overlay(alignment: .bottom) { Rectangle().fill(on ? Signal.accent : .clear).frame(height: 2) }
+                    .overlay(alignment: .bottom) { Rectangle().fill(on ? Signal.focus : .clear).frame(height: 2) }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

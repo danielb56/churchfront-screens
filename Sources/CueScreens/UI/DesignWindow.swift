@@ -335,13 +335,17 @@ struct ThemeEditor: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
-                    TextField("Name", text: $theme.name).textFieldStyle(.plain).font(Signal.sans(20, .bold))
-                        .frame(minWidth: 180).layoutPriority(1)
-                    Spacer()
-                    Picker("Preview", selection: $design.sample) {
+                    TextField("Name", text: $theme.name).textFieldStyle(.plain).font(Signal.heading)
+                        .frame(minWidth: 150, maxWidth: .infinity)
+                    let preview = Picker("Preview", selection: $design.sample) {
                         ForEach(PresentationKind.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
-                    .pickerStyle(.segmented).fixedSize()
+                    ViewThatFits(in: .horizontal) {
+                        preview.pickerStyle(.segmented).fixedSize()
+                        preview.pickerStyle(.menu).frame(width: 210)
+                        preview.pickerStyle(.menu).labelsHidden().frame(width: 150)
+                    }
+                    .frame(minWidth: 150)
                     .help("Preview")
                 }
                 ThemeCanvas(theme: $theme, sample: design.sample, previewStart: design.previewStart)

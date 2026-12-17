@@ -100,7 +100,7 @@ struct CollectionMembership: View {
 struct CollectionNumber: View {
     var n: Int
     var body: some View {
-        Text("\(n)").font(Signal.mono(10, .semibold)).foregroundStyle(Signal.onAction)
+        Text("\(n)").font(Signal.mono(10, .semibold)).foregroundStyle(Signal.bg)
             .padding(.horizontal, 4).frame(minWidth: 16, minHeight: 14)
             .background(RoundedRectangle(cornerRadius: 3).fill(Signal.accent))
     }

@@ -16,6 +16,11 @@ enum DesignSelfTest {
         let wasShowMode = ui.showMode
         let savedProfile = store.show.showProfile
 
+        r["brand_mark"] = HSHWBrand.mark?.isValid == true
+        for family in ["Manrope", "Fraunces"] {
+            r["brand_" + family] = NSFontManager.shared.font(withFamily: family, traits: [], weight: 5, size: 14)?.familyName == family
+        }
+
         // Type themes, as seeded on load.
         var types: [String: String] = [:]
         for k in PresentationKind.allCases { types[k.rawValue] = store.typeTheme(k)?.name ?? "none" }
@@ -115,6 +120,7 @@ enum DesignSelfTest {
         ui.showMode = true
         ui.sidebar = .playlists
         await capture(MainView(), big, "2-show-mode")
+        await capture(MainView(), CGSize(width: 1180, height: 720), "show-mode-compact")
         ui.customizingShow = true
         await capture(MainView(), big, "3-customizing")
         ui.customizingShow = false

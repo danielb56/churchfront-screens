@@ -13,6 +13,7 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 - The song editor's Credits button edits a song's writers, copyright owner, year and CCLI song number.
 
 ### Changed
+- The operator windows and phone remote use the HSHW OLED black theme. Slides keep their own colours and typefaces.
 - The library now looks up presentations by ID through an index, avoiding repeated scans of large libraries.
 
 ### Fixed

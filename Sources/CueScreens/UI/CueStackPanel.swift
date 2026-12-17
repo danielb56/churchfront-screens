@@ -181,9 +181,9 @@ struct CueStackTag: View {
     var clear: (() -> Void)? = nil
     var body: some View {
         HStack(spacing: 4) {
-            Text(text.uppercased()).font(Signal.sans(10, .bold)).tracking(10 * 0.14).foregroundStyle(Signal.onAction)
+            Text(text.uppercased()).font(Signal.sans(10, .bold)).tracking(10 * 0.14).foregroundStyle(Signal.bg)
             if let clear {
-                Button(action: clear) { Image(systemName: "xmark").font(.system(size: 7, weight: .bold)).foregroundStyle(Signal.onAction) }
+                Button(action: clear) { Image(systemName: "xmark").font(.system(size: 7, weight: .bold)).foregroundStyle(Signal.bg) }
                     .buttonStyle(.plain).help("Clear current")
             }
         }
@@ -202,7 +202,7 @@ struct CueStackGoButton: View {
     var body: some View {
         Button(action: action) {
             Text("GO").font(Signal.sans(18, .bold)).tracking(18 * 0.09)
-                .foregroundStyle(Signal.onAction)
+                .foregroundStyle(flashing ? Signal.bg : Signal.onAction)
                 .frame(width: 92, height: 44)
                 .background(Capsule().fill(flashing ? CueStackTag.current : (hovering ? Signal.actionHover : Signal.action)))
                 .animation(.easeOut(duration: 0.12), value: flashing)

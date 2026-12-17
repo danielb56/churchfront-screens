@@ -8,23 +8,24 @@ enum RemotePage {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#121212">
+<meta name="theme-color" content="#000000">
 <title>Churchfront Screens Remote</title>
 <style>
 :root {
-  --bg: #121212; --fg: #E6E7E8; --accent: #CAE7F9;
-  --line: rgba(230,231,232,.16); --soft: rgba(230,231,232,.06); --dim: rgba(230,231,232,.62);
+  color-scheme: dark;
+  --bg: #000000; --fg: #F2F6FC; --accent: #529CFF; --action: #004AAD;
+  --line: #2B3C52; --soft: #0D1724; --dim: #AAB6C7; --focus: #F0C474;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
 body {
-  font-family: Figtree, Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  font-family: Manrope, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
   -webkit-text-size-adjust: 100%; overflow-x: hidden;
   padding: 0 16px calc(96px + env(safe-area-inset-bottom));
 }
 main { max-width: 960px; margin: 0 auto; }
 header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 16px 0 8px; }
-h1 { font-size: 20px; font-weight: 800; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+h1 { font: 600 22px/1.2 Fraunces, Georgia, serif; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 h2 { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); margin: 24px 0 8px; }
 .meta { font-size: 13px; color: var(--dim); white-space: nowrap; }
 .now { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -53,13 +54,13 @@ button:active { transform: scale(.98); }
 .row { display: flex; gap: 8px; }
 .row input { flex: 1; min-width: 0; background: var(--soft); color: var(--fg); border: 1px solid var(--line);
   border-radius: 10px; padding: 12px; font: inherit; font-size: 16px; }
-.row input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+.row input:focus, button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .dock { position: fixed; left: 0; right: 0; bottom: 0; background: var(--bg); border-top: 1px solid var(--line);
   padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
 .dock .in { max-width: 960px; margin: 0 auto; display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
 .go { border: 0; border-radius: 14px; font: inherit; font-size: 22px; font-weight: 800; padding: 18px 0; cursor: pointer; }
 .go.prev { background: var(--fg); color: var(--bg); }
-.go.next { background: var(--accent); color: var(--bg); }
+.go.next { background: var(--action); color: white; }
 .empty { color: var(--dim); font-size: 14px; padding: 8px 0; }
 #pw { display: none; margin-top: 24px; }
 #pw.show { display: block; }

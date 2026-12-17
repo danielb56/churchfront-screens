@@ -330,7 +330,7 @@ struct AudioSettings: View {
                 if !embedded {
                     VStack(alignment: .leading, spacing: 4) {
                         Caps("System", color: Signal.accent)
-                        Text("AUDIO").font(Signal.title).tracking(-0.28)
+                        Text("Audio").font(Signal.title).tracking(-0.28)
                     }
                 }
                 outputCard
