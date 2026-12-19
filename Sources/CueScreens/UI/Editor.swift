@@ -87,6 +87,11 @@ struct EditorView: View {
                 slideID = group?.slides.first?.id
             }
         }
+        .onChange(of: ui.selectedSlideID) { _, id in
+            guard let id, id != slideID, let group = p.wrappedValue.groups.first(where: { $0.slides.contains { $0.id == id } }) else { return }
+            groupID = group.id
+            slideID = id
+        }
         .onChange(of: slideID) { _, id in
             // Moving to another slide leaves unsaved changes waiting: Save keeps them all.
             // The slide panel beside the editor follows the slide being edited.
@@ -97,11 +102,37 @@ struct EditorView: View {
         // Edit > Undo, Redo and Select All reach the editor while it is open.
         .onAppear {
             let hooks = EditorHooks.shared
+            hooks.command = editorCommand
             hooks.undo = undo
             hooks.redo = redo
             hooks.selectAll = { selection = Set(slideBinding?.wrappedValue.elements.map(\.id) ?? []) }
         }
         .onDisappear { EditorHooks.shared.clear() }
+    }
+
+    private func editorCommand(_ command: String, _ id: UUID?) -> Bool {
+        switch command {
+        case "undo" where !undoStack.isEmpty: undo()
+        case "redo" where !redoStack.isEmpty: redo()
+        case "select_all": selection = Set(slideBinding?.wrappedValue.elements.map(\.id) ?? [])
+        case "select_layer":
+            guard let id, slideBinding?.wrappedValue.elements.contains(where: { $0.id == id }) == true else { return false }
+            selection = [id]
+        case "snap_on", "snap_off": snapping = command == "snap_on"
+        case "guides_on", "guides_off": guides = command == "guides_on"
+        case "full", "simple": full = command == "full"
+        case "text" where !asText: draftText = Self.asLyrics(p.wrappedValue); asText = true
+        case "canvas": asText = false
+        case "hide_options": tools.open = false
+        default:
+            guard ui.simpleEditing && !asText else { return false }
+            if command == "words" { tools.tab = .words }
+            else if command == "slides" { tools.tab = .slides }
+            else if let panel = SimpleEditorTools.Panel.allCases.first(where: { $0.rawValue.lowercased() == command }) {
+                tools.tab = .slides; tools.panel = panel; tools.open = true
+            } else { return false }
+        }
+        return true
     }
 
     // MARK: Undo

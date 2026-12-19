@@ -746,12 +746,12 @@ struct MacrosSettings: View {
 
 struct ItemsSettings: View {
     var store = Store.shared
-    @State private var tab = 0
+    @Bindable private var ui = UIState.shared
     var body: some View {
         VStack {
-            Picker("", selection: $tab) { Text("Timers").tag(0); Text("Messages").tag(1); Text("Overlays").tag(2) }
+            Picker("", selection: $ui.itemsTab) { Text("Timers").tag(0); Text("Messages").tag(1); Text("Overlays").tag(2) }
                 .pickerStyle(.segmented).labelsHidden().frame(width: 320).padding(.top, 8)
-            switch tab {
+            switch ui.itemsTab {
             case 0:
                 MasterDetail(title: "a timer", items: store.showBinding.timers, name: \.name, make: { TimerDef(name: "New Timer") }) { $t in
                     Form {

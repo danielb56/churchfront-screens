@@ -58,7 +58,7 @@ struct EditRail<Top: View>: View {
 // MARK: - Slides: this slide
 
 struct SlidePanel: View {
-    var ui = UIState.shared
+    @Bindable var ui = UIState.shared
     var store = Store.shared
     var live = Live.shared
 
@@ -117,7 +117,7 @@ struct SlidePanel: View {
                         }
                         HeldSlideBar(slide: sid, presentation: p.id)
                     }
-                    DisclosureGroup("More options") {
+                    DisclosureGroup("More options", isExpanded: $ui.slideOptions) {
                         actions(p, ps)
                         timed(p, ps)
                     }.font(Signal.sans(13, .semibold))

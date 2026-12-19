@@ -33,6 +33,7 @@ enum ObjectTools {
     /// Single settings in show.json.
     nonisolated static let settings: [(key: String, what: String)] = [
         ("control", "MIDI, network control, Churchfront Tracks sync, guide track (the remote password is never shown or set here)"),
+        ("credits", "Song credits: shows (off, first, firstAndLast, every), license, streamingLicense, position and size"),
         ("logo", "the media shown by Clear to logo"),
         ("slideTransition", "the show's text transition"),
         ("mediaTransition", "the show's media transition"),
@@ -229,6 +230,13 @@ enum ObjectTools {
                 c["directorAddress"] = store.show.control.directorAddress
                 show[ref] = c
             }
+            if ref == "credits" {
+                let data = try JSONSerialization.data(withJSONObject: show[ref]!, options: [.fragmentsAllowed])
+                guard let credits = try? JSONDecoder().decode(SongCredits.self, from: data),
+                      SongCredits.sizeRange.contains(credits.size) else {
+                    throw AssistantTools.ToolError(message: "Invalid song credits. Read setting credits for the expected fields.")
+                }
+            }
             try commit(show, check: nil)
             // Control changes made here take effect now, as an edit in Settings does (ports, MIDI, the guide
             // track and the vocal follower were only restarted by the Settings screens).
@@ -261,6 +269,7 @@ enum ObjectTools {
         }
         show[key] = list
         try commit(show, check: (key, id), patch: obj)
+        if kind == "screen" { OutputWindows.shared.sync(force: true) }
         let saved = ((try dict(store.show) as? [String: Any])?[key] as? [[String: Any]] ?? []).first { ($0["id"] as? String) == id } ?? [:]
         return .init(text: text(saved), summary: (added ? "Added \(kind) " : "Changed \(kind) ") + label(saved))
     }
@@ -373,6 +382,18 @@ enum ObjectTools {
         if kind == "playlist", let u = UUID(uuidString: id), live.slide?.playlistID == u || live.announcement?.playlistID == u {
             throw AssistantTools.ToolError(message: "\(name) is on screen now.")
         }
+        if kind == "canvas", let canvasID = UUID(uuidString: id) {
+            store.editShow { config in
+                config.canvases.removeAll { $0.id == canvasID }
+                for index in config.screens.indices where config.screens[index].canvasID == canvasID {
+                    config.screens[index].canvasID = nil
+                    config.screens[index].canvasPart = nil
+                }
+            }
+            live.playOnCanvas(canvasID, nil)
+            OutputWindows.shared.sync()
+            return .init(text: "Deleted.", summary: "Deleted canvas \(name)")
+        }
         list.remove(at: i)
         show[key] = list
         // What is gone leaves the groups it was in too, as the app's own delete buttons see to.
@@ -383,6 +404,7 @@ enum ObjectTools {
             show[groups] = held
         }
         try commit(show, check: nil)
+        if kind == "screen" { OutputWindows.shared.sync(force: true) }
         return .init(text: "Deleted.", summary: "Deleted \(kind) \(name)")
     }
 }

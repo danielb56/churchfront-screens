@@ -9,8 +9,8 @@ struct ScreenSetupView: View {
     var deckLink = DeckLinkOutputs.shared
     @State private var displays = DisplayInfo.all()
     @State private var tick = 0
-    @State private var showHidden = false
-    @State private var keyHelp = false
+    @Bindable private var connectorUI = UIState.shared
+
     @Environment(\.embeddedPage) private var embedded
 
     // Video Outputs: what's going where first, then each screen in the order it sits in the
@@ -310,11 +310,11 @@ struct ScreenSetupView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text("Blackmagic outputs").font(Signal.sans(13, .semibold)).foregroundStyle(Signal.inkMuted)
-                Button { keyHelp.toggle() } label: {
+                Button { connectorUI.showKeyHelp.toggle() } label: {
                     Image(systemName: "questionmark.circle").foregroundStyle(Signal.inkSubtle)
                 }
                 .buttonStyle(.plain).help("Lower thirds into a switcher")
-                .popover(isPresented: $keyHelp, arrowEdge: .bottom) {
+                .popover(isPresented: $connectorUI.showKeyHelp, arrowEdge: .bottom) {
                     Text("Lower thirds into a switcher: give the screen a look with only the slide and overlay layers and a lower third theme, then send it as fill and key. A card with a keyer (Fill + key) puts fill on its first connector and key on its second, frame locked. Without one, send the fill to one output and the key to the next. On an ATEM, use a luma key with Pre Multiplied on.")
                         .font(Signal.bodySm).frame(width: 360).fixedSize(horizontal: false, vertical: true).padding(14)
                 }
@@ -405,7 +405,7 @@ struct ScreenSetupView: View {
                 ForEach(on, id: \.self) { id in screenCard(id) }
             }
             if !off.isEmpty {
-                DisclosureGroup(isExpanded: $showHidden) {
+                DisclosureGroup(isExpanded: $connectorUI.showDisabledScreens) {
                     VStack(spacing: 12) {
                         ForEach(off, id: \.self) { id in screenCard(id) }
                     }

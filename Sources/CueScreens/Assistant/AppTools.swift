@@ -14,24 +14,31 @@ enum AppTools {
 
     /// The actions that change the library. Each is one undo step, like any other change; the rest leave it
     /// as it is, and so leave the undo history alone (redo most of all).
-    nonisolated static let changing: Set<String> = ["duplicate", "restore_backup", "set_audio_output"]
+    nonisolated static let changing: Set<String> = ["duplicate", "restore_backup", "set_audio_output", "save", "discard_drafts", "relink_media", "move_media", "stream_routing"]
 
     nonisolated static func leavesLibrary(_ name: String, _ input: [String: Any]) -> Bool {
-        name == "app" && !changing.contains(input["action"] as? String ?? "")
+        if name == "app", input["action"] as? String == "stream_routing", input["set"] == nil { return true }
+        return name == "app" && !changing.contains(input["action"] as? String ?? "")
     }
 
     nonisolated static let actions = ["redo", "save", "back_up", "list_backups", "restore_backup", "export", "duplicate",
                                       "select", "reopen_outputs", "identify_displays", "test_pattern", "preferences",
                                       "audio_devices", "set_audio_output", "open_window", "close_window", "reload_media",
-                                      "stream_settings"]
+                                      "stream_settings", "drafts", "discard_drafts", "changes", "revert_change",
+                                      "media_health", "relink_media", "move_media", "media_files", "video_inputs",
+                                      "app_windows", "media_thumbnail", "editor", "media_view", "reveal",
+                                      "resource", "theme_preview", "praisecharts_test", "edit_menu", "stream_routing", "cues"]
 
     nonisolated(unsafe) static let definitions: [[String: Any]] = [[
         "name": "app",
-        "description": "Things a person does from the menus that the other tools don't cover. action: redo (Edit, Redo). save (write the library to disk now). back_up (a backup of the library now; note says why). list_backups. restore_backup (put the library back as a backup had it; backup is its name from list_backups; the operator is asked, and a backup of now is made first). export (save playlists and presentations with their media to one file at path, to open on another Mac). duplicate (kind: presentation, which makes a numbered version; playlist; playlist_item, which puts the same thing in the service again; or slide). select (choose what is selected in the operator's window: a slide of a presentation, or an item of a playlist). reopen_outputs (the Screens menu's Reopen: put the output windows back on their displays). identify_displays (show each display's name on it for a few seconds). test_pattern (a pattern on a screen, or every screen; pattern off takes it away). preferences (this Mac's settings: omit set to read them, or give set to change some). audio_devices (the outputs and inputs on this Mac, and which are chosen). set_audio_output (device: a name or uid from audio_devices, or default). open_window and close_window (window: one of the app's windows, sheets or browsers, put in front of the operator or taken away; get_picture with what window shows it; page picks a Settings page or a part of the design window). reload_media (read a media folder again after files were added in Finder; folder is its name, omit for all). stream_settings (the stream's quality and bitrate_kbps: omit both to read them; they apply the next time the stream starts).",
+        "description": "Things a person does from the menus that the other tools don't cover. action: stream_routing (read or set input path from video_inputs or empty to remove, destinations array from choices), resource, theme_preview, praisecharts_test, edit_menu, cues (see command), drafts (pending slides), save (including pending slides), discard_drafts, changes (history), revert_change (id), media_health, relink_media (path to replacement), move_media (temporary path to main media folder), media_thumbnail (path in bin or linked folder), media_files (folder path under a linked folder), video_inputs (cameras and NDI), app_windows (requires permission), reveal (path to known media or linked folder), media_view (set source: bin, inputs, collection UUID or linked folder path, list boolean, size 100-240, filter All/Video/Image), editor (command), redo (Edit, Redo). save (write the library to disk now). back_up (a backup of the library now; note says why). list_backups. restore_backup (put the library back as a backup had it; backup is its name from list_backups; the operator is asked, and a backup of now is made first). export (save playlists and presentations with their media to one file at path, to open on another Mac). duplicate (kind: presentation, which makes a numbered version; playlist; playlist_item, which puts the same thing in the service again; or slide). select (choose what is selected in the operator's window: a slide of a presentation, or an item of a playlist). reopen_outputs (the Screens menu's Reopen: put the output windows back on their displays). identify_displays (show each display's name on it for a few seconds). test_pattern (a pattern on a screen, or every screen; pattern off takes it away). preferences (this Mac's settings: omit set to read them, or give set to change some). audio_devices (the outputs and inputs on this Mac, and which are chosen). set_audio_output (device: a name or uid from audio_devices, or default). open_window and close_window (window: one of the app's windows, sheets or browsers, put in front of the operator or taken away; get_picture with what window shows it; page picks a Settings page or a part of the design window). reload_media (read a media folder again after files were added in Finder; folder is its name, omit for all). stream_settings (the stream's quality and bitrate_kbps: omit both to read them; they apply the next time the stream starts).",
         "input_schema": [
             "type": "object",
             "properties": [
                 "action": ["type": "string", "enum": actions],
+                "id": ["type": "string", "description": "Change, cue, cue list or layer id"],
+                "replacement": ["type": "string", "description": "Replacement media path"],
+                "command": ["type": "string", "description": "resource: library, backups, connector, bibles, license, notice, support, ndi. theme_preview: song, scripture, message, announcement, other. edit_menu: cut, copy, paste, paste_plain, select_all. cues: status, launch, reveal, go, pause_all, resume_all, stop_all, clear_current, follow, list (id), next/start/stop (cue id). editor: undo, redo, select_all, slides, words, settings, layers, notes, chords, hide_options, snap_on/off, guides_on/off, full, simple, text, canvas, select_layer (id)"],
                 "kind": ["type": "string", "enum": ["presentation", "playlist", "playlist_item", "slide"], "description": "For duplicate"],
                 "presentation": ["type": "string", "description": "A presentation's name or id (duplicate, select)"],
                 "slide": ["type": "integer", "description": "A slide's number in the presentation, from 1 (duplicate, select)"],
@@ -50,7 +57,7 @@ enum AppTools {
                 "folder": ["type": "string", "description": "For reload_media"],
                 "quality": ["type": "string", "enum": qualities, "description": "For stream_settings"],
                 "bitrate_kbps": ["type": "integer", "description": "For stream_settings: 500 to 20000"],
-                "set": ["type": "object", "description": "For preferences: bible_translation (a short name from the bible tool's translations), slides_import_as (pictures or text), import_lines_per_slide (0 keeps an imported song's stanzas as written, 1 to 6 splits them), show_program_and_next, show_playlists, show_service_panel (true or false)"],
+                "set": ["type": "object", "description": "For media_view or preferences: all_editing_tools, cue_stack, disabled_screens, key_help, slide_options, items_tab (timers/messages/overlays), collapsed_sections (array of presentation kinds or playlists), bible_translation (a short name from the bible tool's translations), slides_import_as (pictures or text), import_lines_per_slide (0 keeps an imported song's stanzas as written, 1 to 6 splits them), show_program_and_next, show_playlists, show_service_panel (true or false)"],
             ] as [String: Any],
             "required": ["action"],
         ] as [String: Any],
@@ -67,8 +74,16 @@ enum AppTools {
             store.redo()
             return .init(text: "Redone.", summary: "Redo")
         case "save":
+            if store.heldSlides != nil, !store.saveHeldSlides() {
+                throw ToolError(message: "Cannot save every pending slide. Drafts have been kept.")
+            }
             store.saveNow()
             return .init(text: "Saved.")
+        case "resource", "theme_preview", "praisecharts_test", "edit_menu", "stream_routing", "cues":
+            return try await operatorAction(input, confirm: confirm)
+        case "media_thumbnail", "drafts", "discard_drafts", "changes", "revert_change", "media_health", "relink_media",
+             "move_media", "media_files", "video_inputs", "app_windows", "editor", "media_view", "reveal":
+            return try await workspace(input, confirm: confirm)
         case "back_up":
             let note = (input["note"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             guard let made = Backups.shared.backUp(note: note.isEmpty ? "asked for through the connector" : note) else {
@@ -97,6 +112,12 @@ enum AppTools {
         case "duplicate": return try duplicate(input)
         case "select": return try select(input)
         case "reopen_outputs":
+            if let display = OutputWindows.shared.spared, !OutputWindows.shared.coverOperator {
+                guard await confirm("Cover the operator display (\(display)) with output?"), OutputWindows.shared.spared == display else {
+                    throw ToolError(message: "Kept the operator display free.")
+                }
+            }
+            if OutputWindows.shared.spared != nil { OutputWindows.shared.coverOperator = true }
             OutputWindows.shared.sync(force: true)
             return .init(text: "The output windows were put back on their displays.")
         case "identify_displays":
@@ -164,7 +185,7 @@ enum AppTools {
     /// A numbered slide of a presentation, counted the way the slides are shown (its arrangement).
     private static func slide(_ input: [String: Any], of p: Presentation) throws -> PlaySlide {
         let order = p.ordered()
-        guard let n = input["slide"] as? Int, order.indices.contains(n - 1) else {
+        guard let n = input["slide"] as? Int, n > 0, order.indices.contains(n - 1) else {
             throw ToolError(message: "\(p.name) has \(order.count) slides. Give slide from 1 to \(order.count).")
         }
         return order[n - 1]
@@ -211,7 +232,13 @@ enum AppTools {
 
     private static func select(_ input: [String: Any]) throws -> Outcome {
         let ui = UIState.shared
-        if ui.simpleEditing, Store.shared.heldSlides != nil {
+        if let held = Store.shared.heldSlides {
+            if input["item"] == nil, input["slide"] != nil, held.presentation == ui.presentationID,
+               try presentation(input).id == held.presentation, let shown = Store.shared.shown(held.presentation) {
+                let target = try slide(input, of: shown)
+                ui.selectedSlideID = target.slide.id
+                return .init(text: "Selected slide \(target.index + 1). Drafts kept.")
+            }
             throw ToolError(message: "Save or revert the slide changes before selecting another item.")
         }
         var did: [String] = []
@@ -226,6 +253,14 @@ enum AppTools {
                 ui.presentationID = id
             }
             did.append("item \(at + 1) of \(pl.name)")
+        }
+        if input["presentation"] != nil && input["slide"] == nil {
+            let p = try presentation(input)
+            ui.editing = false
+            ui.sidebar = .library
+            ui.presentationID = p.id
+            ui.selectedSlideID = nil
+            did.append(p.name)
         }
         if input["slide"] != nil {
             let p = try presentation(input)
@@ -273,7 +308,9 @@ enum AppTools {
 
     static func currentPreferences() -> [String: Any] {
         let ui = UIState.shared
-        return ["bible_translation": Bible.chosen, "slides_import_as": SlideDeckImport.mode.rawValue,
+        return ["disabled_screens": ui.showDisabledScreens, "key_help": ui.showKeyHelp, "slide_options": ui.slideOptions,
+                "items_tab": ["timers", "messages", "overlays"][ui.itemsTab], "collapsed_sections": ui.collapsed.sorted(),
+                "all_editing_tools": ui.allEditingTools, "cue_stack": ui.cueStackPanel, "bible_translation": Bible.chosen, "slides_import_as": SlideDeckImport.mode.rawValue,
                 "import_lines_per_slide": LyricParser.importLinesPerSlide,
                 "show_program_and_next": !ui.monitorsOff, "show_playlists": ui.playlistBinOpen, "show_service_panel": !ui.serviceOff]
     }
@@ -301,6 +338,27 @@ enum AppTools {
                     throw ToolError(message: "import_lines_per_slide is 0 (as written) to 6.")
                 }
                 apply.append { LyricParser.importLinesPerSlide = lines }
+            case "items_tab":
+                guard let tab = ["timers", "messages", "overlays"].firstIndex(of: value as? String ?? "") else { throw ToolError(message: "Use timers, messages or overlays.") }
+                apply.append { ui.itemsTab = tab }
+            case "collapsed_sections":
+                let keys = PresentationKind.allCases.map(\.rawValue) + ["playlists"]
+                guard let sections = value as? [String], sections.allSatisfy(keys.contains) else { throw ToolError(message: "Unknown library section.") }
+                apply.append { ui.collapsed = Set(sections) }
+            case "disabled_screens", "key_help", "slide_options":
+                guard let on = value as? Bool else { throw ToolError(message: "Expected a boolean.") }
+                apply.append {
+                    if key == "disabled_screens" { ui.showDisabledScreens = on }
+                    else if key == "key_help" { ui.showKeyHelp = on }
+                    else { ui.slideOptions = on }
+                }
+            case "all_editing_tools", "cue_stack":
+                guard let on = value as? Bool else { throw ToolError(message: "Expected a boolean.") }
+                if key == "cue_stack" { apply.append { ui.cueStackPanel = on } }
+                else if on != ui.allEditingTools {
+                    guard Store.shared.heldSlides == nil else { throw ToolError(message: "Save or discard drafts first.") }
+                    apply.append { ui.simpleMediaOpen = false; ui.allEditingTools = on }
+                }
             case "show_program_and_next", "show_playlists", "show_service_panel":
                 guard let on = value as? Bool else { throw ToolError(message: "\(key) is true or false.") }
                 switch key {

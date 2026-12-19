@@ -156,7 +156,7 @@ struct MediaPane: View {
     @AppStorage("mediaSource") private var sourceKey = "bin"
     @AppStorage("mediaTileWidth") private var tileWidth = 150.0
     @AppStorage("mediaList") private var asList = false
-    @State private var kind: Kind = .all
+    @AppStorage("mediaFilter") private var kind: Kind = .all
     @State private var search = ""
     @State private var expanded: Set<String> = []
     @State private var targeted = false
@@ -207,13 +207,18 @@ struct MediaPane: View {
                 if !store.show.media.contains(where: { $0.path == m.path }) { store.editShow { $0.media.append(m) } }
             }
         }
-        .onAppear {
+        .onChange(of: sourceKey, initial: true) { _, _ in
             if case .folder(let p) = source {
                 library.refresh(p)
                 // Open the tree down to the folder that was showing.
                 for f in store.show.mediaFolders where p.hasPrefix(f.path) {
                     var q = p
-                    while q.count >= f.path.count { expanded.insert(q); q = (q as NSString).deletingLastPathComponent }
+                    while q.count >= f.path.count {
+                        expanded.insert(q)
+                        let parent = (q as NSString).deletingLastPathComponent
+                        if parent == q { break }
+                        q = parent
+                    }
                 }
             }
         }

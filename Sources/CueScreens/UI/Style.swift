@@ -173,6 +173,10 @@ final class UIState {
         }
     }
     var simpleMediaOpen = false
+    var showDisabledScreens = false
+    var showKeyHelp = false
+    var slideOptions = false
+    var itemsTab = 0
     var serviceRequest: AddToService?
     var simpleEditing: Bool { mode == .program && !allEditingTools }
 

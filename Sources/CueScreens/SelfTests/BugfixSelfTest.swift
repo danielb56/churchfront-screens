@@ -1387,6 +1387,37 @@ enum BugfixSelfTest {
         let pl = Playlist(name: "App Tool Service", items: [PlaylistItem(kind: .header("Start")), PlaylistItem(kind: .presentation(song.id))])
         store.editShow { $0.playlists.append(pl) }
 
+        let oldCredits = store.show.credits
+        let credits = await AssistantTools.run("set_object", ["kind": "setting", "id": "credits", "object": ["shows": "every", "license": "123"]]) { _ in true }
+        check("app.credits", !credits.isError && store.show.credits.shows == .every && store.show.credits.license == "123")
+        let changeID = store.changes.last?.id.uuidString ?? ""
+        let history = await app(["action": "changes"])
+        let declined = await app(["action": "revert_change", "id": changeID], allow: false)
+        check("app.change.refusal", history.out.text.contains(changeID) && declined.asked && declined.out.isError && store.show.credits.license == "123")
+        let invalid = await AssistantTools.run("set_object", ["kind": "setting", "id": "credits", "object": ["size": 500]]) { _ in true }
+        check("app.credits.validation", invalid.isError && store.show.credits.license == "123")
+        let reverted = await app(["action": "revert_change", "id": changeID])
+        check("app.change.reverted", reverted.asked && !reverted.out.isError && store.show.credits == oldCredits)
+        store.editShow { $0.credits = oldCredits }
+        let first = song.groups[0].slides[0]
+        ui.presentationID = song.id
+        store.heldSlides = HeldSlides(presentation: song.id, slides: [first.id: first])
+        let navigated = await app(["action": "select", "slide": 2])
+        check("app.draftNavigate", !navigated.out.isError && ui.selectedSlideID == song.groups[0].slides[1].id && store.heldSlides != nil)
+        let drafts = await app(["action": "drafts"])
+        let refusedDrafts = await app(["action": "discard_drafts"], allow: false)
+        check("app.drafts", drafts.out.text.contains(song.id.uuidString) && refusedDrafts.asked && refusedDrafts.out.isError && store.heldSlides != nil)
+        let refusedToggle = await app(["action": "preferences", "set": ["all_editing_tools": !ui.allEditingTools]])
+        check("app.draftGuard", refusedToggle.out.isError && store.heldSlides != nil)
+        let savedDrafts = await app(["action": "save"])
+        check("app.draftSave", !savedDrafts.out.isError && store.heldSlides == nil)
+        let missingChange = await app(["action": "revert_change", "id": UUID().uuidString])
+        check("app.unknownChange", missingChange.out.isError && !missingChange.asked)
+        let badFolder = await app(["action": "media_files", "folder": "/"])
+        check("app.unlinkedFolder", badFolder.out.isError)
+        let badRegion = AssistantTools.setScreen(["name": "Invalid region", "shape": ["region": ["x": 0, "y": 0, "w": -1, "h": 100]]])
+        check("app.region.validation", badRegion.isError && !store.show.screens.contains { $0.name == "Invalid region" })
+
         // Backups, where the library can be written to.
         if !Store.readOnly {
             let backedUp = await app(["action": "back_up", "note": "self-test"])
@@ -1563,6 +1594,16 @@ enum BugfixSelfTest {
         store.editShow { $0.control.audioOutputDevice = keepDevice; $0.control.audioOutputName = keepName }
 
         // Windows, sheets and browsers.
+        let keepMode = ui.mode, keepTools = ui.allEditingTools, keepSimple = ui.simpleMediaOpen
+        ui.mode = .program
+        ui.allEditingTools = false
+        let drawer = await app(["action": "open_window", "window": "media_browser"])
+        check("app.media.drawerOpen", !drawer.isError && ui.browserVisible)
+        let closedDrawer = await app(["action": "close_window", "window": "media_browser"])
+        check("app.media.drawerClose", !closedDrawer.isError && !ui.browserVisible)
+        ui.mode = keepMode
+        ui.allEditingTools = keepTools
+        ui.simpleMediaOpen = keepSimple
         let keepOff = ui.browserOff, keepBottom = ui.bottom
         let browser = await app(["action": "open_window", "window": "audio_browser"])
         check("more.window.browser", !browser.isError && ui.bottom == .audio && !ui.browserOff)
@@ -1586,6 +1627,21 @@ enum BugfixSelfTest {
         let folder = fm.temporaryDirectory.appendingPathComponent("media-test-\(UUID().uuidString)")
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         store.editShow { $0.mediaFolders = [MediaFolder(path: folder.path, name: "Test Media")] }
+        let image = folder.appendingPathComponent("image.jpg")
+        try? Data([1]).write(to: image)
+        let missingPath = folder.appendingPathComponent("missing.jpg").path
+        let keepMedia = store.show.media
+        store.editShow { $0.media.append(MediaRef(path: missingPath, kind: .image)) }
+        let files = await app(["action": "media_files", "folder": folder.path])
+        let health = await app(["action": "media_health"])
+        let relinked = await app(["action": "relink_media", "path": missingPath, "replacement": image.path])
+        check("app.media.list", !files.isError && files.text.contains("image.jpg") && health.text.contains("missing.jpg"))
+        check("app.media.relink", !relinked.isError && store.show.media.last?.path == image.path)
+        store.editShow { $0.media = keepMedia }
+        let escape = folder.appendingPathComponent("outside")
+        try? fm.createSymbolicLink(at: escape, withDestinationURL: folder.deletingLastPathComponent())
+        let escaped = await app(["action": "media_files", "folder": escape.path])
+        check("app.media.symlink", escaped.isError)
         let reloaded = await app(["action": "reload_media", "folder": "test media"])
         let everyFolder = await app(["action": "reload_media"])
         let noFolder = await app(["action": "reload_media", "folder": "Elsewhere"])

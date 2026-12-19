@@ -423,6 +423,11 @@ final class Store {
         s.control.remotePassword = show.control.remotePassword
         s.control.allowRemoteControl = show.control.allowRemoteControl
         s.control.allowedHosts = show.control.allowedHosts
+        if Self.connectorActing {
+            s.control.proPresenterAPIEnabled = show.control.proPresenterAPIEnabled
+            s.control.proPresenterAPIPort = show.control.proPresenterAPIPort
+            s.control.directorAddress = show.control.directorAddress
+        }
         for i in s.screens.indices {
             if let now = show.screens.first(where: { $0.id == s.screens[i].id }) {
                 s.screens[i].output = now.output

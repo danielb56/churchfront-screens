@@ -46,7 +46,8 @@ final class EditorHooks {
     var redo: (() -> Void)?
     var selectAll: (() -> Void)?
     var duplicate: (() -> Void)?
-    func clear() { undo = nil; redo = nil; selectAll = nil; duplicate = nil }
+    var command: ((String, UUID?) -> Bool)?
+    func clear() { command = nil; undo = nil; redo = nil; selectAll = nil; duplicate = nil }
 }
 
 @MainActor

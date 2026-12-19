@@ -71,7 +71,11 @@ enum ConnectorTools {
     static func now() -> [String: Any] {
         let store = Store.shared, ui = UIState.shared
         var d: [String: Any] = ["live": AssistantTools.liveState(), "mode": ui.showMode ? "show" : (ui.editing ? "editing slides" : "edit")]
-        if let id = ui.presentationID, let p = store.presentation(id) {
+        if let held = store.heldSlides {
+            d["held_slides"] = ["presentation": held.presentation.uuidString, "count": held.all.count,
+                                "ids": held.all.map(\.uuidString).sorted()] as [String: Any]
+        }
+        if let id = ui.presentationID, let p = store.shown(id) {
             let order = p.ordered()
             var open: [String: Any] = ["id": p.id.uuidString, "name": p.name, "kind": p.kind.rawValue, "slides": order.count,
                                        "groups": p.groups.map(\.name)]

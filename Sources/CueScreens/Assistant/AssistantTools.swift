@@ -116,8 +116,9 @@ enum AssistantTools {
                   "height": ["type": "integer"],
                   "group": ["type": "array", "description": "Send this screen across several Blackmagic outputs (an LED wall fed by two or more): each part is a region of the screen in its pixels from the top left, sent at its own size in the top left corner of that output's signal. Give parts, or outputs alone to split the screen into equal slices across. [] clears it.", "items": ["type": "object", "properties": ["output": ["type": "integer", "description": "Blackmagic output number from get_show"], "x": ["type": "integer"], "y": ["type": "integer"], "w": ["type": "integer"], "h": ["type": "integer"], "mode": ["type": "string", "description": "Such as 1080p5994 (the default)"]], "required": ["output"]]],
                   "cuelights": ["type": "string", "enum": ["full", "words", "off"], "description": "How this screen is shared with Churchfront Lights on this Mac (its room view shows the picture, and lights can follow its colours). Every screen is shared, full picture, unless set: the full picture, the words only, or off"],
-                  "shape": ["type": "object", "description": "Masks and edge blending. shows: whole, left or right (of two projectors, with overlap px); corner_radius; mask (PNG path, white shows); blend_left/right/top/bottom px; gamma. {} clears it.",
+                  "shape": ["type": "object", "description": "Masks and edge blending. region: custom {x,y,w,h} in canvas pixels instead of shows. shows: whole, left or right (of two projectors, with overlap px); corner_radius; mask (PNG path, white shows); blend_left/right/top/bottom px; gamma. {} clears it.",
                             "properties": ["shows": ["type": "string", "enum": ["whole", "left", "right"]], "overlap": ["type": "number"],
+                                           "region": ["type": "object", "properties": Dictionary(uniqueKeysWithValues: ["x","y","w","h"].map { ($0, ["type": "number"]) }), "required": ["x","y","w","h"]],
                                            "corner_radius": ["type": "number"], "mask": str,
                                            "blend_left": ["type": "number"], "blend_right": ["type": "number"],
                                            "blend_top": ["type": "number"], "blend_bottom": ["type": "number"], "gamma": ["type": "number"]]]],
@@ -217,6 +218,8 @@ enum AssistantTools {
             return v.isEmpty ? [] : [v]
         }
         switch name {
+        case "app" where input["action"] as? String == "media_thumbnail": return one("path")
+        case "app" where input["action"] as? String == "media_files": return one("folder")
         case "read_document", "import_library", "attach_chord_chart": return one("path")
         case "playback": return (input["paths"] as? [String] ?? []).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         default: return []
@@ -894,6 +897,15 @@ enum AssistantTools {
                     default: v.region = nil; v.blendLeft = 0; v.blendRight = 0
                     }
                 }
+                if let region = sh["region"] {
+                    guard sh["shows"] == nil, let box = region as? [String: NSNumber],
+                          let x = box["x"]?.doubleValue, let y = box["y"]?.doubleValue,
+                          let w = box["w"]?.doubleValue, let h = box["h"]?.doubleValue,
+                          x.isFinite, y.isFinite, w > 0, h > 0, w.isFinite, h.isFinite else {
+                        return .init(text: "Give region x, y, positive w and h without shows.", isError: true)
+                    }
+                    v.region = Box(x: x, y: y, w: w, h: h)
+                }
                 if let r = n("corner_radius") { v.cornerRadius = max(0, r) }
                 if let m = sh["mask"] as? String { v.maskPath = m.isEmpty ? nil : (m as NSString).expandingTildeInPath }
                 if let x = n("blend_left") { v.blendLeft = x }
@@ -1104,7 +1116,7 @@ enum AssistantTools {
         case "playlists": return ["playlists": full["playlists"] ?? [], "current_playlist": full["current_playlist"] ?? ""]
         case "screens":
             var d: [String: Any] = [:]
-            for k in ["screens", "canvases", "displays", "blackmagic_devices", "blackmagic", "ndi"] { d[k] = full[k] }
+            for k in ["spared", "screens", "canvases", "displays", "blackmagic_devices", "blackmagic", "ndi"] { d[k] = full[k] }
             return d
         case "media":
             return ["media_bin": (full["media_bin"] as? [[String: String]] ?? []).filter { matches($0["name"] ?? "") }]
@@ -1157,6 +1169,7 @@ enum AssistantTools {
             },
             "themes": s.themes.map { ["name": $0.name, "font": $0.text.font, "size": $0.text.size] as [String: Any] },
             "looks": s.looks.map(\.name),
+            "spared": OutputWindows.shared.spared ?? "",
             "screens": s.screens.map { sc -> [String: Any] in
                 var out = "none"
                 switch sc.output {

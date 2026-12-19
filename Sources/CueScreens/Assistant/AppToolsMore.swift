@@ -54,7 +54,7 @@ extension AppTools {
     // MARK: Windows and sheets
 
     nonisolated static let windows = ["main", "screen_setup", "design", "help", "settings", "import", "bible", "paste_lyrics",
-                                      "adjust_timing", "media_browser", "audio_browser"]
+                                      "adjust_timing", "media_browser", "audio_browser", "editor", "item_panel", "customize_show"]
     nonisolated static let designPages = ["looks", "themes", "stage", "lower_thirds"]
     nonisolated static let settingsPages = SettingsView.Page.allCases.map(\.rawValue)
     nonisolated static let qualities = Broadcast.Preset.allCases.map(\.rawValue)
@@ -106,7 +106,23 @@ extension AppTools {
         case "adjust_timing":
             guard ui.presentationID != nil else { throw ToolError(message: "No presentation is open. Open one first.") }
             ui.showTiming = true
+        case "editor", "item_panel":
+            guard ui.allows(.editLibrary), Store.shared.heldSlides == nil else { throw locked }
+            if what == "editor" {
+                guard Store.shared.presentation(ui.presentationID) != nil else { throw ToolError(message: "Select a presentation first.") }
+                ui.mode = .program
+                ui.editing = true
+            } else {
+                guard let pl = Store.shared.show.playlists.first(where: { $0.id == ui.playlistID }),
+                      let i = ui.itemIndex, pl.items.indices.contains(i) else { throw ToolError(message: "Select an item first.") }
+                ui.mode = .program
+                guard ServiceItems.openPanel(pl.items[i].id, in: pl.id) else { throw ToolError(message: "This item has no panel.") }
+            }
+        case "customize_show":
+            guard ui.allows(.editLibrary), Store.shared.heldSlides == nil else { throw locked }
+            if !ui.customizingShow { ui.customizeShowMode() }
         case "media_browser":
+            if ui.simpleEditing { ui.simpleMediaOpen = true; break }
             ui.bottom = .media
             ui.browserOff = false
         case "audio_browser":
@@ -139,6 +155,14 @@ extension AppTools {
         case "bible": wasOpen = ui.showBible; ui.showBible = false
         case "paste_lyrics": wasOpen = ui.showLyricPaste; ui.showLyricPaste = false
         case "adjust_timing": wasOpen = ui.showTiming; ui.showTiming = false
+        case "editor":
+            guard Store.shared.heldSlides == nil else { throw ToolError(message: "Save or discard drafts first.") }
+            wasOpen = ui.editing; ui.editing = false
+        case "item_panel": wasOpen = ui.itemPanel != nil; ui.itemPanel = nil
+        case "customize_show":
+            wasOpen = ui.customizingShow
+            if wasOpen { ui.finishCustomizing() }
+        case "media_browser" where ui.simpleEditing: wasOpen = ui.simpleMediaOpen; ui.simpleMediaOpen = false
         case "media_browser", "audio_browser": wasOpen = !ui.browserOff; ui.browserOff = true
         default: throw ToolError(message: "Give window: \(windows.joined(separator: ", ")).")
         }
