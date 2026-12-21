@@ -315,6 +315,8 @@ struct Slide: Codable, Hashable, Identifiable {
     var background: RGBA? = nil          // a color behind this slide's objects, over the theme's
     /// Who last set what it does when it goes live: "ai" (a connector call) or "you" (the operator).
     var cuesBy: String? = nil
+    /// Set on a slide made from the Bible: where its words came from. Nil on every other slide.
+    var scripture: ScriptureSource? = nil
 
     /// Text a stage display or remote shows: every text element joined.
     var plainText: String {
@@ -359,6 +361,36 @@ struct Slide: Codable, Hashable, Identifiable {
         mediaTransition = try? c.decode(Transition.self, forKey: .mediaTransition)
         background = try? c.decode(RGBA.self, forKey: .background)
         cuesBy = try? c.decode(String.self, forKey: .cuesBy)
+        scripture = try? c.decode(ScriptureSource.self, forKey: .scripture)
+    }
+}
+
+/// Where a Bible slide's words came from, kept with the slide so an output that draws scripture in a layout of
+/// its own (the Scripture Wave feed) has the reference and translation without reading them back out of the
+/// words. A slide saved before this was kept has none, and loads as it always did.
+struct ScriptureSource: Codable, Hashable {
+    var reference: String                // what this slide covers, as it prints: "John 3:16", "1 Corinthians 13:4–7"
+    var translation: String              // the translation's short name: "KJV"
+    var words: Int = 0                   // the words in the whole of the verse or verses this slide's words came from
+    var numbers: [Int]? = nil            // verse numbers written into the words when the slide was made
+    var split: UUID? = nil               // the same on every slide one verse was divided across
+    var part: Int? = nil                 // which of those slides this is, from 1
+    var parts: Int? = nil                // how many of them there are
+
+    init(reference: String, translation: String, words: Int = 0, numbers: [Int]? = nil, split: UUID? = nil, part: Int? = nil, parts: Int? = nil) {
+        self.reference = reference; self.translation = translation; self.words = words
+        self.numbers = numbers; self.split = split; self.part = part; self.parts = parts
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reference = try c.decode(String.self, forKey: .reference)
+        translation = (try? c.decode(String.self, forKey: .translation)) ?? ""
+        words = (try? c.decode(Int.self, forKey: .words)) ?? 0
+        numbers = try? c.decode([Int].self, forKey: .numbers)
+        split = try? c.decode(UUID.self, forKey: .split)
+        part = try? c.decode(Int.self, forKey: .part)
+        parts = try? c.decode(Int.self, forKey: .parts)
     }
 }
 
@@ -640,6 +672,10 @@ enum Layer: String, Codable, CaseIterable, Identifiable {
 
 enum ScreenRole: String, Codable, CaseIterable { case audience, stage }
 
+/// What a screen draws in place of the layers of its look. Scripture Wave: only the live Bible slide, as the
+/// Wave lower bar on a clear picture, for a switcher or OBS to lay over a camera.
+enum ScreenContent: String, Codable { case scriptureWave }
+
 enum OutputTarget: Codable, Hashable {
     case none
     case display(String)                 // NSScreen localizedName
@@ -683,6 +719,11 @@ struct ScreenConfig: Codable, Hashable, Identifiable {
     var canvasPart: CanvasPart? = nil    // which part of that canvas; nil is all of it
     var slideTransition: Transition? = nil   // this screen's own words fade (slide and announcement layers); wins over the show, presentation and slide
     var mediaTransition: Transition? = nil   // this screen's own media fade; nil follows the show, presentation and slide
+    var content: ScreenContent? = nil    // nil: the layers of its look, as every screen saved before this draws
+    var plateOpacity: Double? = nil      // how solid the Scripture Wave's background is, 0 to 1; nil is 0.75
+    var waveLines: Int? = nil
+    var waveLeft: Bool? = nil
+    var waveSideLines: Int? = nil
 }
 
 struct ScreenLook: Codable, Hashable {

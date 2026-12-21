@@ -149,9 +149,9 @@ struct Transition: Codable, Hashable {
 /// loud and what happens at the end. Nil on a `MediaRef` means as it is.
 struct MediaAdjust: Codable, Hashable {
     enum Scaling: String, Codable, CaseIterable, Identifiable {
-        case fill, fit, stretch
+        case fill, fit, stretch, custom
         var id: String { rawValue }
-        var title: String { switch self { case .fill: "Fill"; case .fit: "Fit"; case .stretch: "Stretch" } }
+        var title: String { switch self { case .fill: "Fill"; case .fit: "Fit"; case .stretch: "Stretch"; case .custom: "Custom" } }
     }
     enum End: String, Codable, CaseIterable, Identifiable {
         /// `next` goes on to the service's next item (a countdown into the first song), and clears when there is none.
@@ -167,6 +167,8 @@ struct MediaAdjust: Codable, Hashable {
         }
     }
 
+    var width: Double = 960
+    var height: Double = 540
     var scaling: Scaling = .fill
     var zoom: Double = 1                // 1 is the scaled size; 2 is twice as large
     var offsetX: Double = 0             // in canvas points, right is positive
@@ -187,6 +189,8 @@ struct MediaAdjust: Codable, Hashable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        width = (try? c.decode(Double.self, forKey: .width)) ?? 960
+        height = (try? c.decode(Double.self, forKey: .height)) ?? 540
         scaling = (try? c.decode(Scaling.self, forKey: .scaling)) ?? .fill
         zoom = (try? c.decode(Double.self, forKey: .zoom)) ?? 1
         offsetX = (try? c.decode(Double.self, forKey: .offsetX)) ?? 0

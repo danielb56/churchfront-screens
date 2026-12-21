@@ -10,7 +10,13 @@ struct ScreenComposite: View {
     var body: some View {
         let screen = store.show.screens.first { $0.id == screenID }
         Group {
-            if screen?.role == .stage {
+            if screen?.content == .scriptureWave {
+                // Only the live Bible slide's bar, on black where the feed itself is clear.
+                ZStack {
+                    Color.black
+                    CanvasFit(background: .clear) { ScriptureWaveScreen(screenID: screenID) }
+                }
+            } else if screen?.role == .stage {
                 StageComposite(layoutID: store.stageLayoutID(for: screen))
             } else {
                 audience

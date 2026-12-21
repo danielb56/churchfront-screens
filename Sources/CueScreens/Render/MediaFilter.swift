@@ -12,7 +12,7 @@ enum MediaFilter {
 
     /// `src` laid into a `size` frame (pixels, origin at zero), following
     /// `a`. `pointScale` is pixels per canvas point, for the offsets and blur.
-    static func apply(_ src: CIImage, _ a: MediaAdjust?, into size: CGSize, pointScale: CGFloat = 1) -> CIImage {
+    static func apply(_ src: CIImage, _ a: MediaAdjust?, into size: CGSize, pointScale: CGFloat = 1, crop: Bool = true) -> CIImage {
         let a = a ?? MediaAdjust()
         let e = src.extent
         guard e.width > 0, e.height > 0, e.width.isFinite, e.height.isFinite, size.width > 0, size.height > 0 else { return .empty() }
@@ -21,6 +21,9 @@ enum MediaFilter {
         case .fill: sx = max(sx, sy); sy = sx
         case .fit: sx = min(sx, sy); sy = sx
         case .stretch: break
+        case .custom:
+            sx = CGFloat(max(1, a.width)) * pointScale / e.width
+            sy = CGFloat(max(1, a.height)) * pointScale / e.height
         }
         let z = CGFloat(max(0.05, a.zoom))
         sx *= z * (a.flipH ? -1 : 1)
@@ -44,7 +47,15 @@ enum MediaFilter {
             f.radius = Float(a.blur * pointScale)
             img = (f.outputImage ?? img).cropped(to: placed)
         }
-        return img.cropped(to: CGRect(origin: .zero, size: size))
+        return crop ? img.cropped(to: CGRect(origin: .zero, size: size)) : img
+    }
+
+    /// `apply`, laid over clear so every pixel of the frame is written. A video frame reuses its buffer, so a
+    /// picture that doesn't cover the frame (zoomed out, moved, Fit or a Custom size) would otherwise leave the
+    /// last frames' pixels around it as trails.
+    static func videoFrame(_ src: CIImage, _ a: MediaAdjust?, into size: CGSize, pointScale: CGFloat = 1) -> CIImage {
+        let frame = CGRect(origin: .zero, size: size)
+        return apply(src, a, into: size, pointScale: pointScale).composited(over: CIImage(color: .clear).cropped(to: frame))
     }
 
     /// A video composition that applies `a` to every frame at `renderSize`,
@@ -54,7 +65,7 @@ enum MediaFilter {
         guard let a, a.changesPicture else { return nil }
         let scale = renderSize.width / canvasSize.width
         let comp = AVMutableVideoComposition(asset: asset) { request in
-            let out = apply(request.sourceImage, a, into: renderSize, pointScale: scale)
+            let out = videoFrame(request.sourceImage, a, into: renderSize, pointScale: scale)
             request.finish(with: out, context: nil)
         }
         comp.renderSize = renderSize
@@ -72,6 +83,7 @@ enum MediaFilter {
 final class AdjustedImages {
     static let shared = AdjustedImages()
     private struct Key: Hashable { var path: String; var adjust: MediaAdjust; var w: Int; var h: Int }
+    private lazy var software = CIContext(options: [.useSoftwareRenderer: true, .cacheIntermediates: false])
     private var cache: [Key: NSImage] = [:]
 
     func image(_ m: MediaRef, size: CGSize, scale: CGFloat) -> NSImage? {
@@ -86,8 +98,22 @@ final class AdjustedImages {
         default: source = nil
         }
         guard let source else { return nil }
-        let out = MediaFilter.apply(source, m.adjust, into: px, pointScale: scale)
-        guard let cg = MediaFilter.context.createCGImage(out, from: CGRect(origin: .zero, size: px)) else { return nil }
+        let a = m.adjust ?? MediaAdjust()
+        let out = MediaFilter.apply(source, a, into: px, pointScale: scale)
+        // Offscreen hosts can have no usable Core Image renderer. Preserve geometry for unfiltered stills.
+        func drawStill() -> CGImage? {
+            guard m.kind == .image, a.blur == 0, a.brightness == 0, a.contrast == 1, a.saturation == 1,
+                  !a.flipH, !a.flipV,
+                  let original = ImageCache.shared.image(m.path)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+                  let ctx = CGContext(data: nil, width: key.w, height: key.h, bitsPerComponent: 8, bytesPerRow: 0,
+                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            let bounds = MediaFilter.apply(source, a, into: px, pointScale: scale, crop: false).extent
+            guard !bounds.isInfinite, !bounds.isNull, !bounds.isEmpty else { return nil }
+            ctx.draw(original, in: bounds)
+            return ctx.makeImage()
+        }
+        let rect = CGRect(origin: .zero, size: px)
+        guard let cg = MediaFilter.context.createCGImage(out, from: rect) ?? software.createCGImage(out, from: rect) ?? drawStill() else { return nil }
         let img = NSImage(cgImage: cg, size: size)
         if cache.count > 200 { cache.removeAll() }
         cache[key] = img

@@ -342,8 +342,14 @@ struct SlideCanvasEditor: View {
                 guard let i = slide.elements.firstIndex(where: { $0.id == id }) else { return }
                 if dragStart[id] == nil { dragStart[id] = box(slide.elements[i]) }
                 guard let o = dragStart[id] else { return }
-                var b = handle.resize(o, dx: v.translation.width / s, dy: v.translation.height / s,
-                                      keepShape: NSEvent.modifierFlags.contains(.shift) || slide.elements[i].kind == .media || slide.elements[i].keepsShape)
+                // Pictures and videos resize freely like any box (Shift or the lock keeps their shape); the picture
+                // then stretches to the box, so the width and height can be set apart.
+                let keep = NSEvent.modifierFlags.contains(.shift) || slide.elements[i].keepsShape
+                var b = handle.resize(o, dx: v.translation.width / s, dy: v.translation.height / s, keepShape: keep)
+                if !keep, slide.elements[i].kind == .media, var m = slide.elements[i].media, (m.adjust?.scaling ?? .fill) == .fill {
+                    var a = m.adjust ?? MediaAdjust(); a.scaling = .stretch; m.adjust = a
+                    slide.elements[i].media = m
+                }
                 guidesX = []; guidesY = []
                 if snapping && !NSEvent.modifierFlags.contains(.command) {
                     let snap = Snapper(others: slide.elements.filter { $0.id != id }.map(box))
@@ -510,7 +516,7 @@ struct SlideCanvasEditor: View {
             let minSide = 20.0
             if b.w < minSide { if movesLeft { b.x = o.x + o.w - minSide }; b.w = minSide }
             if b.h < minSide { if movesTop { b.y = o.y + o.h - minSide }; b.h = minSide }
-            // Corners keep the shape when asked (and pictures always do).
+            // Corners keep the shape when asked.
             if keepShape, (movesLeft || movesRight), (movesTop || movesBottom), o.h > 0 {
                 let aspect = o.w / o.h
                 if abs(b.w - o.w) / o.w > abs(b.h - o.h) / o.h { let nh = b.w / aspect; if movesTop { b.y += b.h - nh }; b.h = nh }

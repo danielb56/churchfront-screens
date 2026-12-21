@@ -19,8 +19,14 @@ struct LowerThird: Codable, Hashable, Identifiable {
     }
     /// Which words go on the second line.
     enum Split: String, Codable, CaseIterable {
-        case firstLine, none
-        var title: String { switch self { case .firstLine: "First line big, the rest below"; case .none: "Every line the same" } }
+        case firstLine, lastLine, none
+        var title: String {
+            switch self {
+            case .firstLine: "First line big, the rest below"
+            case .lastLine: "Small reference below"
+            case .none: "Every line the same"
+            }
+        }
     }
 
     var id = UUID()
@@ -46,6 +52,8 @@ struct LowerThird: Codable, Hashable, Identifiable {
     var line1: TextStyle = LowerThird.defaultLine1
     var line2: TextStyle = LowerThird.defaultLine2
     var lineGap: Double = 6
+    /// How many lines the first line's words may wrap to before they shrink to fit.
+    var maxLines: Int = 3
     // Motion
     var motion: Motion = .slide
     var duration: Double = 0.55
@@ -87,6 +95,7 @@ struct LowerThird: Codable, Hashable, Identifiable {
         line1 = (try? c.decode(TextStyle.self, forKey: .line1)) ?? d.line1
         line2 = (try? c.decode(TextStyle.self, forKey: .line2)) ?? d.line2
         lineGap = (try? c.decode(Double.self, forKey: .lineGap)) ?? d.lineGap
+        maxLines = (try? c.decode(Int.self, forKey: .maxLines)) ?? d.maxLines
         motion = (try? c.decode(Motion.self, forKey: .motion)) ?? d.motion
         duration = (try? c.decode(Double.self, forKey: .duration)) ?? d.duration
         textBuild = c.contains(.textBuild) ? (try? c.decode(TextAnimation.self, forKey: .textBuild)) : d.textBuild
@@ -96,7 +105,8 @@ struct LowerThird: Codable, Hashable, Identifiable {
     /// The words split into the two lines.
     func lines(_ words: String) -> (String, String) {
         let all = words.split(separator: "\n", omittingEmptySubsequences: true).map { $0.trimmingCharacters(in: .whitespaces) }
-        guard split == .firstLine, all.count > 1 else { return (all.joined(separator: "\n"), "") }
+        guard split != .none, all.count > 1 else { return (all.joined(separator: "\n"), "") }
+        if split == .lastLine { return (all.dropLast().joined(separator: " "), all[all.count - 1]) }
         return (all[0], all.dropFirst().joined(separator: "\n"))
     }
 

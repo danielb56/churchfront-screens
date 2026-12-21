@@ -185,21 +185,48 @@ final class Bible: @unchecked Sendable {
     /// words to fit). With one, whole verses gathered so a slide fills to about that many characters, and a
     /// verse too long for one slide split at a sentence or clause. Each slide's label is the reference it covers.
     func slides(for p: Passage, maxChars: Int? = nil, verseNumbers: Bool = false) -> [(text: String, label: String)] {
-        guard let maxChars else {
-            return p.verses.map { v in (verseNumbers ? "\(v.verse) \(v.text)" : v.text, reference(books[v.book].name, [v])) }
+        slideTexts(for: p, maxChars: maxChars, verseNumbers: verseNumbers).map { ($0.text, $0.label) }
+    }
+
+    /// One slide's words, its label, and where the words came from.
+    struct SlideText { var text: String; var label: String; var source: ScriptureSource }
+
+    /// `slides(for:)` with each slide's source: its reference and translation, the word count of the whole of
+    /// what it was made from (every piece of a divided verse carries the whole verse's count, so the pieces are
+    /// drawn at one size), and the verse numbers written into its words.
+    func slideTexts(for p: Passage, maxChars: Int? = nil, verseNumbers: Bool = false) -> [SlideText] {
+        func count(_ s: String) -> Int { s.split(whereSeparator: \.isWhitespace).count }
+        func source(_ label: String, _ verses: [Verse]) -> ScriptureSource {
+            ScriptureSource(reference: label, translation: abbreviation, words: verses.reduce(0) { $0 + count($1.text) },
+                            numbers: verseNumbers ? verses.map(\.verse) : nil)
         }
-        var out: [(String, String)] = []
+        guard let maxChars else {
+            return p.verses.map { v in
+                let label = reference(books[v.book].name, [v])
+                return SlideText(text: verseNumbers ? "\(v.verse) \(v.text)" : v.text, label: label, source: source(label, [v]))
+            }
+        }
+        var out: [SlideText] = []
         var cur: [String] = [], curVerses: [Verse] = []
         func flush() {
             guard !cur.isEmpty else { return }
-            out.append((cur.joined(separator: " "), reference(books[curVerses[0].book].name, curVerses)))
+            let label = reference(books[curVerses[0].book].name, curVerses)
+            out.append(SlideText(text: cur.joined(separator: " "), label: label, source: source(label, curVerses)))
             cur = []; curVerses = []
         }
         for v in p.verses {
             let shown = verseNumbers ? "\(v.verse) \(v.text)" : v.text
             if shown.count > maxChars {
                 flush()
-                for piece in Self.split(shown, maxChars) { out.append((piece, reference(books[v.book].name, [v]))) }
+                let label = reference(books[v.book].name, [v])
+                let pieces = Self.split(shown, maxChars)
+                let id = UUID()
+                for (i, piece) in pieces.enumerated() {
+                    var src = source(label, [v])
+                    if i > 0 { src.numbers = nil }            // the number is written once, at the verse's start
+                    if pieces.count > 1 { src.split = id; src.part = i + 1; src.parts = pieces.count }
+                    out.append(SlideText(text: piece, label: label, source: src))
+                }
                 continue
             }
             if cur.joined(separator: " ").count + shown.count + 1 > maxChars { flush() }
@@ -233,8 +260,9 @@ final class Bible: @unchecked Sendable {
         var p = Presentation(name: name ?? passages.map(\.reference).joined(separator: "; ") + " (\(abbreviation))", kind: .scripture)
         for passage in passages {
             var g = SlideGroup(name: passage.reference, color: SlideGroup.defaultColor(for: "Scripture"))
-            for (i, s) in slides(for: passage, maxChars: maxChars, verseNumbers: verseNumbers).enumerated() {
+            for (i, s) in slideTexts(for: passage, maxChars: maxChars, verseNumbers: verseNumbers).enumerated() {
                 var slide = Slide.text(s.text + "\n" + s.label + " " + abbreviation, label: s.label)
+                slide.scripture = s.source
                 if i == 0 { slide.notes = passage.verses.map { "\($0.verse) \($0.text)" }.joined(separator: " ") }
                 g.slides.append(slide)
             }

@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 import SwiftUI
 import AVFoundation
@@ -10,7 +11,8 @@ import Observation
 
 /// Anything that takes finished frames: a DeckLink output now, NDI later.
 /// `deliver` is called on the compositor's queue, once per frame, with a
-/// BGRA buffer at the compositor's size. Premultiplied alpha when keying.
+/// BGRA buffer at the compositor's size. Premultiplied alpha when keying, unless the compositor was made
+/// with straight alpha.
 protocol FrameSink: AnyObject {
     func deliver(_ buffer: CVPixelBuffer)
     /// A sink that only needs a still picture again this often (seconds), so the compositor can skip rendering
@@ -40,6 +42,10 @@ final class FrameCompositor: @unchecked Sendable {
     let height: Int
     let frameRate: Double
     let keying: Bool
+    /// Colour not multiplied by alpha in the frames delivered. NDI defines its BGRA frames this way
+    /// (docs.ndi.video, Frame Types), and OBS multiplies by alpha itself: a premultiplied frame would be
+    /// dimmed twice wherever it is part clear.
+    let straightAlpha: Bool
     /// Where the whole screen's picture sits in the frame (Core Image's y runs up). The whole frame, unless
     /// the output sends one region of the screen 1:1 in its top left (an LED wall's half on each
     /// output of a group, each half read from one corner of a 1080p signal by the LED processor).
@@ -64,6 +70,10 @@ final class FrameCompositor: @unchecked Sendable {
     private var mediaTrack = LayerTrack()          // the media layer
     private var upperTrack = LayerTrack()          // slides, announcements, overlays, messages
     private var shape: ScreenShape? = nil          // region, mask and edge blend
+    /// One picture is all this screen shows (a Scripture Wave screen): every frame is laid over clear pixels.
+    private var solo = false
+    private var waveBitmap: CGImage?
+    private var soloImage: CIImage? = nil
     private var sinks: [FrameSink] = []
     /// Bumped whenever the layers or the shape change, so a still picture is known to be the same as the last.
     private var generation = 0
@@ -153,12 +163,13 @@ final class FrameCompositor: @unchecked Sendable {
     }()
     static let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
 
-    init(screenID: UUID, width: Int, height: Int, frameRate: Double, keying: Bool, placement: Placement? = nil) {
+    init(screenID: UUID, width: Int, height: Int, frameRate: Double, keying: Bool, placement: Placement? = nil, straightAlpha: Bool = false) {
         self.screenID = screenID
         self.width = max(16, width)
         self.height = max(16, height)
         self.frameRate = frameRate > 1 ? frameRate : 30
         self.keying = keying
+        self.straightAlpha = straightAlpha && keying
         let fw = CGFloat(max(16, width)), fh = CGFloat(max(16, height))
         if let p = placement, let r = Self.usable(p, frameWidth: fw, frameHeight: fh) {
             // The region's top left lands on the frame's top left; the rest of the screen falls outside.
@@ -282,9 +293,36 @@ final class FrameCompositor: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         let now = CACurrentMediaTime()
         generation &+= 1
+        solo = false; soloImage = nil; waveBitmap = nil
         mediaTrack.set(key: media.key, picture: media.picture, transition: media.transition, now: now)
         upperTrack.set(key: upper.key, picture: upper.picture, transition: upper.transition, now: now)
         self.shape = shape
+    }
+
+    /// Makes one picture everything this screen shows, or nothing at all (nil), from the next frame: whatever
+    /// the layers held, and any change part way through, is dropped. The same picture again changes nothing.
+    fileprivate func showOnly(_ image: CIImage?, bitmap: CGImage? = nil) {
+        lock.lock(); defer { lock.unlock() }
+        if solo, soloImage === image { return }
+        solo = true; soloImage = image; waveBitmap = bitmap
+        generation &+= 1
+        mediaTrack.entries = []
+        upperTrack.entries = image.map { [LayerTrack.Entry(key: nil, picture: .overlay($0, videos: []), start: -1e9, transition: .cut)] } ?? []
+        shape = nil
+    }
+
+    /// Hands every sink clear frames now, after `stop`, so a receiver that keeps the last picture it was sent
+    /// isn't left showing words when this output closes.
+    @MainActor func flushClear(frames: Int = 2) {
+        showOnly(nil)
+        lock.lock(); let targets = sinks; lock.unlock()
+        queue.sync {
+            for _ in 0..<frames {
+                guard let buffer = renderFrame() else { continue }
+                for s in targets { s.deliver(buffer) }
+                Thread.sleep(forTimeInterval: 0.04)
+            }
+        }
     }
 
     // MARK: Compositing (any thread)
@@ -292,17 +330,42 @@ final class FrameCompositor: @unchecked Sendable {
     /// One frame for now: the video under the overlay, dissolving from the
     /// previous state while a transition runs. Nil only if the pool fails.
     func renderFrame(hostTime: CFTimeInterval = CACurrentMediaTime()) -> CVPixelBuffer? {
-        guard let pool else { return nil }
         lock.lock()
         mediaTrack.holdUntilReady(hostTime)
         mediaTrack.prune(hostTime)
         upperTrack.prune(hostTime)
-        let media = mediaTrack, upper = upperTrack, shape = self.shape
+        let media = mediaTrack, upper = upperTrack, shape = self.shape, solo = self.solo, bitmap = waveBitmap
         lock.unlock()
 
+        // A full-frame Wave already has a transparent BGRA bitmap. Avoid a GPU round trip
+        // when this host cannot allocate IOSurfaces or run a Core Image render task.
+        func fallback() -> CVPixelBuffer? {
+            guard solo, keying, !placed else { return nil }
+            var pb: CVPixelBuffer?
+            guard CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &pb) == kCVReturnSuccess,
+                  let pb, CVPixelBufferLockBaseAddress(pb, []) == kCVReturnSuccess else { return nil }
+            defer { CVPixelBufferUnlockBaseAddress(pb, []) }
+            guard let dst = CVPixelBufferGetBaseAddress(pb) else { return nil }
+            let stride = CVPixelBufferGetBytesPerRow(pb)
+            memset(dst, 0, stride * height)
+            guard let bitmap else { return pb }
+            guard bitmap.width == width, bitmap.height == height,
+                  let data = bitmap.dataProvider?.data, let src = CFDataGetBytePtr(data),
+                  CFDataGetLength(data) >= bitmap.bytesPerRow * height else { return nil }
+            for y in 0..<height { memcpy(dst.advanced(by: y * stride), src.advanced(by: y * bitmap.bytesPerRow), width * 4) }
+            if straightAlpha {
+                var buf = vImage_Buffer(data: dst, height: UInt(height), width: UInt(width), rowBytes: stride)
+                var target = buf
+                guard vImageUnpremultiplyData_RGBA8888(&buf, &target, 0) == kvImageNoError else { return nil }
+            }
+            return pb
+        }
+        guard let pool else { return fallback() }
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
         var image = layerImage(media, opaque: true, at: hostTime)
         image = layerImage(upper, opaque: false, at: hostTime).composited(over: image)
+        // The buffers are reused: clear pixels are written wherever the one picture isn't, never left as they were.
+        if solo { image = image.composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0)).cropped(to: bounds)) }
         if let s = shape, !s.isPlain {
             image = ScreenShaping.apply(s, to: image, size: bounds.size, keying: keying)
         }
@@ -313,17 +376,17 @@ final class FrameCompositor: @unchecked Sendable {
         if placed && !keying { image = image.composited(over: CIImage(color: .black).cropped(to: bounds)) }
 
         var out: CVPixelBuffer?
-        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out) == kCVReturnSuccess, let out else { return nil }
+        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out) == kCVReturnSuccess, let out else { return fallback() }
         CVBufferSetAttachment(out, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
         CVBufferSetAttachment(out, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
         // Wait for the GPU, so the bytes are final before a sink reads them.
         let dest = CIRenderDestination(pixelBuffer: out)
         dest.colorSpace = Self.sRGB
-        dest.alphaMode = .premultiplied
+        dest.alphaMode = straightAlpha ? .unpremultiplied : .premultiplied
         do {
             _ = try Self.context.startTask(toRender: image, from: bounds, to: dest, at: .zero).waitUntilCompleted()
         } catch {
-            return nil
+            return fallback()
         }
         return out
     }
@@ -580,6 +643,7 @@ private final class OverlayRenderer {
         let r = c.canvasRect
         let look = store.liveLook(for: c.screenID)
         let screen = self.screen
+        if let screen, screen.content == .scriptureWave { renderScripture(screen); return }
 
         // Everything above the media layer, drawn by SwiftUI with the placed
         // videos left out (they are laid in frame by frame underneath).
@@ -701,6 +765,32 @@ private final class OverlayRenderer {
         c.setLayers(media: (mediaKey, mediaPicture, mediaCut ? .cut : screen?.mediaTransition ?? live.mediaTransitionNow),
                     upper: (upperKey, .overlay(overlay, videos: feeds), upperCut ? .cut : upperTransition),
                     shape: screen?.shape)
+    }
+
+    /// The bar last drawn for a Scripture Wave screen, kept so a redraw for something else sends nothing new.
+    private var lastWave: (content: ScriptureWave.Content, scale: CGFloat, image: CIImage, bitmap: CGImage)?
+
+    /// A Scripture Wave screen: the live Bible slide as the Wave bar, or a clear picture. Media, overlays,
+    /// messages, other slides and test patterns never reach it, and each change replaces the last outright,
+    /// with no fade to leave one verse showing through the next.
+    private func renderScripture(_ screen: ScreenConfig) {
+        let c = compositor
+        for m in held { ElementPlayers.shared.release(m) }
+        held = []
+        for m in heldFeeds { FillFeeds.shared.release(m) }
+        heldFeeds = []
+        keepDrawingWhileMoving(nil)
+        ticks = false
+        lastSlideKey = nil; lastAnnounceKey = nil; lastMediaKey = nil; lastUpperKey = nil
+        let state = ScriptureWave.liveState(for: screen)
+        ScriptureWave.note(state, screen: screen.id)
+        let scale = c.canvasRect.width / canvasSize.width
+        guard let content = state.content else { lastWave = nil; c.showOnly(nil); return }
+        if let last = lastWave, last.content == content, last.scale == scale { c.showOnly(last.image, bitmap: last.bitmap); return }
+        guard let cg = ScriptureWaveRenderer.image(content, scale: scale) else { lastWave = nil; c.showOnly(nil); return }
+        let image = c.overlayImage(cg)
+        lastWave = (content, scale, image, cg)
+        c.showOnly(image, bitmap: cg)
     }
 
     /// Text builds have no timeline in a rendered frame: draw again until the words stop.

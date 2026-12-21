@@ -112,6 +112,8 @@ enum AssistantTools {
                  ["name", "kind"]),
             tool("set_screen", "Add or change an output screen. Output is none, window, the name of a display, or blackmagic <n> (a DeckLink output by its number in get_show; add key to use that card's hardware keyer, fill on its first connector and key on its second), or blackmagic fill <n> key <m> (fill and key on two outputs, such as two connectors of a DeckLink Duo 2 or Quad 2; for lower thirds into an ATEM, set the ATEM's key to pre-multiplied), with an optional mode such as 1080p5994 (default 1080p2997), or ndi [name] (optionally with alpha), which sends the screen to the network as an NDI source. An NDI source or camera on the media layer is the live command \"ndi <source>\" or \"camera <name>\".",
                  ["name": str, "role": ["type": "string", "enum": ["audience", "stage"]], "output": str, "enabled": bool,
+                  "content": ["type": "string", "enum": ["layers", "scripture_wave"], "description": "scripture_wave: the screen shows only the live Bible slide, as the Wave bar on a clear picture, for OBS or a switcher to lay over a camera (give it the output \"ndi Scripture Wave alpha\"). layers, the default: the layers of its look"],
+                  "background_solid": ["type": "number", "description": "For scripture_wave: how solid the bar's background is, from 0.25 to 1 (0.75 unless set); the words and logo stay solid"],
                   "width": ["type": "integer", "description": "The screen's size in pixels (default 1920 by 1080), such as 2064 by 1032 for a 2:1 LED wall"],
                   "height": ["type": "integer"],
                   "group": ["type": "array", "description": "Send this screen across several Blackmagic outputs (an LED wall fed by two or more): each part is a region of the screen in its pixels from the top left, sent at its own size in the top left corner of that output's signal. Give parts, or outputs alone to split the screen into equal slices across. [] clears it.", "items": ["type": "object", "properties": ["output": ["type": "integer", "description": "Blackmagic output number from get_show"], "x": ["type": "integer"], "y": ["type": "integer"], "w": ["type": "integer"], "h": ["type": "integer"], "mode": ["type": "string", "description": "Such as 1080p5994 (the default)"]], "required": ["output"]]],
@@ -871,6 +873,8 @@ enum AssistantTools {
             if role == .stage && s.stageLayoutID == nil { s.stageLayoutID = store.show.stageLayouts.first?.id }
         }
         if let e = input["enabled"] as? Bool { s.enabled = e }
+        if let c = input["content"] as? String { s.content = c == "scripture_wave" ? .scriptureWave : nil }
+        if let o = (input["background_solid"] as? NSNumber)?.doubleValue { s.plateOpacity = min(1, max(0.05, o)) }
         if let w = (input["width"] as? NSNumber)?.intValue, (16...16384).contains(w) { s.width = w }
         if let h = (input["height"] as? NSNumber)?.intValue, (16...16384).contains(h) { s.height = h }
         if let g = input["group"] as? [[String: Any]] {
@@ -1182,6 +1186,15 @@ enum AssistantTools {
                 case .ndi(let n, let a): out = "ndi \(n)" + (a ? " alpha" : "")
                 }
                 var d: [String: Any] = ["name": sc.name, "role": sc.role.rawValue, "output": out, "enabled": sc.enabled]
+                if sc.content == .scriptureWave {
+                    d["content"] = "scripture_wave"
+                    d["background_solid"] = ScriptureWave.opacity(of: sc)
+                    switch ScriptureWave.liveState(for: sc) {
+                    case .show(let c): d["showing"] = c.reading.reference + (c.reading.translation.isEmpty ? "" : " " + c.reading.translation)
+                    case .clear(let why): d["showing"] = "nothing: " + why
+                    case .fault(let why): d["showing"] = "nothing: " + why
+                    }
+                }
                 if let c = Store.shared.canvas(sc.canvasID) {
                     let p = sc.canvasPart ?? CanvasPart()
                     d["canvas"] = c.name; d["part"] = ["x": p.x, "y": p.y, "w": p.w, "h": p.h]

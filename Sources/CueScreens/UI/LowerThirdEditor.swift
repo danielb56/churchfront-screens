@@ -18,7 +18,7 @@ struct LowerThirdEditor: View {
             switch self {
             case .song: "Amazing grace how sweet the sound\nThat saved a wretch like me"
             case .name: "Pastor Dave Johnson\nLead Pastor, River Run Church"
-            case .scripture: "For God so loved the world\nJohn 3:16"
+            case .scripture: "For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.\nJohn 3:16"
             case .announcement: "Family lunch after the second service\nEveryone is welcome"
             }
         }
@@ -59,6 +59,7 @@ struct LowerThirdEditor: View {
                 .padding(16)
             }
             .frame(width: 330)
+            .onAppear { if design.split == .lastLine { sample = .scripture } }
             .background(Brand.panel)
         }
     }
@@ -121,9 +122,9 @@ struct LowerThirdEditor: View {
                 .pickerStyle(.segmented)
             slider("Width", $design.width, 300...1920)
             Toggle("Fit the bar to the words", isOn: $design.growsWithText).toggleStyle(.checkbox)
-            slider("Height", $design.height, 60...500)
+            slider("Height", $design.height, 60...1000)
             slider("From the side", $design.margin, 0...400)
-            slider("From the bottom", $design.bottom, 0...600)
+            slider("From the bottom", $design.bottom, 0...900)
             slider("Padding", $design.padding, 0...120)
         }
     }
@@ -161,6 +162,7 @@ struct LowerThirdEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             Caps("Words")
             Picker("Lines", selection: $design.split) { ForEach(LowerThird.Split.allCases, id: \.self) { Text($0.title).tag($0) } }
+            Stepper("Lines before shrinking  \(design.maxLines)", value: $design.maxLines, in: 1...12)
             slider("Gap between", $design.lineGap, -10...60)
             DisclosureGroup("First line") {
                 VStack(alignment: .leading, spacing: 10) {
@@ -169,8 +171,8 @@ struct LowerThirdEditor: View {
                 }
                 .padding(.top, 6)
             }
-            if design.split == .firstLine {
-                DisclosureGroup("Second line") {
+            if design.split != .none {
+                DisclosureGroup(design.split == .lastLine ? "Reference" : "Second line") {
                     VStack(alignment: .leading, spacing: 10) {
                         ThemeTextInspector(style: $design.line2)
                         TextEffectsInspector(style: $design.line2)

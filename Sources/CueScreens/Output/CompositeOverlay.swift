@@ -20,7 +20,9 @@ struct CompositeOverlay: View {
 
     var body: some View {
         let screen = store.show.screens.first { $0.id == screenID }
-        if screen?.role == .stage {
+        if screen?.content == .scriptureWave {
+            ScriptureWaveScreen(screenID: screenID)       // clear but for the live Bible slide's bar
+        } else if screen?.role == .stage {
             OverlayStage(layoutID: store.stageLayoutID(for: screen))
         } else {
             audience

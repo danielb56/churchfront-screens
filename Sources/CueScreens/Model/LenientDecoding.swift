@@ -136,7 +136,9 @@ extension ScreenConfig {
                   stageLayoutID: c.lenient(UUID.self, "stageLayoutID"), enabled: c.lenient(Bool.self, "enabled") ?? true,
                   shape: c.lenient(ScreenShape.self, "shape"), lightsShare: c.lenient(String.self, "lightsShare"),
                   canvasID: c.lenient(UUID.self, "canvasID"), canvasPart: c.lenient(CanvasPart.self, "canvasPart"),
-                  slideTransition: c.lenient(Transition.self, "slideTransition"), mediaTransition: c.lenient(Transition.self, "mediaTransition"))
+                  slideTransition: c.lenient(Transition.self, "slideTransition"), mediaTransition: c.lenient(Transition.self, "mediaTransition"),
+                  content: c.lenient(ScreenContent.self, "content"), plateOpacity: c.lenient(Double.self, "plateOpacity"), waveLines: c.lenient(Int.self, "waveLines"),
+                  waveLeft: c.lenient(Bool.self, "waveLeft"), waveSideLines: c.lenient(Int.self, "waveSideLines"))
     }
 }
 

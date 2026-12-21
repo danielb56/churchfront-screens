@@ -117,6 +117,6 @@ struct LowerThirdView: View {
     private func line(_ s: String, _ style: TextStyle) -> some View {
         var st = style
         if st.animation == nil { st.animation = design.textBuild }
-        return StyledText(text: s, style: st).lineLimit(style.shrinkToFit ? 3 : nil)
+        return StyledText(text: s, style: st).lineLimit(style.shrinkToFit ? max(1, design.maxLines) : nil)
     }
 }

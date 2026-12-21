@@ -397,6 +397,10 @@ struct ScreenSetupView: View {
                         s.screens.append(sc)
                     }
                 }
+                // One per library: the live Bible slide as the Wave bar, sent clear over NDI for OBS.
+                if !store.show.screens.contains(where: { $0.content == .scriptureWave }) {
+                    PillButton(title: "Add Scripture Wave for OBS") { ScriptureWave.setUp() }
+                }
             }
             // On screens in the order they sit in the room; turned-off ones folded away below.
             let on = roomOrder(store.show.screens.filter(\.enabled)).map(\.id)
@@ -586,7 +590,9 @@ struct ScreenRow: View {
                             .font(Signal.mono(11))
                     }
                 }
+                if screen.content == .scriptureWave { ScriptureWavePanel(screen: $screen) }
                 // Every screen goes to CueLights on this Mac unless turned off here.
+                if screen.content == nil {
                 HStack(spacing: 8) {
                     Text("CHURCHFRONT LIGHTS").font(Signal.label).tracking(12 * 0.09).foregroundStyle(Signal.inkMuted).lineLimit(2).minimumScaleFactor(0.6).frame(width: 70, alignment: .leading)
                     Picker("", selection: Binding(get: { screen.lightsShare == "words" || screen.lightsShare == "off" ? screen.lightsShare! : "" },
@@ -598,7 +604,8 @@ struct ScreenRow: View {
                     Text(screen.lightsShare == "off" ? "Churchfront Lights on this Mac won't see this screen (another Mac: NDI)" : "Churchfront Lights on this Mac shows it as \"\(screen.name)\"")
                         .font(Signal.mono(11)).foregroundStyle(Signal.inkSubtle)
                 }
-                if screen.role == .audience {
+                }
+                if screen.role == .audience, screen.content == nil {
                     HStack(spacing: 8) {
                         Text("CANVAS").font(Signal.label).tracking(12 * 0.09).foregroundStyle(Signal.inkMuted).frame(width: 70, alignment: .leading)
                         Picker("", selection: Binding(get: { screen.canvasID }, set: { screen.canvasID = $0; if $0 == nil { screen.canvasPart = nil } })) {
@@ -647,6 +654,7 @@ struct ScreenRow: View {
     /// A fill and key or NDI feed is for a switcher or the stream, not the room.
     private var roleTitle: String {
         if screen.role == .stage { return "Stage" }
+        if screen.content == .scriptureWave { return "Scripture feed" }
         switch screen.output {
         case .decklink(_, _, true), .decklinkFillKey: return "Switcher feed"
         case .ndi: return "Network feed"
