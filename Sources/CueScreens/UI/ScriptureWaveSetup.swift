@@ -5,8 +5,9 @@ import SwiftUI
 struct ScriptureWavePanel: View {
     @Binding var screen: ScreenConfig
     @State private var live = Live.shared
-    @State private var store = Store.shared
     @State private var checking: Bool
+    /// The last check, kept until a reading or the layout changes: it lays out every Bible slide in the services.
+    @State private var result: (findings: [ScriptureWave.Finding], total: Int)?
 
     /// `checking`: opened with the check of the services' Bible slides already showing.
     init(screen: Binding<ScreenConfig>, checking: Bool = false) {
@@ -113,9 +114,24 @@ struct ScriptureWavePanel: View {
         return out
     }
 
+    private var left: Bool { screen.waveLeft == true }
+    private var lines: Int? { left ? screen.waveSideLines : screen.waveLines }
+
+    /// What the check depends on: the readings as last changed, and the layout they are measured in.
+    private struct CheckKey: Equatable { var readings: [Reading]; var lines: Int?; var left: Bool
+        struct Reading: Equatable { var id: UUID; var modified: Date }
+    }
+
     /// The services' Bible slides that won't show, or show tall, each with a way to split it.
-    @ViewBuilder private var check: some View {
-        let result = ScriptureWave.check(ScriptureWave.serviceReadings(), lines: screen.waveLeft == true ? screen.waveSideLines : screen.waveLines, left: screen.waveLeft == true)
+    private var check: some View {
+        let readings = ScriptureWave.serviceReadings()
+        return VStack(alignment: .leading, spacing: 8) { if let result { findings(result) } }
+            .onChange(of: CheckKey(readings: readings.map { .init(id: $0.id, modified: $0.modified) }, lines: lines, left: left), initial: true) {
+                result = ScriptureWave.check(readings, lines: lines, left: left)
+            }
+    }
+
+    @ViewBuilder private func findings(_ result: (findings: [ScriptureWave.Finding], total: Int)) -> some View {
         let must = result.findings.filter(\.mustFix).count
         if result.total == 0 {
             Text("The services have no Bible slides yet.").font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)
@@ -132,7 +148,7 @@ struct ScriptureWavePanel: View {
                         let onScreen = live.slide?.presentationID == f.presentationID || live.announcement?.presentationID == f.presentationID
                         Button("Split at its clauses") {
                             guard DraftExit.allow() else { return }
-                            ScriptureWave.splitInPlace(slide: f.slideID, in: f.presentationID)
+                            ScriptureWave.splitInPlace(slide: f.slideID, in: f.presentationID, lines: lines, left: left)
                         }
                         .buttonStyle(.link).disabled(onScreen)
                         .help(onScreen ? "This reading is on screen now. Split it when it isn't." : "Makes this slide into shorter ones, cut where a clause ends. Undo takes it back.")
@@ -150,9 +166,8 @@ struct ScriptureWavePanel: View {
         }
     }
 
+    /// Too long or tall always means more words than one piece holds. The split itself is worked out on the click.
     private func splittable(_ f: ScriptureWave.Finding) -> Bool {
-        if case .unreadable = f.kind { return false }
-        guard let p = store.presentation(f.presentationID), let s = p.groups.flatMap(\.slides).first(where: { $0.id == f.slideID }) else { return false }
-        return ScriptureWave.split(s, in: p) != nil
+        if case .unreadable = f.kind { false } else { true }
     }
 }

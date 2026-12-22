@@ -37,6 +37,9 @@ final class Live {
             // The slide that left, for the video outputs' build out.
             leftSlide = oldValue; leftSlideShownAt = slideShownAt; slideLeftAt = Date()
             slideShownAt = Date(); slideClicks = []
+            // The next slide's pictures are read now, so Next never waits for a file.
+            if slide != nil, let next = nextSlide { PicturesAhead.shared.open(presentation(for: step(from: slide, by: 1, crossItems: true)), first: next.slide) }
+            if slide?.playlistID != oldValue?.playlistID || slide?.presentationID != oldValue?.presentationID { ServicePictures.shared.changed() }
         }
     }
     @ObservationIgnored var leftSlide: Cue? = nil
@@ -44,7 +47,7 @@ final class Live {
     @ObservationIgnored var slideLeftAt = Date.distantPast
     /// Next presses taken by the live slide's On Each Next builds, each with its time.
     var slideClicks: [Date] = []
-    var announcement: Cue? = nil { didSet { if announcement != oldValue { announceShownAt = Date() } } }
+    var announcement: Cue? = nil { didSet { if announcement != oldValue { announceShownAt = Date(); ServicePictures.shared.changed() } } }
     /// When each layer's slide went live, for text builds.
     @ObservationIgnored var slideShownAt = Date.distantPast
     @ObservationIgnored var announceShownAt = Date.distantPast

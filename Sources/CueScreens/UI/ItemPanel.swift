@@ -368,7 +368,7 @@ struct ItemPanelSlides: View {
         let theme = store.theme(for: presentation)
         HStack(spacing: 8) {
             ForEach(Array(slides.prefix(3))) { ps in
-                CanvasFit(transparent: true) { SlideCanvas(slide: ps.slide, theme: theme, showsSlideMedia: true) }
+                CanvasFit(transparent: true) { SlideCanvas(slide: ps.slide, theme: theme, showsSlideMedia: true) }.environment(\.isThumbnail, true)
                     .aspectRatio(16.0 / 9.0, contentMode: .fit)
                     .frame(height: 74)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -567,7 +567,7 @@ struct SlidesItemPanel: View {
     private func slide(_ ps: PlaySlide, theme: Theme) -> some View {
         let label: String = ps.caption
         return VStack(alignment: .leading, spacing: 4) {
-            CanvasFit(transparent: true) { SlideCanvas(slide: ps.slide, theme: theme, showsSlideMedia: true) }
+            CanvasFit(transparent: true) { SlideCanvas(slide: ps.slide, theme: theme, showsSlideMedia: true) }.environment(\.isThumbnail, true)
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(Signal.line, lineWidth: 1))

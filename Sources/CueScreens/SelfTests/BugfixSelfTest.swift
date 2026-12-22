@@ -73,7 +73,11 @@ enum BugfixSelfTest {
             operatorDisplaySpared(check)
             scriptureReference(check)
             scriptureWave(check)
-            mediaPreviews(check)
+            await outputLifecycle(check)
+            await renderingFixes(check)
+            await serviceReady(check)
+            await mediaPreviews(check)
+            editingFixes(check)
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -837,7 +841,7 @@ enum BugfixSelfTest {
         check("sec.guessResetOnSuccess", !PasswordGuard.isLockedOut("192.168.1.32"))
         PasswordGuard.reset()
         check("sec.remoteNoLocalStorage", !RemotePage.html.contains("localStorage.setItem"))
-        check("names.ndiPrefix", NDIOutputs.prefix == "HSHWVersion ")
+        check("names.ndiPrefix", NDIOutputs.prefix == "Churchfront Screens ")
         await releaseReviewGuards(check)
         store.editShow { $0.control = keep }
         NetAccess.update(store.show.control)

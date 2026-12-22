@@ -128,11 +128,13 @@ void *ndi_send_open(const char *name) {
     return f_send_create(&sc);
 }
 
-void ndi_send_frame(void *send, const uint8_t *bgra, int width, int height, int stride, int fps_n, int fps_d) {
+// `alpha`: BGRA with colour not multiplied by it. Without it the frame goes as BGRX, which NDI documents as a hint
+// that every alpha is 255 and uses to go faster (docs.ndi.video, Frame Types).
+void ndi_send_frame(void *send, const uint8_t *bgra, int width, int height, int stride, int fps_n, int fps_d, bool alpha) {
     if (!send || !f_send_video_v2) return;
     video_frame_v2_t v;
     memset(&v, 0, sizeof(v));
-    v.xres = width; v.yres = height; v.FourCC = FOURCC('B', 'G', 'R', 'A');
+    v.xres = width; v.yres = height; v.FourCC = alpha ? FOURCC('B', 'G', 'R', 'A') : FOURCC('B', 'G', 'R', 'X');
     v.frame_rate_N = fps_n; v.frame_rate_D = fps_d; v.picture_aspect_ratio = (float)width / (float)height;
     v.frame_format_type = 1;    // progressive
     v.timecode = INT64_MAX;     // synthesize

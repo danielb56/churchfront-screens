@@ -56,13 +56,14 @@ enum ScriptureWave {
     }
     static func sidePercent(words: Int) -> Int { words >= 60 ? 85 : words >= 41 ? 90 : words >= 25 ? 95 : 100 }
 
+    private static let referencePattern = try? NSRegularExpression(
+        pattern: #"^((?:[1-3] ?)?[A-Za-z][A-Za-z ]*?) +(\d+(?::\d+)?(?: ?[–—-] ?\d+(?::\d+)?)?)$"#)
+
     /// A reference in two parts, the book and its numbers: "1 Corinthians 13:4–7" is ("1 Corinthians", "13:4–7").
     /// Nil for anything that isn't a book of the Bible followed by a chapter, a verse or a range.
     static func parseReference(_ text: String) -> (book: String, passage: String)? {
         let t = text.trimmingCharacters(in: .whitespaces)
-        let pattern = #"^((?:[1-3] ?)?[A-Za-z][A-Za-z ]*?) +(\d+(?::\d+)?(?: ?[–—-] ?\d+(?::\d+)?)?)$"#
-        guard let rx = try? NSRegularExpression(pattern: pattern),
-              let m = rx.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
+        guard let m = referencePattern?.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
               let b = Range(m.range(at: 1), in: t), let n = Range(m.range(at: 2), in: t) else { return nil }
         let book = t[b].trimmingCharacters(in: .whitespaces)
         guard isBook(book) else { return nil }
@@ -75,14 +76,21 @@ enum ScriptureWave {
         Bible.kjv.bookIndex(name) != nil || Bible.current.bookIndex(name) != nil
     }
 
-    /// A slide's last line when it is a reference: the reference alone, or followed by a translation's short
-    /// name, a single word of letters and digits ("John 3:16 NIV").
-    private static func referenceLine(_ line: String) -> (book: String, passage: String, translation: String?)? {
+    /// The marks a translation's short name can have beside its letters and digits: "NIV-UK", "NASB'95".
+    private static let nameMarks = Set("-–'’.&/_()®™")
+
+    /// A slide's last line when it is a reference: the line the Bible wrote for this slide, whatever its
+    /// translation is called (an added Bible can have any name), or a reference alone or followed by a
+    /// translation's short name in one word ("John 3:16 NIV-UK").
+    private static func referenceLine(_ line: String, tag: ScriptureSource?) -> (book: String, passage: String, translation: String?)? {
         let t = line.trimmingCharacters(in: .whitespaces)
         if let r = parseReference(t) { return (r.book, r.passage, nil) }
+        if let tag, !tag.translation.isEmpty, t == tag.reference + " " + tag.translation, let r = parseReference(tag.reference) {
+            return (r.book, r.passage, tag.translation)
+        }
         guard let cut = t.lastIndex(of: " ") else { return nil }
         let short = t[t.index(after: cut)...]
-        guard !short.isEmpty, short.count <= 12, short.allSatisfy({ $0.isLetter || $0.isNumber }), short.contains(where: \.isLetter),
+        guard !short.isEmpty, short.count <= 12, short.allSatisfy({ $0.isLetter || $0.isNumber || nameMarks.contains($0) }), short.contains(where: \.isLetter),
               let r = parseReference(String(t[..<cut])) else { return nil }
         return (r.book, r.passage, String(short))
     }
@@ -97,7 +105,7 @@ enum ScriptureWave {
         // The words: the box that ends in a reference line, or the only box there is.
         var body = "", found: (book: String, passage: String, translation: String?)?
         for t in texts {
-            guard let cut = t.lastIndex(of: "\n"), let line = referenceLine(String(t[t.index(after: cut)...])) else { continue }
+            guard let cut = t.lastIndex(of: "\n"), let line = referenceLine(String(t[t.index(after: cut)...]), tag: tag) else { continue }
             body = String(t[..<cut]); found = line
             break
         }
@@ -151,16 +159,23 @@ enum ScriptureWave {
             guard pieces.count > 1, pieces.count == tag.parts else { return tag.words > 0 ? tag.words : nil }
             return pieces.reduce(0) { $0 + ownWords($1) }
         }
+        guard let run = untaggedRun(slide, in: p) else { return nil }
+        return p.groups[run.group].slides[run.slides].reduce(0) { $0 + ownWords($1) }
+    }
+
+    /// Before sources were kept, a divided verse's pieces sat side by side under one label: where the pieces of
+    /// this slide's verse are. Nil when the slide has a source, or is a verse by itself.
+    private static func untaggedRun(_ slide: Slide, in p: Presentation) -> (group: Int, slides: ClosedRange<Int>)? {
         guard slide.scripture == nil, p.kind == .scripture else { return nil }
-        // Before sources were kept, a divided verse's pieces sat side by side under one label.
-        for g in p.groups {
+        for (gi, g) in p.groups.enumerated() {
             guard let i = g.slides.firstIndex(where: { $0.id == slide.id }) else { continue }
             let label = slide.label.trimmingCharacters(in: .whitespaces)
             guard !label.isEmpty, parseReference(label) != nil else { return nil }
+            func same(_ s: Slide) -> Bool { s.scripture == nil && s.label.trimmingCharacters(in: .whitespaces) == label }
             var a = i, z = i
-            while a > 0, g.slides[a - 1].scripture == nil, g.slides[a - 1].label.trimmingCharacters(in: .whitespaces) == label { a -= 1 }
-            while z + 1 < g.slides.count, g.slides[z + 1].scripture == nil, g.slides[z + 1].label.trimmingCharacters(in: .whitespaces) == label { z += 1 }
-            return a == z ? nil : g.slides[a...z].reduce(0) { $0 + ownWords($1) }
+            while a > 0, same(g.slides[a - 1]) { a -= 1 }
+            while z + 1 < g.slides.count, same(g.slides[z + 1]) { z += 1 }
+            return a == z ? nil : (gi, a...z)
         }
         return nil
     }
@@ -169,7 +184,7 @@ enum ScriptureWave {
     private static func ownWords(_ s: Slide) -> Int {
         for e in s.elements where e.kind == .text {
             let t = e.text
-            if let cut = t.lastIndex(of: "\n"), let line = referenceLine(String(t[t.index(after: cut)...])) {
+            if let cut = t.lastIndex(of: "\n"), let line = referenceLine(String(t[t.index(after: cut)...]), tag: s.scripture) {
                 return bodyWords(String(t[..<cut]), tag: s.scripture, passage: line.passage)
             }
         }
@@ -195,25 +210,31 @@ enum ScriptureWave {
         var content: Content? { if case .show(let c) = self { return c }; return nil }
     }
 
-    // Auto preserves the approved word-count sizing. A line target never truncates the verse.
     static func fitted(_ r: Reading, opacity: Double, lines: Int?, left: Bool = false) -> Content {
+        fittedLayout(r, opacity: opacity, lines: lines, left: left).content
+    }
+
+    /// The reading laid out at the size it is drawn. Auto preserves the approved word-count sizing. A line
+    /// target never truncates the verse.
+    static func fittedLayout(_ r: Reading, opacity: Double, lines: Int?, left: Bool = false) -> ScriptureWaveLayout {
         var c = Content(reading: r, percent: percent(words: r.words), opacity: opacity, left: left)
         if left {
             let target = lines ?? 9
             let start = lines == nil ? sidePercent(words: r.words) : 100
+            var layout: ScriptureWaveLayout?
             for size in [100, 95, 90, 85] where size <= start {
                 c.percent = size
-                let layout = ScriptureWaveLayout(c)
-                if layout.fits && layout.lines.count <= target { break }
+                let l = ScriptureWaveLayout(c)
+                layout = l
+                if l.fits && l.lines.count <= target { break }
             }
-            return c
+            return layout ?? ScriptureWaveLayout(c)
         }
-        guard let lines, (2...6).contains(lines) else { return c }
-        for size in barSizes {
-            c.percent = size
-            if ScriptureWaveLayout(c).lines.count <= lines { break }
+        if let lines, (2...6).contains(lines) {
+            // Only the count is needed to choose the size; the lines are evened out once, at the size chosen.
+            c.percent = barSizes.first { ScriptureWaveLayout.lineCount(r.body, percent: $0) <= lines } ?? barSizes[barSizes.count - 1]
         }
-        return c
+        return ScriptureWaveLayout(c)
     }
 
     /// What a Scripture Wave screen shows now. Only the live slide counts.
@@ -230,11 +251,11 @@ enum ScriptureWave {
         case .notScripture: return .clear("The live slide isn't scripture.")
         case .problem(let why): return .fault(why)
         case .reading(let r):
-            let content = fitted(r, opacity: opacity, lines: lines, left: left)
-            guard ScriptureWaveLayout(content).fits else {
+            let layout = fittedLayout(r, opacity: opacity, lines: lines, left: left)
+            guard layout.fits else {
                 return .fault("\(r.reference) is too long for the bar. Split the slide into shorter ones.")
             }
-            return .show(content)
+            return .show(layout.content)
         }
     }
 
@@ -294,7 +315,7 @@ enum ScriptureWave {
                     out.append(Finding(slideID: s.id, presentationID: p.id, title: s.label.isEmpty ? p.name : s.label, kind: .unreadable(why)))
                 case .reading(let r):
                     total += 1
-                    let layout = ScriptureWaveLayout(fitted(r, opacity: defaultOpacity, lines: lines, left: left))
+                    let layout = fittedLayout(r, opacity: defaultOpacity, lines: lines, left: left)
                     let title = r.reference + (r.translation.isEmpty ? "" : " " + r.translation)
                     if !layout.fits {
                         out.append(Finding(slideID: s.id, presentationID: p.id, title: title, kind: .tooLong))
@@ -327,9 +348,13 @@ enum ScriptureWave {
     /// allows. One piece when the words already fit. A clause too long by itself is cut between words.
     /// `percent` is the size every piece is drawn at: the whole verse's.
     static func clauseSplits(_ body: String, percent: Int) -> [String] {
+        clauseSplits(body) { ScriptureWaveLayout.verseHeight(of: $0, percent: percent) <= ScriptureWaveLayout.verseLimit + 0.5 }
+    }
+
+    /// `clauseSplits` for any layout: `fits` says whether a run of words fits by itself.
+    static func clauseSplits(_ body: String, fits: (String) -> Bool) -> [String] {
         let text = body.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard !text.isEmpty else { return [] }
-        func fits(_ s: String) -> Bool { ScriptureWaveLayout.verseHeight(of: s, percent: percent) <= ScriptureWaveLayout.verseLimit + 0.5 }
         if fits(text) { return [text] }
 
         // Clauses, each keeping the mark that ends it. A clause that can't fit alone is cut between words.
@@ -378,19 +403,27 @@ enum ScriptureWave {
         return out
     }
 
-    /// A long Bible slide as several, cut at its clauses so each fits the standard bar. Each new slide keeps
-    /// the first's look and reference line, and records that it is a piece of one verse, so all of them are
-    /// drawn at the whole verse's size. Nil when the slide isn't scripture or already fits in one piece.
-    static func split(_ slide: Slide, in p: Presentation) -> [Slide]? {
+    /// A long Bible slide as several, cut at its clauses so each fits the layout it is shown in: the standard
+    /// bar (`lines` is its line target), or the left panel. Each new slide keeps the first's look and reference
+    /// line, and records that it is a piece of one verse, so all of them are sized by the whole verse. A slide
+    /// that is already a piece stays with the other pieces. Nil when the slide isn't scripture or already fits.
+    static func split(_ slide: Slide, in p: Presentation, lines: Int? = nil, left: Bool = false) -> [Slide]? {
         guard case .reading(let r) = reading(of: slide, in: p) else { return nil }
-        let pieces = clauseSplits(r.body, percent: percent(words: r.words))
+        let pieces = clauseSplits(r.body) { words in
+            var piece = r
+            piece.body = words
+            let layout = fittedLayout(piece, opacity: defaultOpacity, lines: lines, left: left)
+            return layout.fits && (left || layout.verseHeight <= ScriptureWaveLayout.verseLimit + 0.5)
+        }
         guard pieces.count > 1, let at = slide.elements.firstIndex(where: { $0.kind == .text && $0.text.contains(r.body.prefix(12)) })
                 ?? slide.elements.firstIndex(where: { $0.kind == .text }) else { return nil }
         let whole = slide.elements[at].text
         // The reference line under the words, kept as it is written.
         var tail = ""
-        if let cut = whole.lastIndex(of: "\n"), referenceLine(String(whole[whole.index(after: cut)...])) != nil { tail = String(whole[cut...]) }
-        let id = UUID()
+        if let cut = whole.lastIndex(of: "\n"), referenceLine(String(whole[whole.index(after: cut)...]), tag: slide.scripture) != nil { tail = String(whole[cut...]) }
+        let id = slide.scripture?.split ?? UUID()
+        let others = (slide.scripture?.parts ?? 1) - 1, first = slide.scripture?.part ?? 1
+        var numbers = (slide.scripture?.numbers ?? [])[...]
         return pieces.enumerated().map { i, piece in
             var s = slide
             if i > 0 { s.id = UUID(); s.notes = ""; s.actions = []; s.media = nil; s.audio = nil }
@@ -398,25 +431,58 @@ enum ScriptureWave {
             if i > 0 { s.elements[at].id = UUID() }
             var tag = slide.scripture ?? ScriptureSource(reference: r.reference, translation: r.translation)
             tag.words = r.words
-            if i > 0 { tag.numbers = nil }
-            tag.split = id; tag.part = i + 1; tag.parts = pieces.count
+            // Each verse number stays with the piece it is written in, so it is never counted as a word.
+            let tokens = Set(piece.split(separator: " ").map(String.init))
+            let here = numbers.prefix { tokens.contains(String($0)) }
+            numbers = numbers.dropFirst(here.count)
+            tag.numbers = here.isEmpty ? nil : Array(here)
+            tag.split = id; tag.part = first + i; tag.parts = others + pieces.count
             s.scripture = tag
             return s
         }
     }
 
+    /// The presentation with one slide split where it is, the other pieces of its verse renumbered to match.
+    /// Nil when there is nothing to split.
+    static func splitting(slide id: UUID, in presentation: Presentation, lines: Int? = nil, left: Bool = false) -> Presentation? {
+        var p = presentation
+        guard let g = p.groups.firstIndex(where: { $0.slides.contains { $0.id == id } }),
+              let i = p.groups[g].slides.firstIndex(where: { $0.id == id }) else { return nil }
+        // Pieces from before sources were kept are given theirs first, or the ones left would forget the rest.
+        if let run = untaggedRun(p.groups[g].slides[i], in: p) {
+            let verse = UUID(), count = run.slides.count
+            var tagged = p.groups[run.group].slides
+            for (n, at) in run.slides.enumerated() {
+                guard case .reading(let r) = reading(of: tagged[at], in: presentation) else { return nil }
+                let opening = r.body.split(whereSeparator: \.isWhitespace).first.map(String.init)
+                let number = opening == firstVerse(r.passage) ? opening.flatMap { Int($0) } : nil
+                tagged[at].scripture = ScriptureSource(reference: r.reference, translation: r.translation, words: r.words,
+                                                       numbers: number.map { [$0] }, split: verse, part: n + 1, parts: count)
+            }
+            p.groups[run.group].slides = tagged
+        }
+        let slide = p.groups[g].slides[i]
+        guard let made = split(slide, in: p, lines: lines, left: left) else { return nil }
+        // Every piece learns the new count, so all of them go on being sized by the same whole verse.
+        if let verse = slide.scripture?.split, let was = slide.scripture?.parts, let part = slide.scripture?.part {
+            for g in p.groups.indices {
+                for i in p.groups[g].slides.indices where p.groups[g].slides[i].scripture?.split == verse {
+                    p.groups[g].slides[i].scripture?.parts = was + made.count - 1
+                    if let n = p.groups[g].slides[i].scripture?.part, n > part { p.groups[g].slides[i].scripture?.part = n + made.count - 1 }
+                }
+            }
+        }
+        p.groups[g].slides.replaceSubrange(i...i, with: made)
+        return p
+    }
+
     /// Replaces a long Bible slide with its clause pieces, where it is, as one change that Undo takes back.
     /// Refused while that presentation is on screen, so nothing on air changes under the operator.
-    @MainActor @discardableResult static func splitInPlace(slide id: UUID, in presentation: UUID) -> Bool {
+    @MainActor @discardableResult static func splitInPlace(slide id: UUID, in presentation: UUID, lines: Int? = nil, left: Bool = false) -> Bool {
         let store = Store.shared, live = Live.shared
         guard live.slide?.presentationID != presentation, live.announcement?.presentationID != presentation,
-              var p = store.presentation(presentation) else { return false }
-        for g in p.groups.indices {
-            guard let i = p.groups[g].slides.firstIndex(where: { $0.id == id }), let made = split(p.groups[g].slides[i], in: p) else { continue }
-            p.groups[g].slides.replaceSubrange(i...i, with: made)
-            store.update(p)
-            return true
-        }
-        return false
+              let p = store.presentation(presentation), let made = splitting(slide: id, in: p, lines: lines, left: left) else { return false }
+        store.update(made)
+        return true
     }
 }

@@ -142,7 +142,6 @@ struct MediaThumb: View {
     var isLive: Bool
     var play: () -> Void
     @State private var hovering = false
-    @State private var stillReady = false
 
     /// Everything that has a picture gets a thumbnail. A sound has none.
     static func shows(_ kind: MediaKind) -> Bool { kind != .audio }
@@ -150,10 +149,10 @@ struct MediaThumb: View {
     var body: some View {
         let missing = MediaCheck.isMissing(media)
         CanvasFit(transparent: true) {
-            if missing || (media.kind == .video && !stillReady) {
+            if missing {
                 Color(white: 0.08)
             } else {
-                SlideMediaStill(media: media)
+                SlideMediaStill(media: media).environment(\.isThumbnail, true)
             }
         }
         .aspectRatio(16 / 9, contentMode: .fit)
@@ -175,11 +174,6 @@ struct MediaThumb: View {
         .onHover { hovering = $0 }
         .onTapGesture { play() }
         .help(missing ? "Missing file" : UIState.shared.simpleEditing ? "Swap or edit" : "Play")
-        .task(id: media.path) {
-            guard media.kind == .video, !missing else { return }
-            await StillFrames.shared.warm(media)
-            stillReady = true
-        }
     }
 }
 

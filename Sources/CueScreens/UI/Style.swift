@@ -196,6 +196,8 @@ final class UIState {
     }
     private var currentPresentation: UUID? {
         didSet {
+            // Its pictures are read before any of its slides is clicked.
+            if presentationID != oldValue { PicturesAhead.shared.open(Store.shared.presentation(presentationID)) }
             // Full editing retains its original close-without-saving behaviour.
             if let h = Store.shared.heldSlides, h.presentation != presentationID { Store.shared.dropHeldSlides() }
             // A panel open on a service item closes when the window moves to another presentation.
@@ -204,6 +206,7 @@ final class UIState {
                 itemPanel = nil
             }
             Live.shared.focusPresentationID = presentationID
+            if presentationID != oldValue { ServicePictures.shared.changed() }
             // Keep the playlist spot honest when a song is opened some other way.
             if let id = presentationID, let i = itemIndex,
                Live.shared.itemIndex(of: id, in: playlistID, near: i) != i {
@@ -221,7 +224,7 @@ final class UIState {
     private var currentPlaylist: UUID? {
         didSet {
             Live.shared.focusPlaylistID = playlistID
-            if playlistID != oldValue { itemPanel = nil }
+            if playlistID != oldValue { itemPanel = nil; ServicePictures.shared.changed() }
         }
     }
     private var currentItem: Int? { didSet { Live.shared.focusItemIndex = currentItem } }

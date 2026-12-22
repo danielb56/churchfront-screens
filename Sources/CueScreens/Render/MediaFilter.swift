@@ -58,12 +58,13 @@ enum MediaFilter {
         return apply(src, a, into: size, pointScale: pointScale).composited(over: CIImage(color: .clear).cropped(to: frame))
     }
 
-    /// A video composition that applies `a` to every frame at `renderSize`,
-    /// or nil when the picture is unchanged (the player then draws the file
-    /// as is, which is cheaper).
-    static func composition(for asset: AVAsset, _ a: MediaAdjust?, renderSize: CGSize = canvasSize) -> AVVideoComposition? {
+    /// A video composition that applies `a` to every frame at `renderSize`. `designSize` is the frame the
+    /// adjustment was made in, in canvas points: the whole canvas, or a placed video's own box. Its offsets,
+    /// blur and Custom size are measured in it, as a still's are. Nil when the picture is unchanged (the player
+    /// then draws the file as is, which is cheaper).
+    static func composition(for asset: AVAsset, _ a: MediaAdjust?, renderSize: CGSize = canvasSize, designSize: CGSize = canvasSize) -> AVVideoComposition? {
         guard let a, a.changesPicture else { return nil }
-        let scale = renderSize.width / canvasSize.width
+        let scale = renderSize.width / max(1, designSize.width)
         let comp = AVMutableVideoComposition(asset: asset) { request in
             let out = videoFrame(request.sourceImage, a, into: renderSize, pointScale: scale)
             request.finish(with: out, context: nil)
@@ -78,23 +79,42 @@ enum MediaFilter {
     }
 }
 
-/// Adjusted stills, cached by file, adjustment and size.
+/// Adjusted stills, cached by file, picture adjustment and size.
 @MainActor
 final class AdjustedImages {
     static let shared = AdjustedImages()
     private struct Key: Hashable { var path: String; var adjust: MediaAdjust; var w: Int; var h: Int }
     private lazy var software = CIContext(options: [.useSoftwareRenderer: true, .cacheIntermediates: false])
-    private var cache: [Key: NSImage] = [:]
+    private var cache = PictureCache<Key>(megabytes: PictureCache<Key>.share(one: 32, least: 256, most: 1024))
+    /// How much the cache holds, for the self-test.
+    var cachedBytes: Int { cache.bytes }
+    var cachedCount: Int { cache.count }
+    func trim() { cache.trim(to: cache.limit / 4); lastSource = nil }
+    func drop(_ paths: Set<String>) { cache.drop { paths.contains($0.path) }; lastSource = nil }
 
-    func image(_ m: MediaRef, size: CGSize, scale: CGFloat) -> NSImage? {
+    /// The original last drawn from. A drag draws one picture many times over, and most of that was handing the
+    /// graphics chip the whole original again each time.
+    private var lastSource: (picture: CGImage, image: CIImage)?
+    private func source(_ picture: NSImage?) -> CIImage? {
+        guard let cg = picture?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        if let last = lastSource, last.picture === cg { return last.image }
+        let image = CIImage(cgImage: cg)
+        lastSource = (cg, image)
+        return image
+    }
+
+    /// `passing`: a size or adjustment on its way to another, while something is dragged. It is drawn but not
+    /// kept, so a drag never fills the cache with pictures nothing will ask for again.
+    func image(_ m: MediaRef, size: CGSize, scale: CGFloat, passing: Bool = false) -> NSImage? {
         let px = CGSize(width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
-        let key = Key(path: m.path, adjust: m.adjust ?? MediaAdjust(), w: Int(px.width), h: Int(px.height))
-        if let i = cache[key] { return i }
+        let key = Key(path: m.path, adjust: (m.adjust ?? MediaAdjust()).pictureOnly, w: Int(px.width), h: Int(px.height))
+        if let i = cache.image(key) { return i }
         let source: CIImage?
         switch m.kind {
-        case .image: source = ImageCache.shared.image(m.path).flatMap { $0.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map { CIImage(cgImage: $0) }
-        case .video: source = StillFrames.shared.image(for: m)
-            .flatMap { $0.cgImage(forProposedRect: nil, context: nil, hints: nil) }.map { CIImage(cgImage: $0) }
+        // A thumbnail is made from the small picture, so it never needs the full one.
+        case .image where !passing && px.width <= 640 && px.height <= 640: source = self.source(SmallPictures.shared.image(m.path))
+        case .image: source = self.source(ImageCache.shared.image(m.path))
+        case .video: source = self.source(StillFrames.shared.image(for: m))
         default: source = nil
         }
         guard let source else { return nil }
@@ -115,8 +135,7 @@ final class AdjustedImages {
         let rect = CGRect(origin: .zero, size: px)
         guard let cg = MediaFilter.context.createCGImage(out, from: rect) ?? software.createCGImage(out, from: rect) ?? drawStill() else { return nil }
         let img = NSImage(cgImage: cg, size: size)
-        if cache.count > 200 { cache.removeAll() }
-        cache[key] = img
+        if !passing { cache.keep(img, drawn: cg, for: key) }
         return img
     }
 }

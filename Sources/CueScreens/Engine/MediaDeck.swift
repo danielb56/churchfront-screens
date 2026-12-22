@@ -161,19 +161,32 @@ final class ElementPlayers {
         var media: MediaRef
         init(_ m: MediaRef) { media = m }
     }
-    private var entries: [String: Entry] = [:]
+    private var entries: [Key: Entry] = [:]
 
-    /// A key per file and look, so two boxes showing the same video share it.
-    private func key(_ m: MediaRef) -> String { m.path + "|" + String((m.adjust ?? MediaAdjust()).hashValue) }
+    /// A video in a box of a size, in canvas points.
+    struct Placed: Equatable {
+        var media: MediaRef
+        var size: CGSize
+    }
 
-    func retain(_ m: MediaRef, size: CGSize) -> Entry {
-        let k = key(m)
+    /// A key per file and look, so two boxes showing the same video share it. An adjusted video is drawn for
+    /// its box's size, so only boxes of one size share that.
+    private struct Key: Hashable { var path: String; var adjust: MediaAdjust; var w = 0; var h = 0 }
+    private func key(_ p: Placed) -> Key {
+        var k = Key(path: p.media.path, adjust: p.media.adjust ?? MediaAdjust())
+        if k.adjust.changesPicture { k.w = Int(p.size.width.rounded()); k.h = Int(p.size.height.rounded()) }
+        return k
+    }
+
+    func retain(_ p: Placed) -> Entry {
+        let k = key(p), m = p.media, size = p.size
         if let e = entries[k] { e.users += 1; return e }
         let e = Entry(m)
         // A soft-looped file that loops from its start plays its soft-looped copy.
         let asset = AVURLAsset(url: SoftLoop.shared.url(for: m))
         let item = AVPlayerItem(asset: asset)
-        item.videoComposition = MediaFilter.composition(for: asset, m.adjust, renderSize: CGSize(width: max(16, size.width), height: max(16, size.height)))
+        item.videoComposition = MediaFilter.composition(for: asset, m.adjust, renderSize: CGSize(width: max(16, size.width), height: max(16, size.height)),
+                                                         designSize: size)
         if let out = m.adjust?.outPoint { item.forwardPlaybackEndTime = CMTime(seconds: out, preferredTimescale: 600) }
         e.feed.attach(to: item)
         e.player.replaceCurrentItem(with: item)
@@ -193,8 +206,8 @@ final class ElementPlayers {
         return e
     }
 
-    func release(_ m: MediaRef) {
-        let k = key(m)
+    func release(_ p: Placed) {
+        let k = key(p)
         guard let e = entries[k] else { return }
         e.users -= 1
         guard e.users <= 0 else { return }
@@ -209,5 +222,5 @@ final class ElementPlayers {
     }
 
     /// The feed of a placed video already playing, for the video outputs.
-    func feed(_ m: MediaRef) -> VideoFeed? { entries[key(m)]?.feed }
+    func feed(_ p: Placed) -> VideoFeed? { entries[key(p)]?.feed }
 }

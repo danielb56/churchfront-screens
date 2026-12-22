@@ -104,7 +104,11 @@ struct LowerThird: Codable, Hashable, Identifiable {
 
     /// The words split into the two lines.
     func lines(_ words: String) -> (String, String) {
-        let all = words.split(separator: "\n", omittingEmptySubsequences: true).map { $0.trimmingCharacters(in: .whitespaces) }
+        // Split on any newline (including \r\n grapheme clusters), trim whitespace, then drop empty lines
+        // so trailing blank lines do not become the last line.
+        let all = words.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
         guard split != .none, all.count > 1 else { return (all.joined(separator: "\n"), "") }
         if split == .lastLine { return (all.dropLast().joined(separator: " "), all[all.count - 1]) }
         return (all[0], all.dropFirst().joined(separator: "\n"))

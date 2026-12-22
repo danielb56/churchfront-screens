@@ -98,8 +98,9 @@ struct LowerThirdView: View {
                 }
                 VStack(alignment: textAlign, spacing: design.lineGap) {
                     // Each line keeps its own alignment (line 2 used to follow line 1).
-                    line(l1, design.line1).frame(maxWidth: .infinity, alignment: Self.edge(design.line1.hAlign))
-                    if !l2.isEmpty { line(l2, design.line2).frame(maxWidth: .infinity, alignment: Self.edge(design.line2.hAlign)) }
+                    // maxLines applies to the first line only; the second line keeps its limit of 3.
+                    line(l1, design.line1, maxLines: design.maxLines).frame(maxWidth: .infinity, alignment: Self.edge(design.line1.hAlign))
+                    if !l2.isEmpty { line(l2, design.line2, maxLines: 3).frame(maxWidth: .infinity, alignment: Self.edge(design.line2.hAlign)) }
                 }
                 .frame(maxWidth: .infinity, alignment: Alignment(horizontal: textAlign, vertical: .center))
             }
@@ -114,9 +115,9 @@ struct LowerThirdView: View {
 
     static func edge(_ h: HAlign) -> Alignment { h == .center ? .center : (h == .trailing ? .trailing : .leading) }
 
-    private func line(_ s: String, _ style: TextStyle) -> some View {
+    private func line(_ s: String, _ style: TextStyle, maxLines: Int) -> some View {
         var st = style
         if st.animation == nil { st.animation = design.textBuild }
-        return StyledText(text: s, style: st).lineLimit(style.shrinkToFit ? max(1, design.maxLines) : nil)
+        return StyledText(text: s, style: st).lineLimit(style.shrinkToFit ? max(1, maxLines) : nil)
     }
 }

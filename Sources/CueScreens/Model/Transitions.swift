@@ -214,5 +214,45 @@ struct MediaAdjust: Codable, Hashable {
             || abs(brightness) > 0.001 || abs(contrast - 1) > 0.001 || abs(saturation - 1) > 0.001 || blur > 0.05
     }
 
+    /// Only what changes how a frame looks. Trim, speed, volume and the end action are put back to the usual, and
+    /// so is a Custom size that isn't in use, so two that draw the same picture are equal.
+    var pictureOnly: MediaAdjust {
+        var a = self
+        let usual = MediaAdjust()
+        a.inPoint = usual.inPoint; a.outPoint = usual.outPoint; a.speed = usual.speed; a.volume = usual.volume; a.end = usual.end
+        if scaling != .custom { a.width = usual.width; a.height = usual.height }
+        return a
+    }
+
     var isPlain: Bool { !changesPicture && inPoint < 0.01 && outPoint == nil && abs(speed - 1) < 0.001 && abs(volume - 1) < 0.001 && end == nil }
+
+    /// Allowed custom width and height ranges for a frame size (20 up to 2x the frame, always valid even for tiny frames).
+    static func sizeRange(for frame: CGSize) -> (width: ClosedRange<Double>, height: ClosedRange<Double>) {
+        func axis(_ extent: CGFloat) -> ClosedRange<Double> {
+            let low = 20.0
+            let raw = Double(extent) * 2
+            let high = raw.isFinite ? max(low, raw) : low
+            return low...high
+        }
+        return (axis(frame.width), axis(frame.height))
+    }
+
+    /// Clamps width and height independently to `sizeRange(for: frame)`.
+    static func clampedSize(_ size: CGSize, for frame: CGSize) -> CGSize {
+        let r = sizeRange(for: frame)
+        let w = size.width.isFinite ? min(r.width.upperBound, max(r.width.lowerBound, Double(size.width))) : r.width.lowerBound
+        let h = size.height.isFinite ? min(r.height.upperBound, max(r.height.lowerBound, Double(size.height))) : r.height.lowerBound
+        return CGSize(width: w, height: h)
+    }
+
+    /// Fits a size inside `sizeRange(for: frame)` keeping its shape when scaling down,
+    /// while ensuring each side is at least the minimum (20) for extreme shapes.
+    static func fittedSize(_ size: CGSize, for frame: CGSize) -> CGSize {
+        let r = sizeRange(for: frame)
+        let w = size.width.isFinite ? Double(size.width) : r.width.lowerBound
+        let h = size.height.isFinite ? Double(size.height) : r.height.lowerBound
+        let scale = min(1, r.width.upperBound / max(1, w), r.height.upperBound / max(1, h))
+        let scaled = scale < 1 ? CGSize(width: (w * scale).rounded(), height: (h * scale).rounded()) : CGSize(width: w, height: h)
+        return clampedSize(scaled, for: frame)
+    }
 }
