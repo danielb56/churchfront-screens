@@ -113,6 +113,25 @@ struct OverlaySnapshot: Equatable {
         return texts.contains { TextTokens.ticks($0) }
     }
 
+    /// True when drawing it again would give the picture drawn at `at`: nothing ticks, everything that moves had
+    /// stopped by then, and every picture it uses was there to draw (one on a drive that was away isn't lost).
+    @MainActor func isSettled(at: Date) -> Bool {
+        !ticks && (movingUntil ?? .distantPast) <= at && picturesReady
+    }
+
+    /// Whether every picture and video still it draws can be read.
+    @MainActor private var picturesReady: Bool {
+        let slides = [slide, leaving, announcement].compactMap { $0 }
+        let elements = slides.flatMap(\.slide.elements) + props.flatMap(\.elements)
+        let media = slides.compactMap(\.theme.media) + elements.compactMap { e -> MediaRef? in
+            if case .media(let m)? = e.source { return m }
+            return e.kind == .media ? e.media : nil
+        }
+        let paths = elements.compactMap(\.imagePath) + slides.compactMap { $0.lowerThird?.logoPath }
+        return paths.allSatisfy { ImageCache.shared.image($0) != nil }
+            && media.allSatisfy { ($0.kind != .image && $0.kind != .video) || StagePicture.image($0) != nil }
+    }
+
     /// When words on it stop moving: nil when nothing builds, distantFuture for a continued motion.
     var movingUntil: Date? {
         var until: Date? = nil
@@ -289,11 +308,16 @@ struct OverlayMediaView: View {
 @MainActor
 final class StillFrames {
     static let shared = StillFrames()
-    private var cache: [String: NSImage] = [:]
+    private var cache = PictureCache<String>(megabytes: 256)
     private var failed: Set<String> = []
 
+    func trim() { cache.trim(to: cache.limit / 4) }
+    func drop(_ paths: Set<String>) { cache.drop(paths.contains) }
+    /// Its still has been read, or can't be.
+    func settled(_ m: MediaRef) -> Bool { cache.image(m.path) != nil || failed.contains(m.path) }
+
     func image(for m: MediaRef) -> NSImage? {
-        if let i = cache[m.path] { return i }
+        if let i = cache.image(m.path) { return i }
         if failed.contains(m.path) { return nil }
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: m.url))
         gen.appliesPreferredTrackTransform = true
@@ -304,7 +328,7 @@ final class StillFrames {
             return nil
         }
         let img = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-        cache[m.path] = img
+        cache.keep(img, drawn: cg, for: m.path)
         return img
     }
 
@@ -312,7 +336,7 @@ final class StillFrames {
     /// service's videos (which can be gigabytes, on a file server or a cloud drive) don't hold the window
     /// while each file is opened.
     func warm(_ m: MediaRef) async {
-        guard m.kind == .video, cache[m.path] == nil, !failed.contains(m.path) else { return }
+        guard m.kind == .video, cache.image(m.path) == nil, !failed.contains(m.path) else { return }
         let url = m.url
         let frame = await Task.detached(priority: .utility) { () -> CGImage? in
             let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
@@ -322,7 +346,7 @@ final class StillFrames {
                 ?? (try? gen.copyCGImage(at: .zero, actualTime: nil))
         }.value
         if let frame {
-            cache[m.path] = NSImage(cgImage: frame, size: NSSize(width: frame.width, height: frame.height))
+            cache.keep(NSImage(cgImage: frame, size: NSSize(width: frame.width, height: frame.height)), drawn: frame, for: m.path)
         } else {
             failed.insert(m.path)
         }
@@ -335,6 +359,29 @@ final class StillFrames {
 struct OverlayStage: View {
     var layoutID: UUID?
     @State private var store = Store.shared
+
+    /// Whether a stage screen shows something that changes on its own, so it must be drawn once a second: a clock,
+    /// a timer, the playback position, another screen, or a slide with moving words or a picture still to be read.
+    /// Anything else on it is drawn again when it changes.
+    @MainActor static func ticks(_ screen: ScreenConfig?) -> Bool {
+        let store = Store.shared, live = Live.shared
+        let layout = store.stageLayout(store.stageLayoutID(for: screen)) ?? store.show.stageLayouts.first ?? Defaults.stageLayout()
+        func ticks(_ ps: PlaySlide?) -> Bool {
+            guard let ps, let p = live.presentation(for: live.slide) else { return false }
+            var shown = OverlaySnapshot(defaultTheme: store.defaultTheme)
+            shown.slide = ShownSlide(slide: ps.slide, theme: store.theme(for: p))
+            let needsPicture = ps.slide.media.map { ($0.kind == .image || $0.kind == .video) && StagePicture.image($0) == nil } ?? false
+            return needsPicture || !shown.isSettled(at: Date())
+        }
+        return layout.items.contains { item in
+            switch item.kind {
+            case .clock, .timer, .videoCountdown, .playback, .screen: true
+            case .currentSlide: ticks(live.currentSlide)
+            case .nextSlide: ticks(live.nextSlide)
+            case .currentText, .nextText, .notes, .stageMessage, .groupName, .nextGroup, .playlistItem: false
+            }
+        }
+    }
 
     var body: some View {
         let layout = store.stageLayout(layoutID) ?? store.show.stageLayouts.first ?? Defaults.stageLayout()

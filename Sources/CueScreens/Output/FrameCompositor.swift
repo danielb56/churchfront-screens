@@ -79,7 +79,12 @@ final class FrameCompositor: @unchecked Sendable {
     private var generation = 0
     private var sentGeneration = -1                // the generation of the last frame delivered (compositor queue)
     private var sentAt: CFTimeInterval = 0
+    /// The last frame, kept while nothing on this screen moves (compositor queue). The same picture is then handed
+    /// out again instead of being drawn again: sinks only read a frame, and one that is held is never reused.
+    private var stillFrame: CVPixelBuffer?
     private(set) var skippedFrames = 0             // for the self-test
+    private(set) var repeatedFrames = 0            // for the self-test
+    @MainActor fileprivate(set) var overlaysDrawn = 0   // for the self-test
 
     @MainActor private var renderer: OverlayRenderer?
 
@@ -230,7 +235,7 @@ final class FrameCompositor: @unchecked Sendable {
         renderer = nil
         timer?.cancel()
         timer = nil
-        queue.sync {}
+        queue.sync { stillFrame = nil }
     }
 
     /// Renders the overlay now, on the main actor, without the timer.
@@ -244,15 +249,19 @@ final class FrameCompositor: @unchecked Sendable {
         lock.lock()
         let targets = sinks
         let gen = generation
-        // Every sink only needs a still picture now and then, and nothing on this screen moves (no video, no
-        // camera, no transition part way): the frame would be the last one again, so skip rendering and sending it.
+        // Nothing on this screen moves (no video, no camera, no transition part way), so the frame is the last
+        // one again: hand that out rather than draw it. When every sink only needs a still picture now and then,
+        // it isn't sent either. A frame drawn part way through a change is never the one kept.
         let every = targets.isEmpty ? nil : targets.map(\.repeatStillEvery).reduce(Double?.some(.infinity)) { a, b in
             guard let a, let b else { return nil }; return min(a, b)
         }
-        let still = every != nil && gen == sentGeneration && now - sentAt < every! && isStill(at: now)
+        let still = isStill(at: now)
         lock.unlock()
-        if still { skippedFrames &+= 1; return }
-        guard let buffer = renderFrame(hostTime: now) else { return }
+        let kept = still && gen == sentGeneration ? stillFrame : nil
+        if kept != nil, let every, now - sentAt < every { skippedFrames &+= 1; return }
+        guard let buffer = kept ?? renderFrame(hostTime: now) else { return }
+        if kept != nil { repeatedFrames &+= 1 }
+        stillFrame = still ? buffer : nil
         sentGeneration = gen; sentAt = now
         for s in targets { s.deliver(buffer) }
     }
@@ -312,8 +321,8 @@ final class FrameCompositor: @unchecked Sendable {
     }
 
     /// Hands every sink clear frames now, after `stop`, so a receiver that keeps the last picture it was sent
-    /// isn't left showing words when this output closes.
-    @MainActor func flushClear(frames: Int = 2) {
+    /// isn't left showing words when this output closes. Takes about a tenth of a second, on any thread.
+    func flushClear(frames: Int = 2) {
         showOnly(nil)
         lock.lock(); let targets = sinks; lock.unlock()
         queue.sync {
@@ -469,9 +478,12 @@ final class FrameCompositor: @unchecked Sendable {
                 let src = CIImage(cvPixelBuffer: pb)
                 let e = src.extent
                 guard e.width > 0, e.height > 0 else { continue }
+                // Fills its box and is cropped to it, as the screens draw it. (An adjusted video is already the box's shape.)
+                let s = max(v.rect.width / e.width, v.rect.height / e.height)
                 img = src.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
-                    .transformed(by: CGAffineTransform(scaleX: v.rect.width / e.width, y: v.rect.height / e.height))
-                    .transformed(by: CGAffineTransform(translationX: v.rect.minX, y: v.rect.minY))
+                    .transformed(by: CGAffineTransform(scaleX: s, y: s))
+                    .transformed(by: CGAffineTransform(translationX: v.rect.midX - e.width * s / 2, y: v.rect.midY - e.height * s / 2))
+                    .cropped(to: v.rect)
                     .composited(over: img)
             }
             return overlay.composited(over: img)
@@ -546,8 +558,11 @@ private final class OverlayRenderer {
     /// Draws 30 times a second while words build or keep moving.
     private var buildTimer: Timer?
     private var movingUntil: Date?
-    /// A clock or timer token is showing: redraw once a second, as stage screens do.
+    /// Something showing changes on its own (a clock, a timer): redraw once a second.
     private var ticks = false
+    /// The words and overlays last drawn for a presentation screen, and when. A redraw for something else (an edit
+    /// to another song, a new thumbnail) uses them again rather than hold the main thread to draw the same picture.
+    private var lastOverlay: (snapshot: OverlaySnapshot, scale: CGFloat, image: CIImage, at: Date)?
 
     init(compositor: FrameCompositor) {
         self.compositor = compositor
@@ -559,7 +574,7 @@ private final class OverlayRenderer {
         // Common modes, so stage clocks keep ticking while a menu is open.
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.running, self.isStage || self.ticks else { return }
+                guard let self, self.running, self.ticks else { return }
                 self.render(transition: 0)
             }
         }
@@ -578,10 +593,11 @@ private final class OverlayRenderer {
         held = []
         for m in heldFeeds { FillFeeds.shared.release(m) }
         heldFeeds = []
+        lastOverlay = nil
     }
 
     /// Videos placed on the slides showing, kept playing for this output.
-    private var held: [MediaRef] = []
+    private var held: [ElementPlayers.Placed] = []
     private var heldFeeds: [MediaRef] = []
     private var lastSlideKey: AnyHashable?
     private var lastAnnounceKey: AnyHashable?
@@ -654,13 +670,19 @@ private final class OverlayRenderer {
         let snapshot = isStage ? nil : OverlaySnapshot.take(screenID: c.screenID)
         let scale = r.width / canvasSize.width
         var overlay = CIImage.empty()
-        if isStage || snapshot?.isEmpty == false {
+        if let snapshot, let last = lastOverlay, last.scale == scale, last.snapshot == snapshot, snapshot.isSettled(at: last.at) {
+            overlay = last.image
+        } else if isStage || snapshot?.isEmpty == false {
+            lastOverlay = nil
+            c.overlaysDrawn += 1
+            let drawnAt = Date()
             let content: AnyView = isStage
                 ? AnyView(CompositeOverlay(screenID: c.screenID, includeMedia: false).frame(width: canvasSize.width, height: canvasSize.height)
-                            .environment(\.buildNow, Date()).environment(\.screenContext, c.screenID))
-                : AnyView(SnapshotOverlay(snapshot: snapshot!).environment(\.buildNow, Date()).environment(\.screenContext, c.screenID))
+                            .environment(\.buildNow, drawnAt).environment(\.screenContext, c.screenID))
+                : AnyView(SnapshotOverlay(snapshot: snapshot!).environment(\.buildNow, drawnAt).environment(\.screenContext, c.screenID))
             if let cg = Self.draw(content, scale: scale) {
                 overlay = c.overlayImage(cg)
+                if let snapshot { lastOverlay = (snapshot, scale, overlay, drawnAt) }
             }
         }
 
@@ -718,13 +740,14 @@ private final class OverlayRenderer {
             if look.layers.contains(.slide), look.themeID == nil, let ps = live.currentSlide { placed += Self.videos(ps.slide) }
             if look.layers.contains(.announcements), let ps = live.playSlide(live.announcement) { placed += Self.videos(ps.slide) }
         }
-        let newHeld = placed.map(\.0)
-        for (m, b) in placed { _ = ElementPlayers.shared.retain(m, size: CGSize(width: b.w, height: b.h)) }
-        for m in held { ElementPlayers.shared.release(m) }
+        let newHeld = placed.map { ElementPlayers.Placed(media: $0, size: CGSize(width: $1.w, height: $1.h)) }
+        for p in newHeld { _ = ElementPlayers.shared.retain(p) }
+        for p in held { ElementPlayers.shared.release(p) }
         held = newHeld
         let s = r.width / canvasSize.width
-        let feeds: [FrameCompositor.PlacedFeed] = placed.compactMap { m, b in
-            ElementPlayers.shared.feed(m).map {
+        let feeds: [FrameCompositor.PlacedFeed] = zip(newHeld, placed).compactMap { p, video in
+            let b = video.1
+            return ElementPlayers.shared.feed(p).map {
                 FrameCompositor.PlacedFeed(feed: $0, rect: CGRect(x: r.minX + b.x * s, y: r.minY + (canvasSize.height - b.y - b.h) * s,
                                                                   width: b.w * s, height: b.h * s))
             }
@@ -754,7 +777,7 @@ private final class OverlayRenderer {
         for m in heldFeeds { FillFeeds.shared.release(m) }
         heldFeeds = fillFeeds
         keepDrawingWhileMoving(snapshot?.movingUntil)
-        ticks = snapshot?.ticks ?? false
+        ticks = isStage ? OverlayStage.ticks(screen) : snapshot?.ticks ?? false
 
         // A redraw for a clock or a text build cuts only what didn't change: a change it happens to catch first
         // still gets its transition.

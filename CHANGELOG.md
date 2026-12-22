@@ -6,6 +6,15 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 ## Unreleased
 
 ### Added
+- Scripture Wave: a screen can show only the live Bible slide, as the Wave bar over a clear picture, for OBS or a
+  switcher to lay over a camera. It has a lower third and a left panel layout, sizes the words in five steps by the
+  length of the whole verse, and can aim for a number of lines before it makes them smaller.
+- Pictures and videos have a Custom size, with width and height set apart by dragging a corner in the media editor or
+  with sliders.
+- Lower thirds can take their second line from the last line of the words, such as a scripture reference, and set how
+  many lines the first may use.
+- The assistant can set a Custom media size (`adjust_media` width and height) and a Scripture Wave screen's layout and
+  lines (`set_screen` wave_layout and wave_lines), and reads them back in `get_show`.
 - The Save and Revert buttons wrap onto a second line in a narrow slide panel.
 - Simple editing keeps slide navigation keys away from the live show, and can fill an empty slot with scripture.
 - Fewer redraws while waiting in Show. Whole-second clocks refresh once per second.
@@ -24,6 +33,11 @@ All notable changes to Churchfront Screens are recorded here. The format follows
   around it. A click on it plays the item. A video's still frame is read off the main thread.
 
 ### Changed
+- Every NDI output with alpha now sends colour that isn't multiplied by the alpha, as NDI defines it. Soft edges no
+  longer come out dark in a receiver that follows NDI. A receiver set to treat the source as premultiplied needs that
+  setting turned off. NDI outputs without alpha say so, which lets NDI send them faster.
+- Dragging a corner of a picture or video on a slide keeps its shape; dragging a side stretches it.
+- NDI outputs are named "Churchfront Screens <name>" in the source again; a renamed build names them for itself.
 - The operator windows and phone remote use the HSHW OLED black theme. Slides keep their own colours and typefaces.
 - The library now looks up presentations by ID through an index, avoiding repeated scans of large libraries.
 - A scripture slide's reference line ("John 3:16 KJV") is drawn small in the bottom left corner, clear of the verse,
@@ -32,6 +46,33 @@ All notable changes to Churchfront Screens are recorded here. The format follows
   themselves are stored as they were. A lower third keeps the reference with the verse.
 
 ### Fixed
+- The Mac and its displays stay awake while an output is on, media or music plays, or the app is streaming or recording.
+  Before, words over a still picture could leave the screens to dim and turn off in the middle of a service.
+- A presentation file that can't be read is reported and never saved over by a new one of the same name. A damaged
+  show.json that can't be moved aside is no longer saved over.
+- Pictures are read off the main thread: the open presentation's and the next slide's ahead of time, and thumbnails in the
+  background, so a large picture that has been read ahead no longer holds the window the first time it is shown. Photos
+  far larger than any screen take no more memory than two 4K pictures. How many are kept ready follows the Mac's memory.
+- Moving to another service lets go of the last one's pictures a few seconds later. Pictures both use stay, and so does
+  anything still live.
+- When the Mac is nearly out of memory the app lets go of pictures it isn't showing, and says so in the activity log.
+- Quitting closes NDI outputs first and sends clear frames for Scripture Wave, so a receiver isn't left holding a verse.
+- The assistant changing or deleting a screen no longer closes and reopens every full screen output.
+- Resizing a picture on a slide no longer uses over a gigabyte. Kept pictures are limited by the memory they take.
+- A video placed on a slide is drawn at its Custom size, position and blur, as its still is, and again when its box changes.
+  A video that isn't the shape of its box fills it on the video outputs, as on the screens, rather than being squashed.
+- Scripture Wave keeps the reference out of the verse for any translation name, such as "NIV-UK" or one of several words.
+- Splitting a long verse follows the layout it is shown in, and splitting a piece again keeps every piece one size.
+- Scripture Wave's check in Screen Setup runs when something it reads changes, not on every redraw.
+- A still picture is handed to outputs, recordings and streams again instead of being drawn for every frame, and one that
+  had just faded in is sent finished.
+- Editing one song no longer redraws the words on every output, a Scripture Wave verse change draws only its words, and a
+  stage screen is redrawn each second only when it shows something that moves.
+- Hiding or removing a Scripture Wave output no longer holds the window while it closes.
+- A blank line after a lower third's words no longer empties its second line.
+- The media editor's size handle stays in reach, stops at the sliders' limit, and its preview plays at the chosen speed.
+- The assistant's Scripture Wave background is limited to 25% to 100% solid, as documented.
+- The Live page's preview is no longer redrawn four times a second while streaming or recording.
 - Idle sound meters no longer ask Show mode to rebuild every output preview twenty times a second.
   During playback the meter bars update independently of the previews, device menus and track lists.
 - Editing words on the canvas keeps the slide's own wrapping, sizing, colours and effects visible while typing.

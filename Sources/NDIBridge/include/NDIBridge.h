@@ -21,6 +21,6 @@ void ndi_recv_release(void *recv, void *frame);
 void ndi_recv_close(void *recv);
 
 void *ndi_send_open(const char *name);
-void ndi_send_frame(void *send, const uint8_t *bgra, int width, int height, int stride, int fps_n, int fps_d);
+void ndi_send_frame(void *send, const uint8_t *bgra, int width, int height, int stride, int fps_n, int fps_d, bool alpha);
 void ndi_send_close(void *send);
 #endif

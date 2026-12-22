@@ -62,7 +62,12 @@ struct ScriptureWaveLayout {
     /// How tall a block of words is at a size, as the bar would wrap it.
     static func verseHeight(of text: String, percent: Int) -> Double {
         let size = verseSize * Double(percent) / 100
-        return Double(breakLines(text, size: size).count) * size * lineSpacing
+        return Double(breakLines(text, size: size, balanced: false).count) * size * lineSpacing
+    }
+
+    /// How many lines the bar wraps words to at a size, without evening them out.
+    static func lineCount(_ text: String, percent: Int) -> Int {
+        breakLines(text, size: verseSize * Double(percent) / 100, balanced: false).count
     }
 
     static func verseFont(_ size: Double) -> CTFont { ScriptureWaveFonts.font("Manrope", size: size, weight: 660) }
@@ -79,8 +84,8 @@ struct ScriptureWaveLayout {
     /// The words wrapped to the verse's width. Line breaks in the slide are kept. A paragraph of two to six
     /// lines is evened out, as the design's balanced wrapping does: of every way to break it into that many
     /// lines, the one whose lines are closest to one length is used, so the last line isn't left with a word or
-    /// two. Longer paragraphs fill each line in turn.
-    static func breakLines(_ text: String, size: Double, verseWidth: Double = ScriptureWaveLayout.verseWidth) -> [CTLine] {
+    /// two. Longer paragraphs fill each line in turn, as all do when not `balanced`; the number of lines is the same.
+    static func breakLines(_ text: String, size: Double, verseWidth: Double = ScriptureWaveLayout.verseWidth, balanced: Bool = true) -> [CTLine] {
         let font = verseFont(size)
         var out: [CTLine] = []
         for raw in text.components(separatedBy: .newlines) {
@@ -113,7 +118,7 @@ struct ScriptureWaveLayout {
             var breaks: [Int] = [0]                   // the piece each line starts with
             for i in 1..<max(1, pieces.count) where width(breaks[breaks.count - 1], i) > verseWidth { breaks.append(i) }
             let count = breaks.count
-            if count >= 2, count <= 6 {
+            if balanced, count >= 2, count <= 6 {
                 let n = pieces.count, far = Double.greatestFiniteMagnitude
                 // best[l][j]: the least unevenness with the first j pieces on l lines.
                 var best = Array(repeating: Array(repeating: far, count: n + 1), count: count + 1)
@@ -178,24 +183,71 @@ enum ScriptureWaveRenderer {
 
     /// The picture at `scale` (1 is 1920 by 1080), clear wherever the bar isn't.
     static func image(_ content: ScriptureWave.Content, scale: CGFloat) -> CGImage? {
+        guard let ctx = canvas(scale) else { return nil }
+        let layout = ScriptureWaveLayout(content)
+        if layout.fits {
+            // The kept sheet's pixels are copied in as they are, then the words go on top, so the picture is the
+            // same to the last pixel as one drawn from the start.
+            if let sheet = sheet(layout, scale: scale), let from = sheet.data, let to = ctx.data, sheet.bytesPerRow == ctx.bytesPerRow {
+                memcpy(to, from, ctx.bytesPerRow * ctx.height)
+            } else {
+                drawSheet(layout, in: ctx)
+            }
+            drawWords(layout, in: ctx)
+        }
+        return ctx.makeImage()
+    }
+
+    /// A clear bitmap at `scale`, set to the picture's own coordinates: from the top left, y running down.
+    private static func canvas(_ scale: CGFloat) -> CGContext? {
         let w = Int((ScriptureWaveLayout.frame.width * scale).rounded()), h = Int((ScriptureWaveLayout.frame.height * scale).rounded())
         guard w > 0, h > 0,
               let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
         ctx.clear(CGRect(x: 0, y: 0, width: w, height: h))
-        // The picture's own coordinates: from the top left, y running down.
         ctx.translateBy(x: 0, y: CGFloat(h))
         ctx.scaleBy(x: scale, y: -scale)
-        draw(content, in: ctx)
-        return ctx.makeImage()
+        return ctx
+    }
+
+    /// The bar, its wave and the logo are the same for every verse that needs a bar of that size, and are most of
+    /// the work of a picture, so the last few are kept drawn. A verse change then only draws its words.
+    private struct SheetKey: Equatable { var left: Bool, opacity: Double, plate: CGRect, scale: CGFloat }
+    private static let sheetLock = NSLock()
+    private static var sheets: [(key: SheetKey, picture: CGContext)] = []
+    private static let sheetsKept = 4
+
+    private static func sheet(_ layout: ScriptureWaveLayout, scale: CGFloat) -> CGContext? {
+        let key = SheetKey(left: layout.content.left, opacity: layout.content.opacity, plate: layout.plate, scale: scale)
+        sheetLock.lock(); defer { sheetLock.unlock() }
+        if let i = sheets.firstIndex(where: { $0.key == key }) {
+            let hit = sheets.remove(at: i)
+            sheets.append(hit)
+            return hit.picture
+        }
+        guard let ctx = canvas(scale) else { return nil }
+        drawSheet(layout, in: ctx)
+        ctx.flush()
+        sheets.append((key, ctx))
+        if sheets.count > sheetsKept { sheets.removeFirst() }
+        return ctx
     }
 
     /// Draws into a context already set to the picture's coordinates (1920 by 1080 from the top left, y down).
     static func draw(_ content: ScriptureWave.Content, in ctx: CGContext) {
         let layout = ScriptureWaveLayout(content)
         guard layout.fits else { return }
+        drawSheet(layout, in: ctx)
+        drawWords(layout, in: ctx)
+    }
+
+    /// Where the reference and the logo sit: along the left panel's top, or down the whole bar.
+    private static func header(_ layout: ScriptureWaveLayout) -> CGRect {
         let p = layout.plate
-        ctx.saveGState()
+        return layout.content.left ? CGRect(x: p.minX, y: p.minY, width: p.width, height: 182) : p
+    }
+
+    private static func quality(_ ctx: CGContext) {
         ctx.setShouldAntialias(true)
         ctx.setAllowsAntialiasing(true)
         ctx.interpolationQuality = .high
@@ -203,7 +255,13 @@ enum ScriptureWaveRenderer {
         // In a picture with transparency it stays shades of grey, so no coloured edges go into the key.
         ctx.setAllowsFontSmoothing(true)
         ctx.setShouldSmoothFonts(true)
+    }
 
+    /// Everything but the words. Nothing here may depend on the reading itself.
+    private static func drawSheet(_ layout: ScriptureWaveLayout, in ctx: CGContext) {
+        let content = layout.content, p = layout.plate, header = header(layout)
+        ctx.saveGState()
+        quality(ctx)
         // The background, the wave and the rule are one sheet, faded together.
         ctx.saveGState()
         ctx.setAlpha(content.opacity)
@@ -216,7 +274,6 @@ enum ScriptureWaveRenderer {
         ctx.saveGState()
         ctx.addPath(rounded); ctx.clip()
         background(ctx, in: p)
-        let header = content.left ? CGRect(x: p.minX, y: p.minY, width: p.width, height: 182) : p
         if content.left {
             ctx.saveGState()
             ctx.clip(to: header)
@@ -225,24 +282,30 @@ enum ScriptureWaveRenderer {
             ctx.setFillColor(rgb(0xdceafe, 0.32))
             ctx.fill(CGRect(x: p.minX, y: header.maxY, width: p.width, height: 2))
         } else {
-        wave(ctx, in: p)
-        ctx.setFillColor(rgb(0xdceafe, Double(0x47) / 255))
-        ctx.fill(CGRect(x: p.minX + ScriptureWaveLayout.columnWidth - ScriptureWaveLayout.ruleWidth, y: p.midY - ScriptureWaveLayout.ruleHeight / 2,
-                        width: ScriptureWaveLayout.ruleWidth, height: ScriptureWaveLayout.ruleHeight))
+            wave(ctx, in: p)
+            ctx.setFillColor(rgb(0xdceafe, Double(0x47) / 255))
+            ctx.fill(CGRect(x: p.minX + ScriptureWaveLayout.columnWidth - ScriptureWaveLayout.ruleWidth, y: p.midY - ScriptureWaveLayout.ruleHeight / 2,
+                            width: ScriptureWaveLayout.ruleWidth, height: ScriptureWaveLayout.ruleHeight))
         }
         ctx.restoreGState()
         ctx.endTransparencyLayer()
         ctx.restoreGState()
+        logo(in: header, ctx: ctx)
+        ctx.restoreGState()
+    }
 
+    private static func drawWords(_ layout: ScriptureWaveLayout, in ctx: CGContext) {
+        let content = layout.content
+        ctx.saveGState()
+        quality(ctx)
         // The lettering and the logo stay at full strength, each with a soft dark edge so they read over
         // whatever shows through. A fainter sheet gets a heavier edge.
         let faint = content.opacity <= 0.3
         let edges: [(x: Double, y: Double, blur: Double, alpha: Double)] = faint
             ? [(0, 0, 12, Double(0xbb) / 255), (0, 0, 3, 1), (0, 2, 5, 1)]
             : [(0, 0, 2, Double(0x88) / 255), (0, 2, 5, Double(0xbb) / 255)]
-        reference(content.reading, in: header, ctx: ctx, edges: edges)
+        reference(content.reading, in: header(layout), ctx: ctx, edges: edges)
         verse(layout, ctx: ctx, edges: edges)
-        logo(in: header, ctx: ctx)
         ctx.restoreGState()
     }
 
@@ -409,8 +472,11 @@ enum ScriptureWaveRenderer {
 }
 
 /// The Wave bar on the 1920 by 1080 canvas, for previews and on-screen windows. Clear when there is no content.
-struct ScriptureWaveView: View {
+/// Equatable, so an edit elsewhere in the library doesn't draw the same bar again.
+struct ScriptureWaveView: View, Equatable {
     var content: ScriptureWave.Content?
+
+    static func == (a: Self, b: Self) -> Bool { a.content == b.content }
 
     var body: some View {
         Canvas(opaque: false, rendersAsynchronously: false) { ctx, size in
@@ -435,6 +501,6 @@ struct ScriptureWaveScreen: View {
         // Read here so a change to the live slide or its words redraws the bar.
         let _ = live.slide
         let _ = store.presentations
-        ScriptureWaveView(content: state?.content)
+        ScriptureWaveView(content: state?.content).equatable()
     }
 }

@@ -81,7 +81,7 @@ struct MediaEditorSheet: View {
                 if isVideo {
                     PlayerView(player: preview.player)
                 } else if let img = AdjustedImages.shared.image(MediaRef(path: media.path, kind: media.kind, adjust: draft),
-                                                                size: frameSize, scale: min(1, 700 / frameSize.width)) {
+                                                                size: frameSize, scale: min(1, 700 / frameSize.width), passing: true) {
                     Image(nsImage: img).resizable()
                 }
             }
@@ -91,7 +91,7 @@ struct MediaEditorSheet: View {
                 draft.offsetX = (dragStart?.x ?? 0) + v.translation.width / scale
                 draft.offsetY = (dragStart?.y ?? 0) + v.translation.height / scale
             }.onEnded { _ in dragStart = nil })
-            .overlay(alignment: .topLeading) { sizeFrame(scale: scale) }
+            .overlay(alignment: .topLeading) { sizeFrame(scale: scale, previewSize: geo.size) }
         }
         .aspectRatio(aspect, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: Signal.rSM))
@@ -101,11 +101,14 @@ struct MediaEditorSheet: View {
     /// The picture's outline with a corner to drag, shown for every fit so there is always a box to size it by.
     /// Dragging the corner switches to Custom from the size shown. Width and height change apart (no ratio
     /// kept); the picture stays centered on its position, so the corner grows it both ways.
-    private func sizeFrame(scale: CGFloat) -> some View {
+    private func sizeFrame(scale: CGFloat, previewSize: CGSize) -> some View {
         let z = max(0.05, draft.zoom)
         let shown = shownSize()
         let w = shown.width * z * scale, h = shown.height * z * scale
         let cx = (frameSize.width / 2 + draft.offsetX) * scale, cy = (frameSize.height / 2 + draft.offsetY) * scale
+        // Clamp only the handle's drawn position so the 14 pt circle stays reachable inside the preview.
+        let hx = min(max(0, previewSize.width - 14), max(0, cx + w / 2 - 7))
+        let hy = min(max(0, previewSize.height - 14), max(0, cy + h / 2 - 7))
         return ZStack(alignment: .topLeading) {
             Rectangle().strokeBorder(Signal.accent, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 .frame(width: max(1, w), height: max(1, h))
@@ -113,15 +116,23 @@ struct MediaEditorSheet: View {
                 .allowsHitTesting(false)
             Circle().fill(Signal.accent).frame(width: 14, height: 14)
                 .overlay(Circle().stroke(.white, lineWidth: 1.5))
-                .offset(x: cx + w / 2 - 7, y: cy + h / 2 - 7)
+                .offset(x: hx, y: hy)
                 .highPriorityGesture(DragGesture().onChanged { v in
                     if sizeStart == nil {
-                        if draft.scaling != .custom { draft.width = shown.width; draft.height = shown.height; draft.scaling = .custom }
+                        if draft.scaling != .custom {
+                            let start = MediaAdjust.fittedSize(shown, for: frameSize)
+                            draft.width = start.width
+                            draft.height = start.height
+                            draft.scaling = .custom
+                        }
                         sizeStart = CGSize(width: draft.width, height: draft.height)
                     }
                     let s0 = sizeStart ?? CGSize(width: draft.width, height: draft.height)
-                    draft.width = max(20, (s0.width + 2 * v.translation.width / (scale * z)).rounded())
-                    draft.height = max(20, (s0.height + 2 * v.translation.height / (scale * z)).rounded())
+                    let rw = (s0.width + 2 * v.translation.width / (scale * z)).rounded()
+                    let rh = (s0.height + 2 * v.translation.height / (scale * z)).rounded()
+                    let clamped = MediaAdjust.clampedSize(CGSize(width: rw, height: rh), for: frameSize)
+                    draft.width = clamped.width
+                    draft.height = clamped.height
                 }.onEnded { _ in sizeStart = nil })
                 .help("Drag to set the width and height")
         }
@@ -162,6 +173,7 @@ struct MediaEditorSheet: View {
             HStack(spacing: 10) {
                 Button { preview.toggle() } label: { Image(systemName: preview.playing ? "pause.fill" : "play.fill") }
                     .buttonStyle(.plain).frame(width: 20)
+                    .help(preview.playing ? "Pause the preview" : "Play the preview")
                 Slider(value: Binding(get: { preview.time }, set: { preview.seek($0) }), in: 0...max(0.1, preview.duration))
                 Text(time(preview.time) + " / " + time(preview.duration)).font(Signal.mono(11)).foregroundStyle(Signal.inkMuted)
             }
@@ -186,15 +198,20 @@ struct MediaEditorSheet: View {
             Caps("Picture")
             Picker("", selection: Binding(get: { draft.scaling }, set: { v in
                 // Custom starts from the picture's own shape fitted to the screen, then changes freely.
-                if v == .custom && draft.scaling != .custom { let s = fittedSize(); draft.width = s.width; draft.height = s.height }
+                if v == .custom && draft.scaling != .custom {
+                    let s = MediaAdjust.fittedSize(fittedSize(), for: frameSize)
+                    draft.width = s.width
+                    draft.height = s.height
+                }
                 draft.scaling = v
             })) {
                 ForEach(MediaAdjust.Scaling.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden()
             if draft.scaling == .custom {
-                row("Width", $draft.width, 20...frameSize.width * 2, "%.0f")
-                row("Height", $draft.height, 20...frameSize.height * 2, "%.0f")
+                let limits = MediaAdjust.sizeRange(for: frameSize)
+                row("Width", $draft.width, limits.width, "%.0f")
+                row("Height", $draft.height, limits.height, "%.0f")
                 Text("Drag the round corner on the picture to set its width and height apart.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
             }
             row("Zoom", $draft.zoom, 0.5...4, "%.2f×")
@@ -265,12 +282,14 @@ final class PreviewPlayer {
     private(set) var naturalSize: CGSize? = nil
     @ObservationIgnored private var observer: Any?
     @ObservationIgnored private var asset: AVURLAsset?
+    @ObservationIgnored private var speed: Double = 1
 
     func load(_ m: MediaRef, _ a: MediaAdjust, size: CGSize) {
         let asset = AVURLAsset(url: m.url)
         self.asset = asset
+        speed = a.speed
         let item = AVPlayerItem(asset: asset)
-        item.videoComposition = MediaFilter.composition(for: asset, a, renderSize: Self.previewSize(size))
+        item.videoComposition = MediaFilter.composition(for: asset, a, renderSize: Self.previewSize(size), designSize: size)
         player.replaceCurrentItem(with: item)
         player.isMuted = true
         Task { @MainActor in
@@ -300,11 +319,12 @@ final class PreviewPlayer {
     func update(_ a: MediaAdjust, size: CGSize) {
         guard let asset, let item = player.currentItem else { return }
         // A composition with nothing to do still has to be cleared, or the old look stays.
-        item.videoComposition = MediaFilter.composition(for: asset, a.changesPicture ? a : nil, renderSize: Self.previewSize(size))
-        player.rate = playing ? Float(a.speed) : 0
+        item.videoComposition = MediaFilter.composition(for: asset, a.changesPicture ? a : nil, renderSize: Self.previewSize(size), designSize: size)
+        speed = a.speed
+        player.rate = playing ? Float(speed) : 0
     }
 
-    func toggle() { if player.rate != 0 { player.pause() } else { player.play() } }
+    func toggle() { if player.rate != 0 { player.pause() } else { player.rate = Float(speed) } }
     func seek(_ t: Double) { player.seek(to: CMTime(seconds: t, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero); time = t }
     func stop() {
         player.pause()

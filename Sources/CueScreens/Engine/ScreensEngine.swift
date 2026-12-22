@@ -163,10 +163,17 @@ final class ScreensEngine: NSObject, NSApplicationDelegate {
         return false
     }
 
-    func applicationWillTerminate(_ note: Notification) {
+    /// Closes every output and removes the socket. Both `applicationWillTerminate` and the `quit`
+    /// request call it because `exit(0)` skips AppKit termination callbacks; each step is safe to repeat.
+    private func shutdown() {
+        NDIOutputs.shared.closeAll()
         DeckLinkOutputs.shared.closeAll()
         LightsShareOutputs.shared.closeAll()
         unlink(EnginePaths.socket)
+    }
+
+    func applicationWillTerminate(_ note: Notification) {
+        shutdown()
     }
 
     private func openApp(reason: String) {
@@ -227,7 +234,11 @@ final class ScreensEngine: NSObject, NSApplicationDelegate {
                 let w = out.withUnsafeBytes { write(c, $0.baseAddress!, out.count) }
                 if w < 0 { return }
                 if req["op"] as? String == "quit" {
-                    DispatchQueue.main.async { engineLog("asked to stop"); exit(0) }
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated { ScreensEngine.shared.shutdown() }
+                        engineLog("asked to stop")
+                        exit(0)
+                    }
                 }
             }
         }

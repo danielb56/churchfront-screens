@@ -316,6 +316,7 @@ struct ElementView: View {
     var useThemeBox: Bool = true
     /// On a live screen a placed video plays; in thumbnails it is a still.
     var live: Bool = false
+    @Environment(\.isThumbnail) private var isThumbnail
 
     var body: some View {
         let box = (useThemeBox && element.kind == .text && element.box == .safe) ? theme.textBox : element.box
@@ -353,7 +354,11 @@ struct ElementView: View {
                         .frame(width: box.w, height: box.h, alignment: style.frameAlignment)
                 }
             case .image:
-                if let path = element.imagePath, let img = ImageCache.shared.image(path) {
+                if let path = element.imagePath, isThumbnail {
+                    ThumbnailPicture(media: MediaRef(path: path, kind: .image)) {
+                        if let img = SmallPictures.shared.image(path) { Image(nsImage: img).resizable().aspectRatio(contentMode: .fit) }
+                    }
+                } else if let path = element.imagePath, let img = ImageCache.shared.image(path) {
                     Image(nsImage: img).resizable().aspectRatio(contentMode: .fit)
                 }
             case .shape:
@@ -526,7 +531,13 @@ struct SlideCanvas: View {
 /// The media a slide fires, as a still, filling the canvas.
 struct SlideMediaStill: View {
     var media: MediaRef
+    @Environment(\.isThumbnail) private var isThumbnail
+
     var body: some View {
+        if isThumbnail, media.kind == .image || media.kind == .video { ThumbnailPicture(media: media) { still } } else { still }
+    }
+
+    @ViewBuilder private var still: some View {
         switch media.kind {
         case .image, .video:
             if let img = AdjustedImages.shared.image(media, size: canvasSize, scale: 0.25) {
@@ -544,18 +555,36 @@ struct SlideMediaStill: View {
     }
 }
 
+private struct ResizingMediaKey: EnvironmentKey { static let defaultValue: UUID? = nil }
+
+extension EnvironmentValues {
+    /// The placed picture or video being resized: it is drawn smaller and not kept until the drag ends.
+    var resizingMedia: UUID? {
+        get { self[ResizingMediaKey.self] }
+        set { self[ResizingMediaKey.self] = newValue }
+    }
+}
+
 /// A picture or video placed on a slide, in its box.
 struct PlacedMediaView: View {
     var media: MediaRef
     var size: CGSize
     var live: Bool
+    @Environment(\.resizingMedia) private var resizingMedia
+    @Environment(\.isThumbnail) private var isThumbnail
 
     var body: some View {
         switch media.kind {
         case .video where live:
             PlacedVideo(media: media, size: size).frame(width: size.width, height: size.height)
+        case .image where isThumbnail, .video where isThumbnail:
+            ThumbnailPicture(media: media) {
+                if let img = AdjustedImages.shared.image(media, size: size, scale: 0.25) { Image(nsImage: img).resizable() }
+            }
+            .frame(width: size.width, height: size.height)
         case .image, .video:
-            if let img = AdjustedImages.shared.image(media, size: size, scale: 1.5) {
+            let resizing = resizingMedia == media.id
+            if let img = AdjustedImages.shared.image(media, size: size, scale: resizing ? 0.75 : 1.5, passing: resizing) {
                 Image(nsImage: img).resizable().frame(width: size.width, height: size.height)
             }
         case .color:
@@ -571,22 +600,23 @@ struct PlacedVideo: NSViewRepresentable {
     var media: MediaRef
     var size: CGSize
 
-    final class Coordinator { var held: MediaRef? }
+    final class Coordinator { var held: ElementPlayers.Placed? }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> PlayerNSView {
-        let v = PlayerNSView()
-        v.playerLayer.videoGravity = .resize            // the composition has already fitted it
-        v.playerLayer.player = ElementPlayers.shared.retain(media, size: size).player
-        context.coordinator.held = media
+        let v = PlayerNSView()                          // fills the box: an adjusted video is already the box's shape
+        let placed = ElementPlayers.Placed(media: media, size: size)
+        v.playerLayer.player = ElementPlayers.shared.retain(placed).player
+        context.coordinator.held = placed
         return v
     }
 
     func updateNSView(_ v: PlayerNSView, context: Context) {
-        guard context.coordinator.held != media else { return }
+        let placed = ElementPlayers.Placed(media: media, size: size)
+        guard context.coordinator.held != placed else { return }
+        v.playerLayer.player = ElementPlayers.shared.retain(placed).player
         if let old = context.coordinator.held { ElementPlayers.shared.release(old) }
-        v.playerLayer.player = ElementPlayers.shared.retain(media, size: size).player
-        context.coordinator.held = media
+        context.coordinator.held = placed
     }
 
     static func dismantleNSView(_ v: PlayerNSView, coordinator: Coordinator) {
@@ -596,19 +626,6 @@ struct PlacedVideo: NSViewRepresentable {
 }
 
 // MARK: - Media
-
-final class ImageCache {
-    static let shared = ImageCache()
-    private var cache: [String: NSImage] = [:]
-    private let lock = NSLock()
-    func image(_ path: String) -> NSImage? {
-        lock.lock(); defer { lock.unlock() }
-        if let i = cache[path] { return i }
-        guard let i = NSImage(contentsOfFile: path) else { return nil }
-        cache[path] = i
-        return i
-    }
-}
 
 final class PlayerNSView: NSView {
     let playerLayer = AVPlayerLayer()
@@ -712,9 +729,12 @@ struct LoopVideo: NSViewRepresentable {
 struct MediaLayerView: View {
     var media: MediaRef
     var usesLivePlayer = true
+    @Environment(\.isThumbnail) private var isThumbnail
 
     var body: some View {
         switch media.kind {
+        case .image where isThumbnail:
+            SlideMediaStill(media: media)
         case .image:
             if media.adjust?.changesPicture == true, let img = AdjustedImages.shared.image(media, size: canvasSize, scale: 1.5) {
                 Image(nsImage: img).resizable().frame(width: canvasSize.width, height: canvasSize.height)
@@ -753,10 +773,10 @@ final class Thumbnails {
     static let shared = Thumbnails()
     private var cache: [String: NSImage] = [:]
     func image(for m: MediaRef) -> NSImage? {
+        if m.kind == .image { return ImageCache.shared.image(m.path) }
         if let i = cache[m.path] { return i }
         var out: NSImage?
         switch m.kind {
-        case .image: out = ImageCache.shared.image(m.path)
         case .video:
             let gen = AVAssetImageGenerator(asset: AVURLAsset(url: m.url))
             gen.appliesPreferredTrackTransform = true

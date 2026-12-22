@@ -58,7 +58,11 @@ struct BroadcastLivePage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     PageHeader(eyebrow: "Stream", title: "Live", subtitle: subtitle) {
-                        Tally(state: b.streaming ? .program : .off, label: b.streaming ? "On air · \(elapsed(b.streamStarted))" : "Off air")
+                        if b.streaming {
+                            StreamTally(started: b.streamStarted)
+                        } else {
+                            Tally(state: .off, label: "Off air")
+                        }
                     }
                     if let s = b.streamScreen {
                         ScreenComposite(screenID: s.id)
@@ -102,7 +106,9 @@ struct BroadcastLivePage: View {
                 HStack(spacing: 8) {
                     stat("Bitrate", b.streaming ? String(format: "%.1f Mbps", b.outKbps / 1000) : "–", note: b.streaming ? "target \(b.bitrateKbps / 1000) Mbps" : "off air")
                     stat("Dropped", b.streaming ? "\(b.encoderDrops + b.framesDropped)" : "–", note: "frames")
-                    stat("Recording", b.recording ? elapsed(b.recordStarted) : "–", note: b.recording ? "to Movies" : "off")
+                    stat("Recording", note: b.recording ? "to Movies" : "off") {
+                        if b.recording { ElapsedText(since: b.recordStarted) } else { Text("–") }
+                    }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel("Destinations")
@@ -171,9 +177,13 @@ struct BroadcastLivePage: View {
     }
 
     private func stat(_ label: String, _ value: String, note: String) -> some View {
+        stat(label, note: note) { Text(value) }
+    }
+
+    private func stat<Value: View>(_ label: String, note: String, @ViewBuilder value: () -> Value) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label.uppercased()).font(Signal.sans(9, .bold)).tracking(1.2).foregroundStyle(Signal.inkSubtle)
-            Text(value).font(Signal.mono(16)).lineLimit(1).minimumScaleFactor(0.7)
+            value().font(Signal.mono(16)).lineLimit(1).minimumScaleFactor(0.7)
             Text(note).font(Signal.sans(10)).foregroundStyle(Signal.inkSubtle).lineLimit(1)
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -183,11 +193,29 @@ struct BroadcastLivePage: View {
     private func goLive() {
         do { try b.startStreaming(); error = nil } catch { self.error = error.localizedDescription }
     }
+}
 
-    private func elapsed(_ t: Date?) -> String {
-        guard let t else { return "0:00" }
-        _ = live.now
-        return Live.format(seconds: Date().timeIntervalSince(t))
+/// The live broadcast tally pill with its ticking on-air duration. Reading `live.clockSecond` here keeps
+/// `BroadcastLivePage` and its preview from redrawing every second (or four times a second on `live.now`).
+private struct StreamTally: View {
+    var started: Date?
+    var live = Live.shared
+    var body: some View {
+        Tally(state: .program, label: "On air · \(ElapsedText.format(started, now: live.clockSecond))")
+    }
+}
+
+/// Elapsed duration text ticking from `live.clockSecond`, clamped so a whole-second clock behind the start
+/// time never prints "-0:00".
+struct ElapsedText: View {
+    var since: Date?
+    var live = Live.shared
+    var body: some View {
+        Text(Self.format(since, now: live.clockSecond))
+    }
+    static func format(_ start: Date?, now: Date) -> String {
+        guard let start else { return "0:00" }
+        return Live.format(seconds: max(0, now.timeIntervalSince(start)))
     }
 }
 

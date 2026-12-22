@@ -39,8 +39,9 @@ enum ScriptureReference {
 
     /// The verse and the reference of a slide's words, when the last line is the slide's own reference: the
     /// label followed by a translation's short name ("John 3:16 KJV"), or the label alone when it has a
-    /// verse in it ("John 3:16"). Nil for any other slide, so nothing but a scripture reference is moved.
-    static func split(_ text: String, label: String) -> (verse: String, reference: String)? {
+    /// verse in it ("John 3:16"). `translation` is the name the Bible recorded, which can be more than a word.
+    /// Nil for any other slide, so nothing but a scripture reference is moved.
+    static func split(_ text: String, label: String, translation: String? = nil) -> (verse: String, reference: String)? {
         let label = label.trimmingCharacters(in: .whitespaces)
         guard !label.isEmpty, label.contains(where: \.isNumber),
               let cut = text.lastIndex(of: "\n") else { return nil }
@@ -50,7 +51,7 @@ enum ScriptureReference {
             isReference = label.contains(":")
         } else if last.hasPrefix(label + " ") {
             let short = last.dropFirst(label.count + 1)
-            isReference = !short.isEmpty && short.count <= 12 && !short.contains(" ")
+            isReference = !short.isEmpty && (short.count <= 12 && !short.contains(" ") || String(short) == translation)
         } else {
             isReference = false
         }
@@ -78,7 +79,7 @@ enum ScriptureReference {
         let place = theme.reference ?? .bottomLeft
         guard place != .withVerse,
               let i = slide.elements.firstIndex(where: { $0.kind == .text && $0.box == .safe }),
-              let parts = split(slide.elements[i].text, label: slide.label) else { return slide.elements }
+              let parts = split(slide.elements[i].text, label: slide.label, translation: slide.scripture?.translation) else { return slide.elements }
         let main = slide.elements[i]
 
         var style = main.textStyle(theme.text)

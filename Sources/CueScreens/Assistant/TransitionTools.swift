@@ -36,18 +36,23 @@ enum TransitionTools {
                   "clear": ["type": "boolean", "description": "Remove the screen's, presentation's or slide's own transition"]],
                  ["layer"]),
             tool("adjust_media", """
-                Change how a picture or video is shown: scaling (fill, fit, stretch), zoom (1 is the \
-                fitted size), offset_x and offset_y in canvas points (1920 by 1080; right and down are \
-                positive), flips, brightness (-1 to 1, 0 is unchanged), contrast and saturation (1 is \
-                unchanged, saturation 0 is black and white), blur (points), and for video in and out \
-                (seconds), speed, volume (0 to 1), muted, and at_end (loop, hold, clear). Target media \
-                in the bin by name, the media a slide fires (presentation and slide), or a picture or \
-                video placed on a slide (presentation, slide and placed, 1 based). reset puts it back as it was.
+                Change how a picture or video is shown: scaling (fill, fit, stretch, or custom with \
+                width and height in canvas points before zoom), zoom (1 is the fitted size), offset_x \
+                and offset_y in canvas points (1920 by 1080; right and down are positive), flips, \
+                brightness (-1 to 1, 0 is unchanged), contrast and saturation (1 is unchanged, \
+                saturation 0 is black and white), blur (points), and for video in and out (seconds), \
+                speed, volume (0 to 1), muted, and at_end (loop, hold, clear). Target media in the bin \
+                by name, the media a slide fires (presentation and slide), or a picture or video \
+                placed on a slide (presentation, slide and placed, 1 based). Giving width or height \
+                without scaling switches to custom; choosing custom when it is not already custom \
+                needs both width and height. reset puts it back as it was.
                 """,
                  ["media": ["type": "string", "description": "A media bin item's name"],
                   "presentation": str, "slide": slide,
                   "placed": ["type": "integer", "description": "Which placed picture or video on the slide, 1 based"],
                   "scaling": ["type": "string", "enum": MediaAdjust.Scaling.allCases.map(\.rawValue)],
+                  "width": ["type": "number", "description": "Custom width in canvas points, before zoom"],
+                  "height": ["type": "number", "description": "Custom height in canvas points, before zoom"],
                   "zoom": num, "offset_x": num, "offset_y": num, "flip_h": bool, "flip_v": bool,
                   "brightness": num, "contrast": num, "saturation": num, "blur": num,
                   "in": num, "out": num, "speed": num, "volume": num, "muted": bool,
@@ -158,11 +163,30 @@ enum TransitionTools {
     // MARK: adjust_media
 
     static func adjust(_ input: [String: Any]) throws -> Outcome {
-        func apply(_ m: inout MediaRef) {
+        func apply(_ m: inout MediaRef, frame: CGSize) throws {
             if input["reset"] as? Bool == true { m.adjust = nil; return }
-            var a = m.adjust ?? MediaAdjust()
-            func d(_ k: String) -> Double? { (input[k] as? Double) ?? (input[k] as? Int).map(Double.init) }
-            if let v = (input["scaling"] as? String).flatMap(MediaAdjust.Scaling.init(rawValue:)) { a.scaling = v }
+            func d(_ k: String) -> Double? {
+                guard let v = (input[k] as? Double) ?? (input[k] as? Int).map(Double.init), v.isFinite else { return nil }
+                return v
+            }
+            let current = m.adjust ?? MediaAdjust()
+            let reqScaling = (input["scaling"] as? String).flatMap(MediaAdjust.Scaling.init(rawValue:))
+            let reqWidth = d("width")
+            let reqHeight = d("height")
+            let hasSize = reqWidth != nil || reqHeight != nil
+            if hasSize, let reqScaling, reqScaling != .custom {
+                throw ToolError(message: "width and height can only be used with scaling \"custom\".")
+            }
+            let targetScaling = reqScaling ?? (hasSize ? .custom : current.scaling)
+            if targetScaling == .custom && current.scaling != .custom && (reqWidth == nil || reqHeight == nil) {
+                throw ToolError(message: "Choosing custom scaling requires both width and height.")
+            }
+
+            var a = current
+            a.scaling = targetScaling
+            let clamped = MediaAdjust.clampedSize(CGSize(width: reqWidth ?? a.width, height: reqHeight ?? a.height), for: frame)
+            if reqWidth != nil { a.width = clamped.width }
+            if reqHeight != nil { a.height = clamped.height }
             if let v = d("zoom") { a.zoom = max(0.05, v) }
             if let v = d("offset_x") { a.offsetX = v }
             if let v = d("offset_y") { a.offsetY = v }
@@ -186,7 +210,7 @@ enum TransitionTools {
                 throw ToolError(message: "No media called \(name) in the bin.")
             }
             var m = store.show.media[i]
-            apply(&m)
+            try apply(&m, frame: canvasSize)
             store.editShow { $0.media[i] = m }
             return Outcome(text: "\(m.name): \(describe(m)).", summary: "Adjusted \(m.name)")
         }
@@ -200,12 +224,13 @@ enum TransitionTools {
             guard placed.indices.contains(n - 1), var m = s.elements[placed[n - 1]].media else {
                 throw ToolError(message: "That slide has \(placed.count) placed pictures or videos.")
             }
-            apply(&m)
+            let box = s.elements[placed[n - 1]].box
+            try apply(&m, frame: CGSize(width: box.w, height: box.h))
             s.elements[placed[n - 1]].media = m
             result = m
         } else {
             guard var m = s.media else { throw ToolError(message: "That slide fires no media. Use placed for a picture or video on the slide.") }
-            apply(&m)
+            try apply(&m, frame: canvasSize)
             s.media = m
             result = m
         }
@@ -217,7 +242,8 @@ enum TransitionTools {
     static func describe(_ m: MediaRef) -> String {
         guard let a = m.adjust else { return "as it is" + (m.muted ? ", muted" : "") }
         var parts: [String] = []
-        if a.scaling != .fill { parts.append(a.scaling.title.lowercased()) }
+        if a.scaling == .custom { parts.append("custom \(Int(a.width.rounded())) by \(Int(a.height.rounded()))") }
+        else if a.scaling != .fill { parts.append(a.scaling.title.lowercased()) }
         if abs(a.zoom - 1) > 0.001 { parts.append(String(format: "zoom %.2f", a.zoom)) }
         if abs(a.offsetX) > 0.5 || abs(a.offsetY) > 0.5 { parts.append("moved \(Int(a.offsetX)), \(Int(a.offsetY))") }
         if a.flipH { parts.append("flipped across") }

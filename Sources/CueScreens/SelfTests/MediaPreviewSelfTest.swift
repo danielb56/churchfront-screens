@@ -6,7 +6,7 @@ import SwiftUI
 /// Checks for the thumbnail a picture or video item has in a service's run sheet (`MediaThumb`).
 /// Part of the main regression suite (`BugfixSelfTest`).
 extension BugfixSelfTest {
-    static func mediaPreviews(_ check: (String, Bool) -> Void) {
+    static func mediaPreviews(_ check: (String, Bool) -> Void) async {
         // Everything with a picture has a thumbnail; a sound has none.
         check("mediaPreview.kinds", MediaThumb.shows(.image) && MediaThumb.shows(.video) && MediaThumb.shows(.color) && !MediaThumb.shows(.audio))
 
@@ -24,6 +24,7 @@ extension BugfixSelfTest {
             check("mediaPreview.picture", false)
             return
         }
+        await SmallPictures.shared.warm(media.path)            // read in the background, as the thumbnail does itself
         let renderer = ImageRenderer(content: MediaThumb(media: media, isLive: false) {}.frame(width: 320, height: 180))
         renderer.scale = 1
         let middle = renderer.cgImage.flatMap { cg -> NSColor? in

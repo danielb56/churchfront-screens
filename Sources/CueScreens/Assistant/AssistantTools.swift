@@ -114,6 +114,8 @@ enum AssistantTools {
                  ["name": str, "role": ["type": "string", "enum": ["audience", "stage"]], "output": str, "enabled": bool,
                   "content": ["type": "string", "enum": ["layers", "scripture_wave"], "description": "scripture_wave: the screen shows only the live Bible slide, as the Wave bar on a clear picture, for OBS or a switcher to lay over a camera (give it the output \"ndi Scripture Wave alpha\"). layers, the default: the layers of its look"],
                   "background_solid": ["type": "number", "description": "For scripture_wave: how solid the bar's background is, from 0.25 to 1 (0.75 unless set); the words and logo stay solid"],
+                  "wave_layout": ["type": "string", "enum": ["lower_third", "left_panel"], "description": "For scripture_wave: lower_third (default) or left_panel"],
+                  "wave_lines": ["type": "integer", "description": "For scripture_wave: lines before shrinking, 0 for automatic (2 to 6 for lower_third, 6 to 10 for left_panel)"],
                   "width": ["type": "integer", "description": "The screen's size in pixels (default 1920 by 1080), such as 2064 by 1032 for a 2:1 LED wall"],
                   "height": ["type": "integer"],
                   "group": ["type": "array", "description": "Send this screen across several Blackmagic outputs (an LED wall fed by two or more): each part is a region of the screen in its pixels from the top left, sent at its own size in the top left corner of that output's signal. Give parts, or outputs alone to split the screen into equal slices across. [] clears it.", "items": ["type": "object", "properties": ["output": ["type": "integer", "description": "Blackmagic output number from get_show"], "x": ["type": "integer"], "y": ["type": "integer"], "w": ["type": "integer"], "h": ["type": "integer"], "mode": ["type": "string", "description": "Such as 1080p5994 (the default)"]], "required": ["output"]]],
@@ -874,7 +876,32 @@ enum AssistantTools {
         }
         if let e = input["enabled"] as? Bool { s.enabled = e }
         if let c = input["content"] as? String { s.content = c == "scripture_wave" ? .scriptureWave : nil }
-        if let o = (input["background_solid"] as? NSNumber)?.doubleValue { s.plateOpacity = min(1, max(0.05, o)) }
+        if let o = (input["background_solid"] as? NSNumber)?.doubleValue { s.plateOpacity = min(1, max(0.25, o)) }
+        if let raw = input["wave_layout"] {
+            guard let layout = raw as? String, layout == "lower_third" || layout == "left_panel" else {
+                return Outcome(text: "wave_layout must be lower_third or left_panel.", isError: true)
+            }
+            s.waveLeft = layout == "left_panel" ? true : nil
+        }
+        if let raw = input["wave_lines"] {
+            let isLeft = s.waveLeft == true
+            let layoutName = isLeft ? "left_panel" : "lower_third"
+            let range = isLeft ? 6...10 : 2...6
+            let error = Outcome(text: "wave_lines for \(layoutName) must be 0 (automatic) or \(range.lowerBound) to \(range.upperBound).", isError: true)
+            let lines: Int
+            if let n = raw as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() {
+                return error
+            } else if let n = raw as? Int {
+                lines = n
+            } else if let n = raw as? Double, let exact = Int(exactly: n) {
+                lines = exact
+            } else {
+                return error
+            }
+            guard lines == 0 || range.contains(lines) else { return error }
+            let stored = lines == 0 ? nil : lines
+            if isLeft { s.waveSideLines = stored } else { s.waveLines = stored }
+        }
         if let w = (input["width"] as? NSNumber)?.intValue, (16...16384).contains(w) { s.width = w }
         if let h = (input["height"] as? NSNumber)?.intValue, (16...16384).contains(h) { s.height = h }
         if let g = input["group"] as? [[String: Any]] {
@@ -1189,6 +1216,8 @@ enum AssistantTools {
                 if sc.content == .scriptureWave {
                     d["content"] = "scripture_wave"
                     d["background_solid"] = ScriptureWave.opacity(of: sc)
+                    d["wave_layout"] = sc.waveLeft == true ? "left_panel" : "lower_third"
+                    d["wave_lines"] = (sc.waveLeft == true ? sc.waveSideLines : sc.waveLines) ?? 0
                     switch ScriptureWave.liveState(for: sc) {
                     case .show(let c): d["showing"] = c.reading.reference + (c.reading.translation.isEmpty ? "" : " " + c.reading.translation)
                     case .clear(let why): d["showing"] = "nothing: " + why

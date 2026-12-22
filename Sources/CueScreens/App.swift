@@ -9,8 +9,8 @@ enum Launch {
         let args = CommandLine.arguments
         AppFonts.register()
         if args.contains("--screens-guard") { runScreensGuard() }
-        if args.contains("--screens-engine") { ScreensEngine.run() }
         HSHWBrand.registerFonts()
+        if args.contains("--screens-engine") { ScreensEngine.run() }
         CueScreensApp.main()
     }
 }
@@ -79,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppLaunch.startServices()
             KeyControl.shared.install()
             Watchdog.shared.start()
+            StayAwake.shared.start()
+            LowMemory.watch()
             CameraFeed.prime()
             if !ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("CUESCREENS_") && $0.hasSuffix("TEST") }) {
                 Backups.shared.start()               // slides and settings, daily
@@ -153,6 +155,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ note: Notification) {
         Store.shared.saveNow()
         LibraryLock.release()                       // the next Mac opens it without a warning
+        // Close NDI first (sending clear frames for Scripture Wave) before quitting the engine, which can wait ~3 s.
+        MainActor.assumeIsolated { NDIOutputs.shared.closeAll() }
         // Quit stops the screens engine too; Relaunch leaves it holding the screens.
         MainActor.assumeIsolated { ScreensEngineLink.shared.quitAll() }
         MainActor.assumeIsolated { DeckLinkOutputs.shared.closeAll(); LightsShareOutputs.shared.closeAll() }

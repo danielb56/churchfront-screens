@@ -269,7 +269,7 @@ enum ObjectTools {
         }
         show[key] = list
         try commit(show, check: (key, id), patch: obj)
-        if kind == "screen" { OutputWindows.shared.sync(force: true) }
+        if kind == "screen" { OutputWindows.shared.sync() }
         let saved = ((try dict(store.show) as? [String: Any])?[key] as? [[String: Any]] ?? []).first { ($0["id"] as? String) == id } ?? [:]
         return .init(text: text(saved), summary: (added ? "Added \(kind) " : "Changed \(kind) ") + label(saved))
     }
@@ -404,7 +404,7 @@ enum ObjectTools {
             show[groups] = held
         }
         try commit(show, check: nil)
-        if kind == "screen" { OutputWindows.shared.sync(force: true) }
+        if kind == "screen" { OutputWindows.shared.sync() }
         return .init(text: "Deleted.", summary: "Deleted \(kind) \(name)")
     }
 }

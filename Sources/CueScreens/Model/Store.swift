@@ -30,6 +30,8 @@ final class Store {
     @ObservationIgnored private var dirty = Set<UUID>()
     /// Each presentation's file name in Presentations, as it is on disk now.
     @ObservationIgnored private var fileNames: [UUID: String] = [:]
+    /// Files in Presentations that couldn't be read at launch, as they are on disk. Nothing is ever saved over them.
+    @ObservationIgnored private var unreadFiles = Set<String>()
     @ObservationIgnored private var showDirty = false
     @ObservationIgnored private var saveTimer: Timer?
 
@@ -104,9 +106,15 @@ final class Store {
             } catch {
                 // Never overwrite a file we could not read: move it aside first.
                 let aside = root.appendingPathComponent("show.unreadable-\(Int(Date().timeIntervalSince1970)).json")
-                try? fm.moveItem(at: showFile, to: aside)
                 show = Defaults.show()
-                showDirty = true
+                do {
+                    try fm.moveItem(at: showFile, to: aside)
+                    showDirty = true
+                    report("show.json is damaged. It was kept as \(aside.lastPathComponent), and the app started on defaults. Settings, Library and Backups has earlier copies.")
+                } catch {
+                    showFileLocked = true
+                    report("show.json is damaged and couldn't be moved aside (\(error.localizedDescription)). Running on defaults; it will not be saved over.")
+                }
             }
         } else {
             show = Defaults.show()
@@ -131,15 +139,21 @@ final class Store {
 
         var list: [Presentation] = []
         let files = (try? fm.contentsOfDirectory(at: presentationsDir, includingPropertiesForKeys: nil)) ?? []
+        unreadFiles = []
         for f in files where f.pathExtension == "json" {
-            if let raw = try? Data(contentsOf: f) {
-                let (data, moved) = remapMedia(raw)
-                if let p = try? dec.decode(Presentation.self, from: data) {
-                    list.append(p)
-                    fileNames[p.id] = f.lastPathComponent
-                    if moved { dirty.insert(p.id) }
-                }
+            do {
+                let (data, moved) = remapMedia(try Data(contentsOf: f))
+                let p = try dec.decode(Presentation.self, from: data)
+                list.append(p)
+                fileNames[p.id] = f.lastPathComponent
+                if moved { dirty.insert(p.id) }
+            } catch {
+                unreadFiles.insert(f.lastPathComponent.lowercased())
             }
+        }
+        if !unreadFiles.isEmpty {
+            report("\(unreadFiles.count == 1 ? "A presentation" : "\(unreadFiles.count) presentations") could not be read: \(unreadFiles.sorted().joined(separator: ", ")). "
+                   + "The files are kept as they are. Settings, Library and Backups has earlier copies.")
         }
         if list.isEmpty && showDirty && !showFileLocked && showMissing {
             // First launch: a starter library.
@@ -587,7 +601,7 @@ final class Store {
         while base.hasPrefix(".") { base.removeFirst() }
         if base.isEmpty { base = "Untitled" }
         if base.count > 120 { base = String(base.prefix(120)).trimmingCharacters(in: .whitespaces) }
-        let taken = Set(fileNames.filter { $0.key != p.id }.map { $0.value.lowercased() })
+        let taken = Set(fileNames.filter { $0.key != p.id }.map { $0.value.lowercased() }).union(unreadFiles)
         func candidate(_ n: Int) -> String { n == 1 ? "\(base).json" : "\(base) \(n).json" }
         if let mine = fileNames[p.id] {
             for n in 1...999 where candidate(n).lowercased() == mine.lowercased() && !taken.contains(mine.lowercased()) { return candidate(n) }
