@@ -46,6 +46,8 @@ All notable changes to Churchfront Screens are recorded here. The format follows
   themselves are stored as they were. A lower third keeps the reference with the verse.
 
 ### Fixed
+- Claude no longer opens the app by starting up or beginning a new chat. The connector (0.2.2) lists its tools from
+  the open app, the copy saved last time, or a copy packaged with it; only using a tool opens the app.
 - The Mac and its displays stay awake while an output is on, media or music plays, or the app is streaming or recording.
   Before, words over a still picture could leave the screens to dim and turn off in the middle of a service.
 - A presentation file that can't be read is reported and never saved over by a new one of the same name. A damaged
