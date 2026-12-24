@@ -445,6 +445,12 @@ struct SlideGrid: View {
         return cue.presentationID == p.id && cue.index == ps.index && sameItem(cue)
     }
 
+    /// Whether any of its slides is live, from this spot in the service.
+    private func isLive(_ p: Presentation) -> Bool {
+        guard let cue = p.kind == .announcement ? live.announcement : live.slide else { return false }
+        return cue.presentationID == p.id && sameItem(cue)
+    }
+
     /// In a playlist, only the spot that fired lights up when a song is in it twice.
     private func sameItem(_ cue: Live.Cue) -> Bool {
         guard let item, cue.playlistID == playlistID, let i = cue.itemIndex else { return true }
@@ -570,7 +576,8 @@ struct SlideGrid: View {
     }
 
     private func fullHeader(_ p: Presentation) -> some View {
-        let open = ui.openSettings.contains(p.id)
+        // In Show mode a song's header is its name, with Edit on the one that is live, for a word that is wrong.
+        let plain = ui.plainShow, open = !plain && ui.openSettings.contains(p.id)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 title(p)
@@ -579,7 +586,7 @@ struct SlideGrid: View {
                         .padding(.top, 13)
                 }
                 Spacer(minLength: 8)
-                Button {
+                if !plain { Button {
                     withAnimation(.easeOut(duration: 0.15)) {
                         if open { ui.openSettings.remove(p.id) } else { ui.openSettings.insert(p.id) }
                     }
@@ -593,7 +600,7 @@ struct SlideGrid: View {
                     .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(open ? Signal.accent.opacity(0.12) : Signal.surfaceRaised.opacity(0.6)))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).help(open ? "Hide settings" : "Show settings")
+                .buttonStyle(.plain).help(open ? "Hide settings" : "Show settings") }
                 if !ui.showMode, ui.gate(.editSlides) == .open {
                     // A new slide at the end (the grid's big New slide tile took a whole cell).
                     Button { ui.newSlideAfter = NewSlideRequest(presentationID: p.id, after: nil) } label: {
@@ -606,8 +613,10 @@ struct SlideGrid: View {
                     .buttonStyle(.plain)
                     .help("New slide")
                 }
-                PillButton(title: "Edit") { edit(p) }
-                    .help("Open in the editor")
+                if !plain || isLive(p) {
+                    PillButton(title: "Edit") { edit(p) }
+                        .help("Open in the editor")
+                }
             }
             .padding(.horizontal, 14).frame(height: 46)
             if open {

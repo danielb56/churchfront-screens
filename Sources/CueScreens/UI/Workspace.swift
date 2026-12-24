@@ -17,8 +17,8 @@ struct MainView: View {
         VStack(spacing: 0) {
             if ui.simpleEditing { EditToolbar() } else { Toolbar() }
             Hairline()
-            // What runs by itself, in reach everywhere but Engineer (which is only the I/O).
-            if !ui.simpleEditing && ui.mode != .engineer && !ui.customizingShow { ClockStrip() }
+            // What runs by itself, for a church that wants it: everywhere but Engineer (which is only the I/O).
+            if ui.clockBar && !ui.simpleEditing && ui.mode != .engineer && !ui.customizingShow { ClockStrip() }
             CustomizeShowBanner()
             if ui.mode == .engineer {
                 EngineerWorkspace()
@@ -140,7 +140,7 @@ struct Toolbar: View {
                     Hairline(vertical: true).frame(height: 16)
                     ModeSwitch()
                 }
-                if ui.mode == .operate { CustomizeShowButton() }
+                if ui.mode == .operate, !ui.plainShow { CustomizeShowButton() }
                 lookMenu(caption: fit.words).showGate(.lookMenu, compact: true)
             }
             .fixedSize()
@@ -148,9 +148,11 @@ struct Toolbar: View {
             transport(clearWords: fit.clearWords)
             Spacer(minLength: fit.words ? 16 : (fit == .tight ? 4 : 8))
             HStack(spacing: fit.gap) {
-                paneButtons
-                Hairline(vertical: true).frame(height: 16)
-                monitorsButton.showGate(.monitors, compact: true)
+                if !ui.plainShow {
+                    paneButtons
+                    Hairline(vertical: true).frame(height: 16)
+                    monitorsButton.showGate(.monitors, compact: true)
+                }
                 screensButton(word: fit.words).showGate(.screensButton, compact: true)
                 outputs(word: fit != .tight).showGate(.outputsSwitch, compact: true)
                 if fit.clock { ToolbarClock() }
@@ -187,7 +189,7 @@ struct Toolbar: View {
             paneButton("list.bullet.rectangle", on: ui.serviceVisible, help: "Service (Command Option 1)") { ui.serviceOff.toggle() }
             if ui.mode == .program {
                 paneButton("square.grid.2x2", on: ui.browserVisible && ui.bottom == .macros, help: "Macros") { ui.toggleBrowser(.macros) }
-                paneButton("clock", on: ui.browserVisible && ui.bottom == .clock, help: "By the clock") { ui.toggleBrowser(.clock) }
+                if ui.clockBar { paneButton("clock", on: ui.browserVisible && ui.bottom == .clock, help: "By the clock") { ui.toggleBrowser(.clock) } }
             }
             if ui.shows(.bottomDock) {
                 paneButton("photo.on.rectangle", on: ui.browserVisible && ui.bottom == .media, help: "Media (Command Option 2)") { ui.toggleBrowser(.media) }
@@ -667,7 +669,14 @@ struct ClearBar: View {
         var title: String, icon: String, key: String?, action: Action, on: Bool
     }
 
-    private var items: [Item] {
+    private var items: [Item] { Self.shown(all, extras: UIState.shared.showExtras) }
+
+    /// To logo always. Overlays and Messages only while one is up, unless every button is asked for.
+    static func shown(_ items: [Item], extras: Bool) -> [Item] {
+        items.filter { extras || $0.on || $0.action == .clearToLogo }
+    }
+
+    private var all: [Item] {
         [
             Item(title: "Overlays", icon: "square.on.square", key: "F4", action: .clear(.props), on: !live.props.isEmpty),
             Item(title: "Messages", icon: "text.bubble", key: "F5", action: .clear(.messages), on: live.message != nil),

@@ -124,7 +124,7 @@ extension BugfixSelfTest {
         let head = PlaylistItem(kind: .header("Message")), end = PlaylistItem(kind: .header("End"))
         let pl = Playlist(name: "Notes Test Service", items: [head, end])
         store.editShow { $0.playlists.append(pl) }
-        let made = try? NotesTools.run("make_notes", ["name": "Made Notes", "playlist": "notes test service", "after": "message", "slides": [
+        let made = try? NotesTools.make(["name": "Made Notes", "playlist": "notes test service", "after": "message", "slides": [
             ["heading": "Word (T100)", "points": ["- verbum: a word", "•  Second. More about it."]],
             ["heading": "Long", "points": points],
             ["heading": "Quote", "points": ["A line someone said"], "plain": true],
@@ -140,13 +140,28 @@ extension BugfixSelfTest {
         let count = store.presentations.count
         let bad = [["name": "x", "slides": [["heading": "", "points": ["a"]] as [String: Any]]], ["name": "x", "playlist": "No Such Service", "slides": [["heading": "A", "points": ["a"]] as [String: Any]]],
                    ["name": "x", "slides": [[String: Any]]()]] as [[String: Any]]
-        check("notes.toolRefuses", bad.allSatisfy { (try? NotesTools.run("make_notes", $0)) == nil } && store.presentations.count == count)
+        check("notes.toolRefuses", bad.allSatisfy { (try? NotesTools.make($0)) == nil } && store.presentations.count == count)
         if let set {
-            _ = try? NotesTools.run("make_notes", ["name": "Made Again", "presentation": set.id.uuidString, "slides": [["heading": "A", "points": ["b"]] as [String: Any]]])
+            _ = try? NotesTools.make(["name": "Made Again", "presentation": set.id.uuidString, "slides": [["heading": "A", "points": ["b"]] as [String: Any]]])
             check("notes.toolRedo", store.presentation(set.id)?.name == "Made Again" && store.presentation(set.id)?.groups.count == 1 && store.presentations.count == count)
             store.delete(set.id)
         }
-        check("notes.toolListed", AssistantTools.listed.contains { $0["name"] as? String == "make_notes" })
+        check("notes.toolListed", NotesTools.names.allSatisfy { n in AssistantTools.listed.contains { $0["name"] as? String == n } })
+        // Claude finds notes too long to read, and splits them when asked.
+        let point = Array(repeating: "word", count: 28).joined(separator: " ")
+        let wordy = Presentation(name: "Long Notes Test", kind: .message, groups: [SlideGroup(name: "A", color: .white, slides: [.text("Heading\n\n" + Array(repeating: "• " + point, count: 7).joined(separator: "\n\n"))])])
+        store.update(wordy)
+        store.editShow { $0.playlists = [Playlist(name: "Long Notes Service", items: [PlaylistItem(kind: .presentation(wordy.id))])] }
+        func checked(_ i: [String: Any]) async -> [String: Any]? {
+            guard let o = try? await NotesTools.run("check_notes", i) else { return nil }
+            return (try? JSONSerialization.jsonObject(with: Data(o.text.utf8))) as? [String: Any]
+        }
+        let before = await checked([:]), untouched = store.presentation(wordy.id)?.groups[0].slides.count
+        let wrong = await checked(["split": UUID().uuidString]), fixed = await checked(["split": "all"])
+        let listed = (before?["too_long"] as? [Any])?.count, left = (fixed?["too_long"] as? [Any])?.count, split = fixed?["split"] as? [String]
+        let slides = store.presentation(wordy.id)?.groups[0].slides.count ?? 0
+        check("notes.checkTool", listed == 1 && untouched == 1 && wrong == nil && split == ["Heading"] && left == 0 && slides > 1)
+        store.delete(wordy.id)
 
         store.delete(p.id)
         store.editShow { $0.playlists = keepPlaylists; $0.screens = keepScreens }
@@ -161,7 +176,7 @@ extension BugfixSelfTest {
         let ear = DistributedNotificationCenter.default().addObserver(forName: .init(NotesCue.name), object: nil, queue: .main) { n in
             told.append((n.userInfo ?? [:]).reduce(into: [:]) { if let k = $1.key as? String, let v = $1.value as? String { $0[k] = v } })
         }
-        func reply(_ state: String, _ enlarged: String) {
+        nonisolated func reply(_ state: String, _ enlarged: String) {
             DistributedNotificationCenter.default().postNotificationName(.init(NotesCue.name + ".follower"), object: nil, userInfo: ["state": state, "enlarged": enlarged], deliverImmediately: true)
         }
         follow.reset(); await wait(1) { told.last?["shot"] == "wide" }
@@ -181,14 +196,28 @@ extension BugfixSelfTest {
         check("follow.state", follow.state == .following && follow.enlarged == 2.4)
         reply("ready", "not a number"); await wait(1) { follow.state == .ready }
         check("follow.stateOdd", follow.state == .ready && follow.enlarged == 0)
+        // Claude's tool sets the same things, refuses what can't be, changes nothing then, and says how the follower is going.
+        let answering = DistributedNotificationCenter.default().addObserver(forName: .init(NotesCue.name), object: nil, queue: .main) { _ in reply("following", "2.00") }
+        func ask(_ i: [String: Any]) async -> [String: Any]? {
+            guard let o = try? await NotesTools.run("follow_speaker", i) else { return nil }
+            return (try? JSONSerialization.jsonObject(with: Data(o.text.utf8))) as? [String: Any]
+        }
+        let set = await ask(["shot": "full", "zoom": 1.2, "speed": 0.75])
+        check("follow.tool", set?["shot"] as? String == "full" && set?["zoom"] as? Double == 1.2 && follow.speed == 0.75
+              && (set?["follower"] as? String)?.hasPrefix("following") == true && set?["note"] != nil)
+        let refused = [await ask(["shot": "feet"]), await ask(["shot": "wide", "zoom": 0.7]), await ask(["speed": 2])]
+        check("follow.toolRefuses", refused.allSatisfy { $0 == nil } && follow.shot == .full && follow.zoom == 1.2 && follow.speed == 0.75)
+        let plain = await ask(["shot": "standard"]), seen = ConnectorTools.now()["follow"] as? [String: Any]
+        check("follow.toolStandard", plain != nil && follow.isStandard && seen?["shot"] as? String == "wide")
+        DistributedNotificationCenter.default().removeObserver(answering)
         // Nobody answers here, so while the tab is open it soon says the follower isn't running.
         let looking = Task { await follow.check() }
         await wait(2) { follow.state == .missing }; looking.cancel()
         check("follow.missing", follow.state == .missing)
         // The tab is only there with a Notes screen to follow for.
-        let screens = store.show.screens, seen = UIState.Tool.visible.contains(.follow)
+        let screens = store.show.screens, shown = UIState.Tool.visible.contains(.follow)
         store.editShow { $0.screens.removeAll { $0.content == .notes } }
-        check("follow.tabShown", seen && !UIState.Tool.visible.contains(.follow))
+        check("follow.tabShown", shown && !UIState.Tool.visible.contains(.follow))
         store.editShow { $0.screens = screens }
         follow.set(shot: shot); follow.set(zoom: zoom); follow.set(speed: speed); await wait(0.1) { false }
         if let keep { UserDefaults.standard.set(keep, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }

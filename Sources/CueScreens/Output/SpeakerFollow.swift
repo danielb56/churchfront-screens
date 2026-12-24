@@ -93,12 +93,19 @@ final class SpeakerFollow {
     /// Asks the follower how it is going, for as long as someone is looking. No answer means it isn't running.
     func check() async {
         while !Task.isCancelled {
-            let asked = Date()
-            NotesCue.shared.tell()
-            try? await Task.sleep(for: .seconds(1))
-            if Task.isCancelled { return }
-            if (heard ?? .distantPast) < asked, state != .missing { state = .missing; enlarged = 0 }
+            await ask()
             try? await Task.sleep(for: .seconds(1))
         }
+    }
+
+    /// Asks once, and waits up to a second for the answer.
+    func ask() async {
+        let asked = Date()
+        NotesCue.shared.tell()
+        for _ in 0..<20 where (heard ?? .distantPast) < asked {
+            try? await Task.sleep(for: .milliseconds(50))
+            if Task.isCancelled { return }
+        }
+        if (heard ?? .distantPast) < asked, state != .missing { state = .missing; enlarged = 0 }
     }
 }

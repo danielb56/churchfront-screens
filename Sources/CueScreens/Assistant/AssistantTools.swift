@@ -18,7 +18,7 @@ enum AssistantTools {
         let slide: [String: Any] = ["type": "object", "properties": [
             "text": ["type": "string", "description": "The words on the slide. Use \\n between lines."],
             "label": str, "notes": ["type": "string", "description": "Notes for the stage display"],
-            "auto_advance_seconds": ["type": "number"],
+            "auto_advance_seconds": ["type": "number", "description": "Moves on by itself after this long. Only when the user asks for it: the operator changes every slide by hand"],
         ], "required": ["text"]]
         let groups: [String: Any] = ["type": "array", "items": ["type": "object", "properties": [
             "name": ["type": "string", "description": "Verse 1, Chorus, Bridge, Title, Scripture, Point 1 ..."],
@@ -39,13 +39,13 @@ enum AssistantTools {
             tool("get_presentation", "The full slides of one presentation, in play order, with group names, labels, notes and media. detail: true adds each slide's id, section id, chords and cues (actions, as edit_slides takes them) and the full background.",
                  ["presentation": ["type": "string", "description": "Id or name"], "detail": ["type": "boolean"]], ["presentation"]),
             tool("search_library", "Find presentations whose name or slide text contains the query.", ["query": str], ["query"]),
-            tool("create_presentation", "Make a new song, sermon, announcement loop or scripture presentation. Keep lyric slides to two to four short lines. For sermon notes, points, definitions or Strong's use make_notes. Returns its id.",
+            tool("create_presentation", "Make a new song, sermon, announcement or scripture presentation. Keep lyric slides to two to four short lines. For sermon notes, points, definitions or Strong's use make_notes. Returns its id.",
                  ["name": str,
                   "kind": ["type": "string", "enum": PresentationKind.allCases.map(\.rawValue)],
                   "theme": ["type": "string", "description": "Theme id or name; the default fits the kind"],
                   "groups": groups,
                   "arrangement": ["type": "array", "items": str, "description": "Group names in the order they are sung, repeats allowed"],
-                  "loop": ["type": "boolean", "description": "Loop back to the start (announcements)"],
+                  "loop": ["type": "boolean", "description": "Go back to the first slide after the last, so Next never leaves it. Only when asked"],
                   "ccli_song_number": str, "author": str],
                  ["name", "kind", "groups"]),
             tool("update_presentation", "Change a presentation. Any field given replaces the old one. Groups are the song's sections as written, once each (get_presentation lists them); a group keeps its identity when its name or id is unchanged, so fixing words keeps every saved arrangement. A removed group leaves the arrangements; a new one is in none until an arrangement places it.",
@@ -62,13 +62,16 @@ enum AssistantTools {
             tool("create_playlist", "Make a service order (playlist) from headers (with an optional color), placeholders, presentations and media.",
                  ["name": str, "date": ["type": "string", "description": "YYYY-MM-DD"],
                   "items": ["type": "array", "items": item]], ["name", "items"]),
-            tool("edit_playlist", "Change one item of a playlist without resending the rest, safe during a service (what is on screen stays put). insert puts item at a position; move and remove take an item. Positions and items: a 1 based number as get_show lists items, \"live\" (the item on screen now), or an item's name. Example, a song added to sing next: {\"playlist\": \"Sunday\", \"insert\": {\"presentation\": \"Way Maker\"}, \"after\": \"live\"}.",
+            tool("edit_playlist", "Change one item of a playlist without resending the rest, safe during a service (what is on screen stays put). insert puts item at a position; move and remove take an item; a header moved with section true takes everything under it along. Positions and items: a 1 based number as get_show lists items, \"live\" (the item on screen now), or an item's name. Example, a song added to sing next: {\"playlist\": \"Sunday\", \"insert\": {\"presentation\": \"Way Maker\"}, \"after\": \"live\"}.",
                  ["playlist": ["type": "string", "description": "Id or name; default the playlist on screen or open"],
                   "insert": item,
                   "move": ["type": "string", "description": "The item to move"],
                   "remove": ["type": "string", "description": "The item to take out"],
                   "after": ["type": "string", "description": "For insert or move: put it after this item (\"live\" for next)"],
                   "before": ["type": "string", "description": "For insert or move: put it before this item"],
+                  "section": ["type": "boolean", "description": "For move, with a header: its whole section goes with it, and never lands inside another one"],
+                  "fold": ["type": "string", "description": "Fold a header's section in the service list on this Mac, or \"all\". The service itself stays the same"],
+                  "unfold": ["type": "string", "description": "Open a folded section again, or \"all\""],
                   "label": ["type": "string", "description": "For insert: a title shown in the playlist instead of the presentation's"]]),
             tool("update_playlist", "Replace a playlist's name or items. Items that stay keep their place on screen; for one change during a service use edit_playlist.",
                  ["playlist": ["type": "string", "description": "Id or name"], "name": str,
@@ -251,7 +254,7 @@ enum AssistantTools {
             if DesignTools.handles(name) { return try await DesignTools.run(name, input) }
             if TransitionTools.handles(name) { return try TransitionTools.run(name, input) }
             if SongTools.handles(name) { return try SongTools.run(name, input) }
-            if NotesTools.handles(name) { return try NotesTools.run(name, input) }
+            if NotesTools.handles(name) { return try await NotesTools.run(name, input) }
             switch name {
             case "get_show": return Outcome(text: json(try showView(input)))
             case "get_presentation":
@@ -268,7 +271,7 @@ enum AssistantTools {
                 p.themeID = theme(input["theme"])?.id   // none given: follows the type
                 p.groups = groups(input["groups"], keeping: [])
                 if let arr = input["arrangement"] as? [String] { setArrangement(&p, arr) }
-                p.loops = input["loop"] as? Bool ?? (p.kind == .announcement)
+                p.loops = input["loop"] as? Bool ?? (p.kind == .announcement && UIState.shared.clockBar)
                 if let n = input["ccli_song_number"] as? String { p.ccli.songNumber = n }
                 if let a = input["author"] as? String { p.ccli.author = a }
                 timeLoop(&p)
@@ -280,8 +283,8 @@ enum AssistantTools {
                 var p = try presentation(input["presentation"])
                 if let n = input["name"] as? String { p.name = n }
                 if let k = input["kind"] as? String, let kind = PresentationKind(rawValue: k) {
-                    // Becoming an announcement turns looping on, as the editor's kind picker does; loop still has the last word.
-                    if kind == .announcement, p.kind != .announcement { p.loops = true }
+                    // Becoming an announcement turns looping on where the editor's kind picker does; loop still has the last word.
+                    if kind == .announcement, p.kind != .announcement, UIState.shared.clockBar { p.loops = true }
                     p.kind = kind
                 }
                 if let t = input["theme"], let th = theme(t) { p.themeID = th.id }
@@ -596,10 +599,10 @@ enum AssistantTools {
         }
     }
 
-    /// An announcement loop steps on its own: a slide with no time of its own gets 8 seconds, as New Announcement
-    /// does, so a loop made by the connector never sits on one slide.
+    /// Where New Announcement moves on by itself, so does a loop made by the connector: a slide with no time of its own
+    /// gets the same 8 seconds. Everywhere else a slide only has a time if someone asked for one.
     static func timeLoop(_ p: inout Presentation) {
-        guard p.kind == .announcement, p.loops else { return }
+        guard UIState.shared.clockBar, p.kind == .announcement, p.loops else { return }
         for gi in p.groups.indices {
             for si in p.groups[gi].slides.indices where p.groups[gi].slides[si].autoAdvance == nil {
                 p.groups[gi].slides[si].autoAdvance = 8
@@ -764,6 +767,15 @@ enum AssistantTools {
             let at = try target(count: list.count)
             list.insert(it, at: min(at, list.count))
             summary = "Added \(name(it)) to \(pl.name) at \(min(at, list.count - 1) + 1)"
+        } else if let m = input["move"] as? String, input["section"] as? Bool == true {
+            let from = try find(m)
+            guard list[from].isHeader else { throw ToolError(message: "\(name(list[from])) isn't a header, so it has no section. Leave out section to move it alone.") }
+            // It goes in at the edge of a section: past the one named with after, ahead of the one named with before.
+            let title = name(list[from]), at = try target(count: list.count)
+            let edges = list.indices.filter { list[$0].isHeader } + [list.count]
+            let to = (input["after"] == nil && input["before"] != nil ? edges.last { $0 <= at } : edges.first { $0 >= at }) ?? edges[0]
+            list.move(fromOffsets: IndexSet(ServiceSections.section(at: from, in: list)), toOffset: to)
+            summary = "Moved the \(title) section in \(pl.name)"
         } else if let m = input["move"] as? String {
             let from = try find(m)
             let it = list[from]
@@ -779,7 +791,17 @@ enum AssistantTools {
             }
             summary = "Removed \(name(list[i])) from \(pl.name)"
             list.remove(at: i)
-        } else { throw ToolError(message: "Give insert, move or remove.") }
+        } else if let f = (input["fold"] ?? input["unfold"]) as? String {
+            // Only how the list looks on this Mac: nothing in the service changes.
+            let on = input["fold"] != nil, headers = list.filter(\.isHeader)
+            if f.lowercased() == "all" { if let h = headers.first { ServiceSections.fold(h.id, on, all: true) } } else {
+                let i = try find(f)
+                guard list[i].isHeader else { throw ToolError(message: "\(name(list[i])) isn't a header, so it has no section to fold.") }
+                ServiceSections.fold(list[i].id, on)
+            }
+            return Outcome(text: json(["folded": headers.filter { UIState.shared.foldedHeaders.contains($0.id) }.map(name)]),
+                           summary: on ? "Folded sections of \(pl.name)" : "Opened sections of \(pl.name)")
+        } else { throw ToolError(message: "Give insert, move, remove, fold or unfold.") }
         store.editShow { s in if let i = s.playlists.firstIndex(where: { $0.id == pl.id }) { s.playlists[i].items = list } }
         let names = list.enumerated().map { "\($0.offset + 1). \(name($0.element))" }
         return Outcome(text: json(["items": names]), summary: summary)

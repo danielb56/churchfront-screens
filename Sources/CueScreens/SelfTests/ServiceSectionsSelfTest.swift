@@ -79,6 +79,27 @@ extension BugfixSelfTest {
         ServiceSections.fold(first.id, false, all: true)
         check("sections.all", both && ui.foldedHeaders.isDisjoint(with: [first.id, second.id]))
 
+        // Claude moves a section by its header, never into another one, and folds by name.
+        func tool(_ i: [String: Any]) -> Bool { (try? AssistantTools.editPlaylist(i.merging(["playlist": pl.id.uuidString]) { $1 })) != nil }
+        func order() -> [UUID]? { store.playlist(pl.id)?.items.map(\.id).filter([first.id, a.id, second.id, sung.id].contains) }
+        let moved = tool(["move": "First", "section": true, "before": "Second"]), front = order()
+        let back = tool(["move": "First", "section": true, "after": "Second"]), end = order()
+        check("sections.tool", moved && front == [first.id, a.id, second.id, sung.id] && back && end == [second.id, sung.id, first.id, a.id])
+        check("sections.toolRefuses", !tool(["move": "a", "section": true, "before": "Second"]) && !tool(["fold": "a"]) && order() == end)
+        let folds = tool(["fold": "First"]), one = ui.foldedHeaders.contains(first.id) && !ui.foldedHeaders.contains(second.id)
+        let opens = tool(["unfold": "all"])
+        check("sections.toolFolds", folds && one && opens && ui.foldedHeaders.isDisjoint(with: [first.id, second.id]) && order() == end)
+
+        // The strip that says what runs by itself, and its drawer tab, show only when asked for.
+        let keepBar = ui.clockBar, keepMode = ui.mode, keepBottom = ui.bottom
+        ui.mode = .program; ui.clockBar = false
+        let without = UIState.Bottom.visible.contains(.clock)
+        ui.clockBar = true; ui.bottom = .clock; ui.clockPanel = true
+        let with = UIState.Bottom.visible.contains(.clock)
+        ui.clockBar = false
+        check("clock.barHidden", !without && with && ui.bottom != .clock && !ui.clockPanel)
+        ui.mode = keepMode; ui.clockBar = keepBar; ui.bottom = keepBottom
+
         live.perform(.clearAll, source: "test")
         ui.foldedHeaders = keepFolded
         store.delete(song.id)

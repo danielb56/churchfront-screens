@@ -227,10 +227,7 @@ final class KeyControl {
         case 123, 126, 116: live.perform(.previous, source: "key"); return true      // left, up, page up
         default: break
         }
-        // In Show mode the number keys run the macros, in the order the operator panel numbers them.
-        if UIState.shared.showMode, e.modifierFlags.intersection([.shift, .option, .control]).isEmpty,
-           let ch = e.charactersIgnoringModifiers, ch.count == 1, let d = Int(ch),
-           let m = OperatorPanel.macroForKey(d == 0 ? 10 : d, in: Store.shared.show) {
+        if e.modifierFlags.intersection([.shift, .option, .control]).isEmpty, let m = Self.macro(for: e.charactersIgnoringModifiers ?? "") {
             live.perform(.macro(m.id), source: "key")
             return true
         }
@@ -241,6 +238,13 @@ final class KeyControl {
             return true
         }
         return false
+    }
+
+    /// In Show mode the number keys run the macros, in the order the Macros drawer numbers them, and only while it
+    /// is open: a number brushed by accident does nothing the operator can't see coming.
+    static func macro(for key: String) -> Macro? {
+        guard UIState.shared.showMode, UIState.shared.macrosOpen, key.count == 1, let d = Int(key) else { return nil }
+        return OperatorPanel.macroForKey(d == 0 ? 10 : d, in: Store.shared.show)
     }
 
     /// Next, from the keyboard: the presentation that is open.
@@ -363,6 +367,7 @@ struct CueScreensCommands: Commands {
         CommandGroup(after: .sidebar) {
             ShowModeMenuItem()
             EditingToolsToggle()
+            ShowExtrasToggle()
             Button("Customize Show Mode...") { UIState.shared.customizeShowMode() }
             Button("Looks, Themes and Stage...") { DesignWindow.open() }
                 .keyboardShortcut("l", modifiers: [.command, .shift])

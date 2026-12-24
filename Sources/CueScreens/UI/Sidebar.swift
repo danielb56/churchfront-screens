@@ -24,7 +24,7 @@ struct Sidebar: View {
                 }
             } else {
                 content
-                CueStackBar()
+                if ui.showExtras { CueStackBar() }
             }
         }
         .background(Brand.panel)
@@ -484,7 +484,7 @@ struct Sidebar: View {
     private func setType(_ id: UUID, _ k: PresentationKind) {
         guard ui.allows(.editLibrary), var c = store.presentation(id), c.kind != k else { return }
         c.kind = k
-        if k == .announcement { c.loops = true }
+        if k == .announcement, ui.clockBar { c.loops = true }
         store.update(c)
     }
 
@@ -1240,12 +1240,12 @@ enum NewItems {
     static var store: Store { Store.shared }
 
     /// A new message, announcement or set of slides: one blank slide in a plain group, so its slides are
-    /// Slide 1, Slide 2 and on, with no title or point sections to fill in. An announcement loops and moves on
-    /// by itself.
+    /// Slide 1, Slide 2 and on, with no title or point sections to fill in. Where a service partly runs by itself, an
+    /// announcement loops and moves on.
     static func blank(_ kind: PresentationKind) -> Presentation {
         var p = Presentation(name: "New \(kind.title)", kind: kind)
         var first = Slide.text("")
-        if kind == .announcement {
+        if kind == .announcement, ui.clockBar {
             first.autoAdvance = 8
             p.loops = true
         }

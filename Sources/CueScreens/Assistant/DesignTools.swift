@@ -42,9 +42,9 @@ enum DesignTools {
                  ["kind"]),
             tool("dress_service", """
                 Put media on a service by Churchfront's rules, filling only what is missing: \
-                each song gets its own motion loop on its first slide (it stays on the media layer \
-                until replaced); each message gets a still background in its series' colors on its \
-                second slide (and a title card on the first when it has none); announcements loop. \
+                each song gets its own motion loop on its first slide (it plays on \
+                through the song); each message gets a still background in its series' colors on its \
+                second slide (and a title card on the first when it has none). \
                 Loops already in the media folder are reused; missing ones are rendered.
                 """,
                  ["playlist": ["type": "string", "description": "Name or id; omit for the upcoming service"],
@@ -196,12 +196,12 @@ enum DesignTools {
             store.update(p)
         }
 
-        // Announcements loop on their own.
+        // Announcements loop on their own, where a service partly runs by itself.
         for a in items where a.kind == .announcement {
             var p = a
-            var changed = !p.loops
-            p.loops = true
-            for gi in p.groups.indices { for si in p.groups[gi].slides.indices where p.groups[gi].slides[si].autoAdvance == nil {
+            var changed = UIState.shared.clockBar && !p.loops
+            if UIState.shared.clockBar { p.loops = true }
+            for gi in p.groups.indices where UIState.shared.clockBar { for si in p.groups[gi].slides.indices where p.groups[gi].slides[si].autoAdvance == nil {
                 p.groups[gi].slides[si].autoAdvance = 10; changed = true
             } }
             if changed { store.update(p); report.append("\(a.name): loops, 10 s a slide where none was set") }

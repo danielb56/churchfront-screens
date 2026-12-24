@@ -184,13 +184,13 @@ enum CommandParser {
                     switch mode {
                     case .operate:
                         ui.mode = .operate
-                        if page == "clock" { ui.clockPanel = true }
+                        if page == "clock", ui.clockBar { ui.clockPanel = true }
                     case .program:
                         ui.mode = .program
                         switch page {
                         case "slides": ui.sidebar = .playlists; ui.inspector = .slide
                         case "macros": ui.sidebar = .playlists; ui.bottom = .macros; ui.browserOff = false; ui.inspector = .macro
-                        case "clock": ui.sidebar = .playlists; ui.bottom = .clock; ui.browserOff = false
+                        case "clock" where ui.clockBar: ui.sidebar = .playlists; ui.bottom = .clock; ui.browserOff = false
                         case "tools", "screens": ui.sidebar = .playlists; ui.inspector = .tools
                         default:
                             if let m = UIState.SidebarMode.allCases.first(where: { $0.rawValue.lowercased() == page }) { ui.sidebar = m }
