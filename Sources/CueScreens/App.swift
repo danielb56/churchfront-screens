@@ -248,8 +248,8 @@ final class KeyControl {
     /// its first slide instead of stepping the live one.
     private func next() {
         let live = Live.shared, ui = UIState.shared, store = Store.shared
-        if let id = ui.presentationID, live.slide?.presentationID != id, live.slide != nil,
-           let p = store.presentation(id), p.kind != .announcement,
+        if let id = ui.presentationID, let on = live.slide ?? live.announcement, on.presentationID != id,
+           let p = store.presentation(id),
            let first = p.ordered().first(where: { $0.slide.enabled })?.index {
             if let pl = ui.playlistID, let item = live.itemIndex(of: id, in: pl, near: ui.itemIndex) {
                 live.perform(.triggerPlaylistItem(playlist: pl, item: item, slide: first), source: "key")

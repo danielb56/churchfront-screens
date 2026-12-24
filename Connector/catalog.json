@@ -64,7 +64,7 @@
       "name" : "search_library"
     },
     {
-      "description" : "Make a new song, sermon, announcement loop or scripture presentation. Keep lyric slides to two to four short lines. Returns its id.",
+      "description" : "Make a new song, sermon, announcement loop or scripture presentation. Keep lyric slides to two to four short lines. For sermon notes, points, definitions or Strong's use make_notes. Returns its id.",
       "inputSchema" : {
         "properties" : {
           "arrangement" : {
@@ -671,6 +671,60 @@
         "type" : "object"
       },
       "name" : "set_song_key"
+    },
+    {
+      "description" : "Make sermon notes, points, definitions or Strong's word studies as slides, for the room and for the Notes panel on the stream. Use this for them, never create_presentation. One call makes the whole set; the app splits a slide that is too long and says what to fix. Rules: (1) Use the pastor's own words. Fix only plain typing mistakes, and say which. Never add, shorten or reword a point without being asked. (2) One idea to a slide: a heading of up to 45 characters, then 2 to 4 points of up to 30 words. (3) A point can open with a key phrase ended by a full stop or colon (\"Delayed action. Putting off what...\"); the stream shows that phrase in gold. Don't type bullets, numbering or blank lines: the app adds them. (4) Strong's: heading \"Obey (G5219)\", first point the original word and its meaning, then one point a sense. Take the number and meaning only from what you were given or a source you name; if unsure, ask, never guess. (5) Bible verses are not notes: add them with the Bible tools, so the stream shows them with their reference. (6) A picture or diagram is its own slide, with no notes on it. (7) Give playlist to put the notes in a service, and presentation to redo a set already made.",
+      "inputSchema" : {
+        "properties" : {
+          "after" : {
+            "description" : "With playlist: the header, presentation or placeholder to put them under, as it is named there; the end if not given",
+            "type" : "string"
+          },
+          "name" : {
+            "description" : "What to call them, such as the sermon's title",
+            "type" : "string"
+          },
+          "playlist" : {
+            "description" : "The service to add them to, by name or id",
+            "type" : "string"
+          },
+          "presentation" : {
+            "description" : "Notes already made, by name or id, to replace the slides of",
+            "type" : "string"
+          },
+          "slides" : {
+            "items" : {
+              "properties" : {
+                "heading" : {
+                  "type" : "string"
+                },
+                "plain" : {
+                  "description" : "true for a paragraph or quote, without bullets",
+                  "type" : "boolean"
+                },
+                "points" : {
+                  "items" : {
+                    "type" : "string"
+                  },
+                  "type" : "array"
+                }
+              },
+              "required" : [
+                "heading",
+                "points"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "name",
+          "slides"
+        ],
+        "type" : "object"
+      },
+      "name" : "make_notes"
     },
     {
       "description" : "Change single slides in place, everything else untouched. Each edit names a slide by its number in play order (get_presentation) or its id, and sets any of: text (the first text box's words), chords, notes, label, enabled, media (a file path for the slide's background, or \"\" to remove), actions (the full list, as get_presentation with detail shows them), add_actions, remove_actions (action kinds to drop, e.g. [\"canvasMedia\"]). delete: true removes the slide; insert_after: true adds a new slide after it with the given fields (styled like it, no cues). Numbers refer to the presentation before this call.",

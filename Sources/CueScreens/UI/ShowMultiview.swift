@@ -4,7 +4,8 @@ import AppKit
 /// Show mode's right side. During a service the operator cues from the playlist and watches what
 /// goes out, so the whole column is a multiview: every screen stacked full width in the screen order,
 /// each at its own shape, with a red edge while it is on air. Macros fold into a drawer at the bottom
-/// (number keys fire them either way), and the output meter runs across under the screens.
+/// (number keys fire them either way), beside one for how OBS follows the speaker in a library that sends it notes,
+/// and the output meter runs across under the screens.
 struct ShowMultiview: View {
     var store = Store.shared
     var live = Live.shared
@@ -12,6 +13,7 @@ struct ShowMultiview: View {
     /// Screens left out of the multiview, by id.
     @AppStorage("multiviewHidden") private var hiddenRaw = ""
     @AppStorage("multiviewMacrosOpen") private var macrosOpen = false
+    @AppStorage("multiviewFollowOpen") private var followOpen = false
     @AppStorage("mixerOpen") private var mixerOpen = false
     /// Classic scroll bars (a mouse plugged in) take width; overlay ones don't (as in the Outputs grid).
     @State private var scrollerStyle = NSScroller.preferredScrollerStyle
@@ -52,7 +54,25 @@ struct ShowMultiview: View {
                 meterBar
                 if mixerOpen { Hairline(); MixerPanel() }
                 Hairline()
-                drawerHeader
+                // One drawer open at a time, so the screens keep their room.
+                if UIState.Tool.visible.contains(.follow) {
+                    drawerHeader("Follow", icon: "person.crop.rectangle", open: followOpen, help: "How OBS follows the speaker") {
+                        followOpen.toggle(); if followOpen { macrosOpen = false }
+                    } trailing: { Text(SpeakerFollow.shared.shot.title).font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle) }
+                    if followOpen {
+                        ScrollView { FollowTool().padding(.horizontal, 14).padding(.vertical, 12) }
+                            .frame(height: min(340, geo.size.height * 0.5))
+                            .disabled(UIState.shared.gate(.follow) == .locked)
+                    }
+                    Hairline()
+                }
+                drawerHeader("Macros", icon: "bolt.fill", open: macrosOpen, help: "Macros (keys 1 to 9)") {
+                    macrosOpen.toggle(); if macrosOpen { followOpen = false }
+                } trailing: {
+                    Text("1–9").font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(Signal.surfaceRaised))
+                }
                 if macrosOpen {
                     OperatorPanel()
                         .frame(height: max(220, geo.size.height * 0.45))
@@ -168,16 +188,14 @@ struct ShowMultiview: View {
         .help("Sound going out")
     }
 
-    private var drawerHeader: some View {
-        Button { withAnimation(.easeOut(duration: 0.18)) { macrosOpen.toggle() } } label: {
+    private func drawerHeader(_ title: String, icon: String, open: Bool, help: String, toggle: @escaping () -> Void, @ViewBuilder trailing: () -> some View) -> some View {
+        Button { withAnimation(.easeOut(duration: 0.18)) { toggle() } } label: {
             HStack(spacing: 6) {
-                Image(systemName: "bolt.fill").font(.system(size: 10))
-                Text("Macros").font(Signal.sans(12, .semibold))
+                Image(systemName: icon).font(.system(size: 10)).frame(width: 14)
+                Text(title).font(Signal.sans(12, .semibold))
                 Spacer()
-                Text("1–9").font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
-                    .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(RoundedRectangle(cornerRadius: 3).fill(Signal.surfaceRaised))
-                Image(systemName: macrosOpen ? "chevron.down" : "chevron.up").font(.system(size: 10, weight: .bold))
+                trailing()
+                Image(systemName: open ? "chevron.down" : "chevron.up").font(.system(size: 10, weight: .bold))
             }
             .foregroundStyle(Signal.inkMuted)
             .padding(.horizontal, 14).frame(height: 34)
@@ -185,6 +203,7 @@ struct ShowMultiview: View {
         }
         .buttonStyle(.plain)
         .background(Signal.surfaceHeader)
-        .help("Macros (keys 1 to 9)")
+        .help(help)
+        .accessibilityLabel(title)
     }
 }

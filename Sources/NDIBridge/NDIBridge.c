@@ -1,3 +1,4 @@
+#include <time.h>
 #include "NDIBridge.h"
 #include <dlfcn.h>
 #include <stdlib.h>
@@ -26,6 +27,7 @@ static void (*f_recv_destroy)(void *);
 static void *(*f_send_create)(const send_create_t *);
 static void (*f_send_video_v2)(void *, const video_frame_v2_t *);
 static void (*f_send_destroy)(void *);
+static int (*f_send_get_no_connections)(void *, uint32_t);
 static void *finder;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static char loaded[1024];
@@ -65,6 +67,7 @@ const char *ndi_load(void) {
     f_send_create = dlsym(lib, "NDIlib_send_create");
     f_send_video_v2 = dlsym(lib, "NDIlib_send_send_video_v2");
     f_send_destroy = dlsym(lib, "NDIlib_send_destroy");
+    f_send_get_no_connections = dlsym(lib, "NDIlib_send_get_no_connections");
     if (!f_initialize || !f_find_create_v2 || !f_recv_create_v3 || !f_recv_capture_v2 || !f_initialize()) {
         dlclose(lib); lib = NULL; pthread_mutex_unlock(&lock); return NULL;
     }
@@ -131,15 +134,30 @@ void *ndi_send_open(const char *name) {
 // `alpha`: BGRA with colour not multiplied by it. Without it the frame goes as BGRX, which NDI documents as a hint
 // that every alpha is 255 and uses to go faster (docs.ndi.video, Frame Types).
 void ndi_send_frame(void *send, const uint8_t *bgra, int width, int height, int stride, int fps_n, int fps_d, bool alpha) {
+    ndi_send_frame_at(send, bgra, width, height, stride, fps_n, fps_d, alpha, INT64_MAX);     // synthesize
+}
+
+int64_t ndi_now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    return (int64_t)t.tv_sec * 10000000 + t.tv_nsec / 100;
+}
+
+void ndi_send_frame_at(void *send, const uint8_t *bgra, int width, int height, int stride, int fps_n, int fps_d, bool alpha, int64_t timecode) {
     if (!send || !f_send_video_v2) return;
     video_frame_v2_t v;
     memset(&v, 0, sizeof(v));
     v.xres = width; v.yres = height; v.FourCC = alpha ? FOURCC('B', 'G', 'R', 'A') : FOURCC('B', 'G', 'R', 'X');
     v.frame_rate_N = fps_n; v.frame_rate_D = fps_d; v.picture_aspect_ratio = (float)width / (float)height;
     v.frame_format_type = 1;    // progressive
-    v.timecode = INT64_MAX;     // synthesize
+    v.timecode = timecode;
     v.p_data = (uint8_t *)bgra; v.line_stride_in_bytes = stride;
     f_send_video_v2(send, &v);
 }
 
 void ndi_send_close(void *send) { if (send && f_send_destroy) f_send_destroy(send); }
+
+int ndi_send_connections(void *send) {
+    if (!send || !f_send_get_no_connections) return -1;
+    return f_send_get_no_connections(send, 0);      // no waiting: the count as it stands
+}

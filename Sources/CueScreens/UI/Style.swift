@@ -136,9 +136,11 @@ final class UIState {
         }
     }
     enum Tool: String, CaseIterable {
-        case timers = "Timers", messages = "Messages", props = "Overlays", macros = "Macros", stage = "Stage", sync = "Sync", record = "Record"
-        /// The tools Show mode leaves.
-        @MainActor static var visible: [Tool] { allCases.filter { UIState.shared.shows($0.gate) } }
+        case timers = "Timers", messages = "Messages", props = "Overlays", macros = "Macros", stage = "Stage", sync = "Sync", record = "Record", follow = "Follow"
+        /// The tools Show mode leaves. Follow is only for a library that sends notes to OBS.
+        @MainActor static var visible: [Tool] {
+            allCases.filter { UIState.shared.shows($0.gate) && ($0 != .follow || Store.shared.show.screens.contains { $0.content == .notes }) }
+        }
         var gate: ShowGate {
             switch self {
             case .timers: .timers
@@ -148,6 +150,7 @@ final class UIState {
             case .stage: .stage
             case .sync: .sync
             case .record: .record
+            case .follow: .follow
             }
         }
         var icon: String {
@@ -159,6 +162,7 @@ final class UIState {
             case .stage: "display"
             case .sync: "arrow.triangle.2.circlepath"
             case .record: "record.circle"
+            case .follow: "person.crop.rectangle"
             }
         }
     }
@@ -417,6 +421,10 @@ final class UIState {
     /// The slide size, set at the foot of the slides and kept between launches.
     var thumbSize: Double = UserDefaults.standard.object(forKey: "thumbSize") as? Double ?? 220 {
         didSet { UserDefaults.standard.set(thumbSize, forKey: "thumbSize") }
+    }
+    /// Service headers whose section is folded in the service list, kept between launches.
+    var foldedHeaders: Set<UUID> = Set((UserDefaults.standard.stringArray(forKey: "foldedHeaders") ?? []).compactMap(UUID.init(uuidString:))) {
+        didSet { if foldedHeaders != oldValue { UserDefaults.standard.set(foldedHeaders.map(\.uuidString), forKey: "foldedHeaders") } }
     }
     /// Presentations whose settings row is open above their slides (closed by default).
     var openSettings: Set<UUID> = []

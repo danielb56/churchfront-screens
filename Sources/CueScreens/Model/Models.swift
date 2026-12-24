@@ -673,8 +673,9 @@ enum Layer: String, Codable, CaseIterable, Identifiable {
 enum ScreenRole: String, Codable, CaseIterable { case audience, stage }
 
 /// What a screen draws in place of the layers of its look. Scripture Wave: only the live Bible slide, as the
-/// Wave lower bar on a clear picture, for a switcher or OBS to lay over a camera.
-enum ScreenContent: String, Codable { case scriptureWave }
+/// Wave lower bar on a clear picture, for a switcher or OBS to lay over a camera. Notes: the live notes slide as a
+/// panel beside a camera.
+enum ScreenContent: String, Codable { case scriptureWave, notes }
 
 enum OutputTarget: Codable, Hashable {
     case none
@@ -1038,6 +1039,14 @@ enum Action: Codable, Hashable {
     case sendOSC(host: String, port: Int, address: String, args: [String])
     case sendRossTalk(host: String, port: Int, command: String)
     case http(method: String, url: String, body: String)
+
+    /// Puts something on the screens or plays a sound, which takes the place of what was on.
+    var putsSomethingOn: Bool {
+        switch self {
+        case .next, .previous, .nextItem, .previousItem, .triggerSlide, .triggerPlaylistItem, .triggerGroup, .playMedia, .playAudioPlaylist: true
+        default: false
+        }
+    }
 
     var title: String {
         switch self {

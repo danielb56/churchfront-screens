@@ -115,7 +115,10 @@ struct PlaylistSlides: View {
                             PillButton(title: "Edit", height: 24) { ServiceItems.openPanel(item.id, in: pl.id) }
                                 .help("Swap or edit")
                         }
-                    } else { PillButton(title: "Play", quiet: true, height: 24) { live.perform(.playMedia(m)) } }
+                    } else {
+                        let on = live.itemOnAir(i, in: pl)
+                        PillButton(title: on ? "Playing" : "Play", active: on, quiet: true, height: 24) { live.perform(.triggerPlaylistItem(playlist: pl.id, item: i, slide: 0)) }
+                    }
                 }
                 .padding(.horizontal, 14).frame(minHeight: 40)
                 if MediaThumb.shows(m.kind) {
@@ -124,7 +127,7 @@ struct PlaylistSlides: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: ui.thumbSize), spacing: 14)], spacing: 16) {
                         MediaThumb(media: m, isLive: live.media?.path == m.path) {
                             if ui.simpleEditing { ServiceItems.openPanel(item.id, in: pl.id) }
-                            else if ui.allows(.fireSlides) { live.perform(.playMedia(m)) }
+                            else if ui.allows(.fireSlides) { live.perform(.triggerPlaylistItem(playlist: pl.id, item: i, slide: 0)) }
                         }
                     }
                     .padding(.horizontal, 14).padding(.bottom, 14)

@@ -22,5 +22,14 @@ void ndi_recv_close(void *recv);
 
 void *ndi_send_open(const char *name);
 void ndi_send_frame(void *send, const uint8_t *bgra, int width, int height, int stride, int fps_n, int fps_d, bool alpha);
+/// As ndi_send_frame, with the frame's timecode given (100 ns units) rather than made up by NDI. NDI's own
+/// timecodes step at the frame rate named, so a picture sent less often than that drifts behind the clock; a
+/// receiver that plays by timecode (OBS's NDI source does) then shows it late.
+void ndi_send_frame_at(void *send, const uint8_t *bgra, int width, int height, int stride, int fps_n, int fps_d, bool alpha, int64_t timecode);
+/// The time now as an NDI timecode: 100 ns units since 1970.
+int64_t ndi_now(void);
 void ndi_send_close(void *send);
+/// How many receivers are taking this sender's picture now (NDIlib_send_get_no_connections, from NDI's published
+/// SDK). -1 when the runtime doesn't offer it.
+int ndi_send_connections(void *send);
 #endif

@@ -1,0 +1,198 @@
+// Development self-tests: compiled into debug builds only, never into a release.
+#if DEBUG
+import Foundation
+
+/// Checks the Notes feed (`StreamNotes`) and Claude's make_notes tool. All words here are made up for the test.
+/// Part of the main regression suite (`BugfixSelfTest`).
+extension BugfixSelfTest {
+    static func streamNotes(_ check: (String, Bool) -> Void) async {
+        let store = Store.shared, live = Live.shared, ui = UIState.shared
+        let keepPlaylists = store.show.playlists, keepScreens = store.show.screens, keepOpen = ui.presentationID
+        typealias Point = StreamNotes.Point
+
+        // Reading a line, and a heading.
+        check("notes.point", StreamNotes.point("• Late start. Waiting for a better day.") == Point(bullet: true, key: "Late start.", words: "Waiting for a better day.")
+              && StreamNotes.point("- plain words here") == Point(bullet: true, key: "", words: "plain words here")
+              && StreamNotes.point("verbum: a word") == Point(bullet: false, key: "verbum:", words: "a word")
+              && StreamNotes.point("One whole sentence.") == Point(bullet: false, key: "", words: "One whole sentence.")
+              && StreamNotes.point("-5 is a number") == Point(bullet: false, key: "", words: "-5 is a number"))
+        check("notes.heading", StreamNotes.parts("A Series\n\n2. Second Part\n\nWords here.").heading == ["A Series", "2. Second Part"]
+              && StreamNotes.parts("A Title\nWords here.").heading == ["A Title"]
+              && StreamNotes.parts("• one\n• two").heading.isEmpty && StreamNotes.parts("Only a title").heading.isEmpty
+              && StreamNotes.parts("A sentence first.\nThen more.").heading.isEmpty)
+
+        // Splitting keeps every word, keeps the heading, and leaves each slide readable.
+        let points = (1...11).map { "• Point \($0). " + Array(repeating: "test words", count: 9).joined(separator: " ") + " end\($0)." }
+        let long = "A Long One\n\n" + points.joined(separator: "\n\n"), pieces = StreamNotes.split(long)
+        func body(_ s: String) -> [String] { StreamNotes.parts(s).lines }
+        check("notes.split", pieces.count > 1 && pieces.allSatisfy { StreamNotes.parts($0).heading == ["A Long One"] } && pieces.flatMap(body) == points)
+        let one = "• Single. " + (1...260).map { "word\($0)" + ($0 % 12 == 0 ? "," : "") }.joined(separator: " "), cut = StreamNotes.split(one)
+        check("notes.splitPoint", cut.count > 1 && cut.allSatisfy { $0.hasPrefix("• ") } && cut.map { $0.dropFirst(2) }.joined(separator: " ") == one.dropFirst(2))
+        check("notes.splitShort", StreamNotes.split("A Title\n\n• one\n\n• two") == ["A Title\n\n• one\n\n• two"])
+
+        var p = Presentation(name: "Notes Test", kind: .message, groups: [SlideGroup(name: "Notes", color: .white, slides: [.text("A Title\n\n• First. It is short."), .text(long), .text("")])])
+        func shown(_ s: Slide) -> (StreamNotes.Page, Int)? { if case .show(let page, let size) = StreamNotes.state(of: s, in: p) { return (page, size) }; return nil }
+        let short = shown(p.groups[0].slides[0])
+        check("notes.page", short?.0 == StreamNotes.Page(heading: "A Title", points: [Point(bullet: true, key: "First.", words: "It is short.")]) && short?.1 == StreamNotes.largest)
+        check("notes.noWords", shown(p.groups[0].slides[2]) == nil)
+        let found = StreamNotes.check([p])
+        check("notes.check", found.total == 2 && found.findings.map(\.id) == [p.groups[0].slides[1].id] && found.findings.first?.splits == true)
+        store.update(p)
+        StreamNotes.splitInPlace(slide: p.groups[0].slides[1].id, in: p.id)
+        p = store.presentation(p.id) ?? p
+        let after = StreamNotes.check([p])
+        check("notes.splitInPlace", after.findings.isEmpty && after.total == 1 + pieces.count && Set(p.groups[0].slides.map(\.id)).count == p.groups[0].slides.count)
+        check("notes.count", shown(p.groups[0].slides[1])?.0.heading == "A Long One (1 of \(pieces.count))")
+
+        // Songs and announcements stay off it; a verse shows with its reference; notes stay off the scripture bar.
+        let song = Presentation(name: "Notes Test Song", kind: .song, groups: [SlideGroup(name: "Verse", color: .white, slides: [.text("la la\nla la")])])
+        if case .clear = StreamNotes.state(of: song.groups[0].slides[0], in: song) { check("notes.noSongs", true) } else { check("notes.noSongs", false) }
+        let bible = Presentation(name: "Notes Test Verse", kind: .scripture, groups: [SlideGroup(name: "Psalm 1:1", color: .white, slides: [.text("Made up words for a test.\nPsalm 1:1", label: "Psalm 1:1")])])
+        if case .show(let page, _) = StreamNotes.state(of: bible.groups[0].slides[0], in: bible) {
+            check("notes.verse", page.heading == "Psalm 1:1" && page.points.map(\.words) == ["Made up words for a test."])
+        } else { check("notes.verse", false) }
+        check("notes.notOnBar", ScriptureWave.reading(of: p.groups[0].slides[0], in: p) == .notScripture)
+
+        // The panel is sent with or without words, stops at its edge, and is clear beside it for the camera.
+        func pixels(_ s: StreamNotes.State) -> (panel: UInt8, beside: UInt8, ink: Int)? {
+            guard let cg = StreamNotesRenderer.image(s, scale: 0.25), let d = cg.dataProvider?.data as Data? else { return nil }
+            func alpha(_ x: Int, _ y: Int) -> UInt8 { d[y * cg.bytesPerRow + x * 4 + 3] }
+            var ink = 0
+            for y in 42..<256 { for x in 16..<278 where d[y * cg.bytesPerRow + x * 4] > 180 && d[y * cg.bytesPerRow + x * 4 + 1] > 180 { ink += 1 } }
+            return (alpha(290, 135), alpha(300, 135), ink)
+        }
+        let words = pixels(StreamNotes.state(of: p.groups[0].slides[0], in: p)), blank = pixels(.clear(""))
+        check("notes.picture", words?.panel == 255 && words?.beside == 0 && (words?.ink ?? 0) > 50 && blank?.panel == 255 && blank?.beside == 0 && blank?.ink == 0)
+
+        // A line or two is drawn large, in the middle of the panel; a full page starts at the top.
+        func top(_ s: StreamNotes.State) -> Int? {
+            guard let cg = StreamNotesRenderer.image(s, scale: 0.25), let d = cg.dataProvider?.data as Data? else { return nil }
+            return (40..<260).first { y in (16..<278).contains { x in d[y * cg.bytesPerRow + x * 4] > 180 && d[y * cg.bytesPerRow + x * 4 + 2] > 180 } }
+        }
+        let full = StreamNotes.state(of: p.groups[0].slides[1], in: p), brief = StreamNotes.state(of: p.groups[0].slides[0], in: p)
+        check("notes.middle", (top(full) ?? 0) < 55 && (120..<165).contains(top(brief) ?? 0))
+
+        // Setting up adds one screen, once.
+        store.editShow { $0.screens.removeAll { $0.content == .notes } }
+        let screens = store.show.screens.count
+        store.editShow { $0.screens.append({ var s = ScreenConfig(name: "Notes"); s.content = .notes; return s }()) }
+        let again = StreamNotes.setUp()
+        check("notes.setUpOnce", store.show.screens.count == screens + 1 && store.show.screens.last?.id == again)
+        if let sc = store.show.screens.last {
+            live.perform(.triggerSlide(presentation: p.id, index: 0), source: "test")
+            if case .show(let page, _) = StreamNotes.liveState(for: sc) { check("notes.live", page.heading == "A Title") } else { check("notes.live", false) }
+            let kept = (try? JSONDecoder().decode(ScreenConfig.self, from: JSONEncoder().encode(sc)))?.content
+            check("notes.saved", kept == .notes)
+        }
+        live.perform(.clearAll, source: "test")
+
+        // What makes room for the panel: notes, not a verse, a song or a title of a few words.
+        check("notes.calls", StreamNotes.callsForPanel(.text(pieces[0]), in: p) && !StreamNotes.callsForPanel(.text("A Title\nBy someone"), in: p)
+              && !StreamNotes.callsForPanel(bible.groups[0].slides[0], in: bible) && !StreamNotes.callsForPanel(song.groups[0].slides[0], in: song)
+              && !StreamNotes.callsForPanel(.text(""), in: p))
+        // The follower beside OBS hears at once that notes are up, isn't told they are down between two of them, and
+        // hears when they are. A test's cue never has the real one's name.
+        var heard: [(up: Bool, at: Date)] = []
+        let ear = DistributedNotificationCenter.default().addObserver(forName: .init(NotesCue.name), object: nil, queue: .main) { n in
+            heard.append((n.userInfo?["up"] as? String == "1", Date()))
+        }
+        func wait(_ s: Double, until done: () -> Bool = { false }) async { let end = Date().addingTimeInterval(s); while !done(), Date() < end { try? await Task.sleep(nanoseconds: 4_000_000) } }
+        if let sc = store.show.screens.last, ProcessInfo.processInfo.environment["CUESCREENS_LIBRARY"] != nil {
+            let comp = FrameCompositor(screenID: sc.id, width: 1920, height: 1080, frameRate: 30, keying: true, straightAlpha: true)
+            comp.start(); NotesCue.shared.start(); await wait(1, until: { !heard.isEmpty }); await wait(0.2); heard = []
+            let went = Date()
+            live.perform(.triggerSlide(presentation: p.id, index: 1), source: "test")
+            await wait(2, until: { !heard.isEmpty })
+            let took = heard.first.map { $0.at.timeIntervalSince(went) } ?? 9
+            print("notes cue heard after \(Int(took * 1000)) ms")
+            check("notes.cueUp", heard.map(\.up) == [true] && took < 0.5)
+            live.perform(.triggerSlide(presentation: p.id, index: 2), source: "test"); await wait(0.3)
+            check("notes.cueStays", heard.count == 1 && NotesCue.shared.up)
+            live.perform(.clearAll, source: "test"); await wait(2, until: { heard.count > 1 })
+            check("notes.cueDown", heard.map(\.up) == [true, false])
+            heard = []
+            DistributedNotificationCenter.default().postNotificationName(.init(NotesCue.name + ".ask"), object: nil, userInfo: nil, deliverImmediately: true)
+            await wait(2, until: { !heard.isEmpty })
+            check("notes.cueAnswers", heard.map(\.up) == [false])
+            await followTab(check, wait: { s, d in await wait(s, until: d) })
+            NotesCue.shared.stop(); comp.stop()
+            check("notes.cueTestName", NotesCue.name.hasSuffix(".test"))
+        }
+        DistributedNotificationCenter.default().removeObserver(ear)
+
+        // Claude's tool: one format whatever it is given, in the service where asked, and nothing made when it can't be right.
+        let head = PlaylistItem(kind: .header("Message")), end = PlaylistItem(kind: .header("End"))
+        let pl = Playlist(name: "Notes Test Service", items: [head, end])
+        store.editShow { $0.playlists.append(pl) }
+        let made = try? NotesTools.run("make_notes", ["name": "Made Notes", "playlist": "notes test service", "after": "message", "slides": [
+            ["heading": "Word (T100)", "points": ["- verbum: a word", "•  Second. More about it."]],
+            ["heading": "Long", "points": points],
+            ["heading": "Quote", "points": ["A line someone said"], "plain": true],
+        ] as [[String: Any]]])
+        let set = store.show.playlists.first { $0.id == pl.id }?.items.dropFirst().first.flatMap { i -> Presentation? in
+            if case .presentation(let id) = i.kind { return store.presentation(id) }
+            return nil
+        }
+        check("notes.tool", made?.isError == false && set?.name == "Made Notes" && set?.kind == .message && set?.groups.map(\.name) == ["Word (T100)", "Long", "Quote"]
+              && set?.groups[0].slides.first?.plainText == "Word (T100)\n\n• verbum: a word\n\n• Second. More about it." && set?.groups[1].slides.count == pieces.count
+              && set?.groups[2].slides.first?.plainText == "Quote\n\nA line someone said")
+        check("notes.toolReadable", set.map { StreamNotes.check([$0]).findings.isEmpty } == true)
+        let count = store.presentations.count
+        let bad = [["name": "x", "slides": [["heading": "", "points": ["a"]] as [String: Any]]], ["name": "x", "playlist": "No Such Service", "slides": [["heading": "A", "points": ["a"]] as [String: Any]]],
+                   ["name": "x", "slides": [[String: Any]]()]] as [[String: Any]]
+        check("notes.toolRefuses", bad.allSatisfy { (try? NotesTools.run("make_notes", $0)) == nil } && store.presentations.count == count)
+        if let set {
+            _ = try? NotesTools.run("make_notes", ["name": "Made Again", "presentation": set.id.uuidString, "slides": [["heading": "A", "points": ["b"]] as [String: Any]]])
+            check("notes.toolRedo", store.presentation(set.id)?.name == "Made Again" && store.presentation(set.id)?.groups.count == 1 && store.presentations.count == count)
+            store.delete(set.id)
+        }
+        check("notes.toolListed", AssistantTools.listed.contains { $0["name"] as? String == "make_notes" })
+
+        store.delete(p.id)
+        store.editShow { $0.playlists = keepPlaylists; $0.screens = keepScreens }
+        ui.presentationID = keepOpen
+    }
+
+    /// The Follow tab: what it sets reaches the follower and is kept, its limits hold, and it says how the follower is going.
+    @MainActor private static func followTab(_ check: (String, Bool) -> Void, wait: (Double, @escaping () -> Bool) async -> Void) async {
+        let follow = SpeakerFollow.shared, store = Store.shared, key = NotesCue.name + ".follow", keep = UserDefaults.standard.dictionary(forKey: key)
+        let shot = follow.shot, zoom = follow.zoom, speed = follow.speed
+        var told: [[String: String]] = []
+        let ear = DistributedNotificationCenter.default().addObserver(forName: .init(NotesCue.name), object: nil, queue: .main) { n in
+            told.append((n.userInfo ?? [:]).reduce(into: [:]) { if let k = $1.key as? String, let v = $1.value as? String { $0[k] = v } })
+        }
+        func reply(_ state: String, _ enlarged: String) {
+            DistributedNotificationCenter.default().postNotificationName(.init(NotesCue.name + ".follower"), object: nil, userInfo: ["state": state, "enlarged": enlarged], deliverImmediately: true)
+        }
+        follow.reset(); await wait(1) { told.last?["shot"] == "wide" }
+        check("follow.standard", follow.isStandard && told.last?["zoom"] == "1.000" && told.last?["speed"] == "0.500")
+        told = []
+        follow.set(shot: .torso); follow.set(zoom: 1.4); follow.set(speed: 0.9)
+        await wait(1) { !told.isEmpty }; await wait(0.2) { false }
+        // Set together, it is told once, with where everything ended up, and still says the notes are down.
+        check("follow.told", told.count == 1 && told[0]["shot"] == "torso" && told[0]["zoom"] == "1.400" && told[0]["speed"] == "0.900" && told[0]["up"] == "0")
+        let kept = UserDefaults.standard.dictionary(forKey: key)
+        check("follow.kept", kept?["shot"] as? String == "torso" && kept?["zoom"] as? Double == 1.4 && kept?["speed"] as? Double == 0.9)
+        follow.set(shot: .face); check("follow.newShot", follow.zoom == 1 && follow.speed == 0.9)
+        follow.set(zoom: 9); let most = follow.zoom; follow.set(zoom: 0); let least = follow.zoom; follow.set(zoom: .nan); let odd = follow.zoom
+        follow.set(shot: .wide); follow.set(zoom: 0.2); follow.set(speed: 7)
+        check("follow.limits", most == 1.8 && least == 0.6 && odd == 1 && follow.zoom == 1 && follow.speed == 1)
+        reply("following", "2.40"); await wait(1) { follow.state == .following }
+        check("follow.state", follow.state == .following && follow.enlarged == 2.4)
+        reply("ready", "not a number"); await wait(1) { follow.state == .ready }
+        check("follow.stateOdd", follow.state == .ready && follow.enlarged == 0)
+        // Nobody answers here, so while the tab is open it soon says the follower isn't running.
+        let looking = Task { await follow.check() }
+        await wait(2) { follow.state == .missing }; looking.cancel()
+        check("follow.missing", follow.state == .missing)
+        // The tab is only there with a Notes screen to follow for.
+        let screens = store.show.screens, seen = UIState.Tool.visible.contains(.follow)
+        store.editShow { $0.screens.removeAll { $0.content == .notes } }
+        check("follow.tabShown", seen && !UIState.Tool.visible.contains(.follow))
+        store.editShow { $0.screens = screens }
+        follow.set(shot: shot); follow.set(zoom: zoom); follow.set(speed: speed); await wait(0.1) { false }
+        if let keep { UserDefaults.standard.set(keep, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+        DistributedNotificationCenter.default().removeObserver(ear)
+    }
+}
+#endif

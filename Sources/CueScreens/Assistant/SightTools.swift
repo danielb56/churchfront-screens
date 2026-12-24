@@ -85,7 +85,7 @@ enum SightTools {
         let view = ZStack(alignment: .topLeading) {
             Color.black
             // The overlay leaves live video to the outputs' own players; here a still frame stands in for it.
-            if s.role != .stage, let m = live.media, m.kind == .video, store.liveLook(for: s.id).layers.contains(.media) {
+            if s.role != .stage, s.content == nil, let m = live.media, m.kind == .video, store.liveLook(for: s.id).layers.contains(.media) {
                 SlideMediaStill(media: m)
             }
             CompositeOverlay(screenID: s.id, includeMedia: true).id(UUID())

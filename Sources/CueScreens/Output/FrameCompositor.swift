@@ -659,7 +659,7 @@ private final class OverlayRenderer {
         let r = c.canvasRect
         let look = store.liveLook(for: c.screenID)
         let screen = self.screen
-        if let screen, screen.content == .scriptureWave { renderScripture(screen); return }
+        if let screen, screen.content != nil { renderFeed(screen); return }
 
         // Everything above the media layer, drawn by SwiftUI with the placed
         // videos left out (they are laid in frame by frame underneath).
@@ -793,10 +793,13 @@ private final class OverlayRenderer {
     /// The bar last drawn for a Scripture Wave screen, kept so a redraw for something else sends nothing new.
     private var lastWave: (content: ScriptureWave.Content, scale: CGFloat, image: CIImage, bitmap: CGImage)?
 
-    /// A Scripture Wave screen: the live Bible slide as the Wave bar, or a clear picture. Media, overlays,
-    /// messages, other slides and test patterns never reach it, and each change replaces the last outright,
-    /// with no fade to leave one verse showing through the next.
-    private func renderScripture(_ screen: ScreenConfig) {
+    /// The Notes panel last drawn, kept the same way.
+    private var lastNotes: (state: StreamNotes.State, scale: CGFloat, image: CIImage, bitmap: CGImage)?
+
+    /// A Scripture Wave screen: the live Bible slide as the Wave bar, or a clear picture. A Notes screen: the live
+    /// notes as its panel. Media, overlays, messages, other slides and test patterns never reach either, and each
+    /// change replaces the last outright, with no fade to leave one verse showing through the next.
+    private func renderFeed(_ screen: ScreenConfig) {
         let c = compositor
         for m in held { ElementPlayers.shared.release(m) }
         held = []
@@ -805,9 +808,21 @@ private final class OverlayRenderer {
         keepDrawingWhileMoving(nil)
         ticks = false
         lastSlideKey = nil; lastAnnounceKey = nil; lastMediaKey = nil; lastUpperKey = nil
+        let scale = c.canvasRect.width / canvasSize.width
+        if screen.content == .notes {
+            defer { NotesCue.shared.set(StreamNotes.liveCallsForPanel(for: screen)) }     // after the panel has its words
+            var state = StreamNotes.liveState(for: screen)
+            // Why there are no words doesn't change the picture.
+            if case .show = state {} else { state = .clear("") }
+            if let last = lastNotes, last.state == state, last.scale == scale { c.showOnly(last.image, bitmap: last.bitmap); return }
+            guard let cg = StreamNotesRenderer.image(state, scale: scale) else { lastNotes = nil; c.showOnly(nil); return }
+            let image = c.overlayImage(cg)
+            lastNotes = (state, scale, image, cg)
+            c.showOnly(image, bitmap: cg)
+            return
+        }
         let state = ScriptureWave.liveState(for: screen)
         ScriptureWave.note(state, screen: screen.id)
-        let scale = c.canvasRect.width / canvasSize.width
         guard let content = state.content else { lastWave = nil; c.showOnly(nil); return }
         if let last = lastWave, last.content == content, last.scale == scale { c.showOnly(last.image, bitmap: last.bitmap); return }
         guard let cg = ScriptureWaveRenderer.image(content, scale: scale) else { lastWave = nil; c.showOnly(nil); return }

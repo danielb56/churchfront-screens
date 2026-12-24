@@ -269,7 +269,7 @@ struct MacrosTool: View {
     private var clearSection: some View { ClearPanel() }
 }
 
-/// The clear commands. Full: a heading, Clear all across the top, the layers in a grid.
+/// The clear commands. Full: a heading, Clear all across the top, what sits over the screens in a grid.
 /// Compact (pinned at the top of Show mode's operator panel): Clear all as a tall button beside
 /// the layers. Each layer shows a red dot while it has something on it.
 struct ClearPanel: View {
@@ -295,18 +295,14 @@ struct ClearPanel: View {
         .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, w in width = w } })
     }
 
-    private var columns: Int { compact ? (width < 330 ? 2 : 3) : (width < 330 ? 2 : 3) }
-    private var layerRows: CGFloat { CGFloat((7 + columns - 1) / columns) }
+    private var columns: Int { width < 330 ? 2 : 3 }
+    private var layerRows: CGFloat { CGFloat((3 + columns - 1) / columns) }
 
     private var layers: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
-            clearButton("Slide", "text.alignleft", .clear(.slide), on: live.slide != nil)
-            clearButton("Media", "film", .clear(.media), on: live.media != nil)
-            clearButton("Announce", "megaphone", .clear(.announcements), on: live.announcement != nil)
             clearButton("Overlays", "square.on.square", .clear(.props), on: !live.props.isEmpty)
             clearButton("Messages", "text.bubble", .clear(.messages), on: live.message != nil)
             clearButton("To logo", "seal", .clearToLogo, on: live.logo)
-            clearButton("Audio", "speaker.wave.2", .stopAudio, on: AudioDeck.shared.playing != nil)   // fades the music out
         }
     }
 
@@ -337,7 +333,7 @@ struct ClearPanel: View {
     }
 
     private var anythingLive: Bool {
-        live.slide != nil || live.media != nil || live.announcement != nil || !live.props.isEmpty || live.message != nil
+        live.slide != nil || live.media != nil || live.audio != nil || live.announcement != nil || !live.props.isEmpty || live.message != nil
     }
 
     private func clearButton(_ title: String, _ icon: String, _ action: Action, on: Bool) -> some View {

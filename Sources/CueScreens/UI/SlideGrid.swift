@@ -435,7 +435,7 @@ struct SlideGrid: View {
     }
 
     private func isNext(_ p: Presentation, _ ps: PlaySlide) -> Bool {
-        guard let n = live.step(from: live.slide, by: 1, crossItems: item != nil) else { return false }
+        guard let n = live.nextCue, item != nil || n.presentationID == (live.slide ?? live.announcement)?.presentationID else { return false }
         return n.presentationID == p.id && n.index == ps.index && sameItem(n)
     }
 

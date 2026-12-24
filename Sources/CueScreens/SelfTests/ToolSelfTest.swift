@@ -273,6 +273,8 @@ enum ToolSelfTest {
                 if name == "pause" { try? await Task.sleep(nanoseconds: UInt64((input["s"] as? Double ?? 1) * 1e9)); continue }
                 let r = await AssistantTools.run(name, input) { _ in true }
                 out.append(["tool": name, "error": r.isError, "summary": r.summary ?? "", "result": r.text])
+                // Pictures go beside the results, numbered by the call that took them: calls.json.4.jpg.
+                for d in r.images { try? d.write(to: URL(fileURLWithPath: "\(path).\(out.count).jpg")) }
             }
             while LyricTiming.running > 0 { try? await Task.sleep(nanoseconds: 500_000_000) }
             out.append(["tools_json_valid": JSONSerialization.isValidJSONObject(AssistantTools.definitions)])

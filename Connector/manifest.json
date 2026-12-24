@@ -37,6 +37,10 @@
       "description": "The slides of one presentation"
     },
     {
+      "name": "make_notes",
+      "description": "Make sermon notes, points and Strong's word studies as slides in one format, splitting long ones"
+    },
+    {
       "name": "search_library",
       "description": "Find songs and sermons by name or words"
     },

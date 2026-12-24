@@ -64,6 +64,7 @@ struct Inspector: View {
                     case .stage: StageTool()
                     case .sync: SyncTool()
                     case .record: BroadcastTool()
+                    case .follow: FollowTool()
                     }
                 }
                 .padding(.horizontal, 12).padding(.bottom, 12)

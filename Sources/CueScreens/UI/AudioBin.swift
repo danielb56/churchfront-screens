@@ -61,7 +61,11 @@ struct AudioBin: View {
     private var sidebar: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 1) {
-                BrowserCaption(title: "Music playlists", action: newPlaylist, actionHelp: "New music playlist")
+                // One thing is on at a time, so there is no background music to line up: only a library that already
+                // has music playlists shows them.
+                if !store.show.audioPlaylists.isEmpty {
+                    BrowserCaption(title: "Music playlists", action: newPlaylist, actionHelp: "New music playlist")
+                }
                 ForEach(store.show.audioPlaylists) { pl in
                     BrowserRow(icon: "music.note.list", title: pl.name, selected: source == .playlist(pl.id),
                                count: pl.tracks.count, live: deck.playlistID == pl.id)
@@ -300,10 +304,12 @@ struct AudioBin: View {
         .help("Double-click to play")
         .contextMenu {
             Button("Play now") { Live.shared.perform(.playMedia(t)) }
-            Menu("Add to playlist") {
-                ForEach(store.show.audioPlaylists.filter { $0.id != playlistID }) { pl in Button(pl.name) { addTracks(pl.id, [t]) } }
-                Divider()
-                Button("New playlist…") { if let id = newPlaylistID() { addTracks(id, [t]) } }
+            if !store.show.audioPlaylists.isEmpty {
+                Menu("Add to playlist") {
+                    ForEach(store.show.audioPlaylists.filter { $0.id != playlistID }) { pl in Button(pl.name) { addTracks(pl.id, [t]) } }
+                    Divider()
+                    Button("New playlist…") { if let id = newPlaylistID() { addTracks(id, [t]) } }
+                }
             }
             if playlistID == nil && !store.show.media.contains(where: { $0.path == t.path }) {
                 Button("Add to sounds") { store.editShow { $0.media.append(t) } }

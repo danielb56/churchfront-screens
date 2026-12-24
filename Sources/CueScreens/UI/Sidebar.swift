@@ -530,15 +530,24 @@ struct Sidebar: View {
                         guard let i = pl.items.firstIndex(where: { $0.id == id }) else { return }
                         tapItem(pl, i, pl.items[i])
                     })) {
-                    ForEach(Array(pl.items.enumerated()), id: \.element.id) { i, item in
-                        // Every item numbered, headers too.
+                    ForEach(ServiceSections.rows(pl.items, folded: ui.foldedHeaders).map { (offset: $0, element: pl.items[$0]) }, id: \.element.id) { i, item in
                         // No numbers; sections as a coloured dot and caps, items with a type icon.
                         playlistRow(pl, i, item)
                         .padding(.top, item.isHeader ? 8 : 0)
-                        .listRowBackground(isLive(pl, i) ? RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.program.opacity(0.16)).padding(.horizontal, 6) : nil)
+                        .listRowBackground(isLive(pl, i) || foldedMark(pl, i) == .live ? RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.program.opacity(0.16)).padding(.horizontal, 6) : nil)
                             .tag(item.id)
                             .contextMenu {
                                 if case .header = item.kind {
+                                    let folded = ui.foldedHeaders.contains(item.id)
+                                    Button(folded ? "Expand" : "Collapse") { ServiceSections.fold(item.id, !folded) }
+                                    Button("Collapse all") { ServiceSections.fold(item.id, true, all: true) }
+                                    Button("Expand all") { ServiceSections.fold(item.id, false, all: true) }
+                                    Divider()
+                                    Button("Move section up") { moveSection(item.id, later: false) }
+                                        .disabled(ServiceSections.moved(pl.items, header: item.id, later: false) == nil)
+                                    Button("Move section down") { moveSection(item.id, later: true) }
+                                        .disabled(ServiceSections.moved(pl.items, header: item.id, later: true) == nil)
+                                    Divider()
                                     Menu("Header color") {
                                         ForEach(HeaderColors.presets, id: \.0) { name, c in
                                             Button { editItem(item.id) { $0.color = c } } label: {
@@ -576,11 +585,20 @@ struct Sidebar: View {
                                 Button("Remove from playlist", role: .destructive) {
                                     guard ui.itemIndex != i || DraftExit.allow() else { return }
                                     let id = item.id
+                                    // What was under a header taken out is under the one before it now, and shows.
+                                    let under = ServiceSections.section(at: i, in: pl.items).dropFirst().map { pl.items[$0].id }
                                     editPlaylist { $0.items.removeAll { $0.id == id } }
+                                    ServiceSections.reveal(under, in: pl.id)
                                 }
                             }
                     }
-                    .onMove { from, to in editPlaylist { $0.items.move(fromOffsets: from, toOffset: to) } }
+                    // A header takes its section with it. With Option held it moves alone.
+                    .onMove { from, to in
+                        let folded = ui.foldedHeaders, alone = NSEvent.modifierFlags.contains(.option)
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            editPlaylist { $0.items = ServiceSections.moved($0.items, folded: folded, from: from, to: to, alone: alone) }
+                        }
+                    }
                 }
                 .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)
@@ -589,7 +607,9 @@ struct Sidebar: View {
                 .dropDestination(for: String.self) { strings, _ in
                     guard ui.allows(.editPlaylist) else { return false }
                     let ids = strings.compactMap(UUID.init(uuidString:)).filter { store.presentation($0) != nil }
-                    editPlaylist { pl in pl.items += ids.map { PlaylistItem(kind: .presentation($0)) } }
+                    let new = ids.map { PlaylistItem(kind: .presentation($0)) }
+                    editPlaylist { $0.items += new }
+                    ServiceSections.reveal(new.map(\.id), in: pl.id)
                     return !ids.isEmpty
                 }
                 if pl.items.isEmpty {
@@ -811,7 +831,7 @@ struct Sidebar: View {
         if !item.isPlaceholder { ui.playlistScroll = item.id }   // placeholders aren't in the slide area
         switch item.kind {
         case .presentation: break
-        case .media(let m): live.perform(.playMedia(m))
+        case .media: live.perform(.triggerPlaylistItem(playlist: pl.id, item: i, slide: 0))
         case .header, .placeholder: break
         }
     }
@@ -819,8 +839,13 @@ struct Sidebar: View {
     @ViewBuilder private func playlistRow(_ pl: Playlist, _ i: Int, _ item: PlaylistItem) -> some View {
         switch item.kind {
         case .header(let name):
-            // A colored band; right-click to change the color.
-            HeaderBand(name: Binding(get: { name }, set: { v in editItem(item.id) { $0.kind = .header(v) } }), color: item.color)
+            // Its arrow folds the section; right-click to move the section or change the color.
+            HeaderBand(name: Binding(get: { name }, set: { v in editItem(item.id) { $0.kind = .header(v) } }), color: item.color,
+                       folded: ui.foldedHeaders.contains(item.id), count: ServiceSections.section(at: i, in: pl.items).count - 1,
+                       mark: foldedMark(pl, i)) {
+                let on = !ui.foldedHeaders.contains(item.id), all = NSEvent.modifierFlags.contains(.option)
+                withAnimation(.easeOut(duration: 0.15)) { ServiceSections.fold(item.id, on, all: all) }
+            }
         case .placeholder(let name):
             HStack(spacing: 6) {
                 PlaceholderRow(name: Binding(get: { name }, set: { v in editItem(item.id) { $0.kind = .placeholder(v) } })) { ids in
@@ -850,7 +875,7 @@ struct Sidebar: View {
                     .font(Signal.sans(13, selected || on ? .semibold : .regular))
                     .foregroundStyle(selected ? Signal.accent : Signal.ink).lineLimit(1)
                 Spacer(minLength: 4)
-                if on, let p, let cue = live.slide {
+                if on, let p, let cue = live.slide ?? live.announcement {
                     Text("\(cue.index + 1)/\(p.ordered().count)").font(Signal.mono(10, .semibold)).foregroundStyle(Self.counterInk(selected: selected))
                 } else if next {
                     Text("Next").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.success)
@@ -877,7 +902,7 @@ struct Sidebar: View {
                     .foregroundStyle(panelOpen ? Signal.accent : Signal.ink).lineLimit(1)
                 Spacer(minLength: 4)
                 if on {
-                    Text("On air").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.program)
+                    Text(m.kind == .audio ? "Playing" : "On air").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.program)
                 } else if next {
                     Text("Next").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.success)
                 }
@@ -891,19 +916,25 @@ struct Sidebar: View {
         }
     }
 
-    /// On the screens: its slide is live, or its picture or video is showing.
+    /// On: its slide is live, or its picture, video or sound is playing.
     private func isLive(_ pl: Playlist, _ i: Int) -> Bool { live.itemOnAir(i, in: pl) }
 
-    /// The next presentation after the live one in this playlist. With no slide live from here and a picture
-    /// or video of this service showing, the item a video would go on to.
-    private func nextItem(_ pl: Playlist) -> Int? {
-        guard live.slide?.playlistID == pl.id, let i = live.slide?.itemIndex else {
-            guard let m = live.media, live.mediaItemIndex(in: pl) != nil, let after = live.itemAfter(m), after.playlist == pl.id else { return nil }
-            return after.index
-        }
-        for j in pl.items.indices where j > i { if case .presentation = pl.items[j].kind { return j } }
-        return nil
+    /// What a folded header says for the items it hides: that one of them is on, or is next.
+    private func foldedMark(_ pl: Playlist, _ i: Int) -> HeaderBand.Mark? {
+        guard pl.items[i].isHeader, ui.foldedHeaders.contains(pl.items[i].id) else { return nil }
+        let own = ServiceSections.section(at: i, in: pl.items)
+        if own.contains(where: { isLive(pl, $0) }) { return .live }
+        return nextItem(pl).map(own.contains) == true ? .next : nil
     }
+
+    private func moveSection(_ header: UUID, later: Bool) {
+        withAnimation(.easeOut(duration: 0.15)) {
+            editPlaylist { pl in if let items = ServiceSections.moved(pl.items, header: header, later: later) { pl.items = items } }
+        }
+    }
+
+    /// The item after the one that is on, whatever it is: where Next goes from its last slide.
+    private func nextItem(_ pl: Playlist) -> Int? { live.itemAfterLive(in: pl) }
 
     /// The row the list shows as selected: the item whose panel is open, else the one the window is on.
     static func selectedItem(in pl: Playlist, _ ui: UIState) -> UUID? {
@@ -1118,8 +1149,15 @@ enum ColorSwatch {
 /// the letters (a text field in the list kept a fixed height and cut off
 /// letters below the line); double-click to rename it.
 struct HeaderBand: View {
+    /// What a folded section holds that the operator needs to see.
+    enum Mark { case live, next }
+
     @Binding var name: String
     var color: RGBA?
+    var folded = false
+    var count = 0
+    var mark: Mark? = nil
+    var toggle: () -> Void = {}
     @State private var editing = false
     @State private var draft = ""
     @State private var hovering = false
@@ -1143,9 +1181,28 @@ struct HeaderBand: View {
             }
         }
         .font(Signal.sans(10, .bold)).tracking(0.8).textCase(.uppercase).foregroundStyle(editing ? Signal.ink : Signal.inkMuted)
-        .padding(.leading, 14).padding(.vertical, 3)
+        .padding(.leading, 18).padding(.trailing, folded ? 52 : 22).padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .leading) { Circle().fill(color?.color ?? Signal.inkSubtle).frame(width: 6, height: 6) }   // a dot, not a band
+        // The arrow, in the header's color: folds the section, or opens it.
+        .overlay(alignment: .leading) {
+            Button(action: toggle) {
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                    .rotationEffect(.degrees(folded ? -90 : 0))
+                    .foregroundStyle(color?.color ?? Signal.inkMuted)
+                    .frame(width: 18, height: 20, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(folded ? "Expand \(name)" : "Collapse \(name)")
+            .help((folded ? "Expand" : "Collapse") + " (Option-click for every section)")
+        }
+        // Folded: how many items it holds, or that one of them is on or next.
+        .overlay(alignment: .trailing) {
+            if folded, !editing, !(hovering && UIState.shared.gate(.editPlaylist) == .open) {
+                Text(mark == .live ? "On air" : mark == .next ? "Next" : "\(count)")
+                    .font(mark == nil ? Signal.mono(10) : Signal.sans(10, .semibold))
+                    .foregroundStyle(mark == .live ? Signal.program : mark == .next ? Signal.success : Signal.inkSubtle)
+            }
+        }
         // Under the pointer, a pencil at its right starts the rename, as a double-click does.
         .overlay(alignment: .trailing) {
             if hovering, !editing, UIState.shared.gate(.editPlaylist) == .open {
@@ -1158,7 +1215,7 @@ struct HeaderBand: View {
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2, perform: rename)
-        .help("Double-click to rename")
+        .help("Double-click to rename. Drag to move the whole section.")
     }
 
     private func rename() { draft = name; editing = true }
@@ -1278,6 +1335,7 @@ enum ServiceItems {
             let at = s.playlists[i].items.firstIndex(where: { $0.id == after }).map { $0 + 1 } ?? s.playlists[i].items.count
             s.playlists[i].items.insert(contentsOf: new, at: at)
         }
+        ServiceSections.reveal(new.map(\.id), in: playlist)
         return new.map(\.id)
     }
 

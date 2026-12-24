@@ -174,8 +174,8 @@ enum ScriptureWaveFonts {
 /// Draws the Wave bar with Core Graphics and Core Text, the same for an output's frame and for a preview. Drawn
 /// straight into a bitmap that was cleared first, so a picture with no scripture is clear to the last pixel.
 enum ScriptureWaveRenderer {
-    private static let space = CGColorSpace(name: CGColorSpace.sRGB)!
-    private static func rgb(_ hex: UInt32, _ alpha: Double = 1) -> CGColor {
+    static let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    static func rgb(_ hex: UInt32, _ alpha: Double = 1) -> CGColor {
         CGColor(colorSpace: space, components: [CGFloat((hex >> 16) & 255) / 255, CGFloat((hex >> 8) & 255) / 255, CGFloat(hex & 255) / 255, alpha])!
     }
     static let verseColor = rgb(0xfffdf9)
@@ -199,7 +199,7 @@ enum ScriptureWaveRenderer {
     }
 
     /// A clear bitmap at `scale`, set to the picture's own coordinates: from the top left, y running down.
-    private static func canvas(_ scale: CGFloat) -> CGContext? {
+    static func canvas(_ scale: CGFloat) -> CGContext? {
         let w = Int((ScriptureWaveLayout.frame.width * scale).rounded()), h = Int((ScriptureWaveLayout.frame.height * scale).rounded())
         guard w > 0, h > 0,
               let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space,
@@ -247,7 +247,7 @@ enum ScriptureWaveRenderer {
         return layout.content.left ? CGRect(x: p.minX, y: p.minY, width: p.width, height: 182) : p
     }
 
-    private static func quality(_ ctx: CGContext) {
+    static func quality(_ ctx: CGContext) {
         ctx.setShouldAntialias(true)
         ctx.setAllowsAntialiasing(true)
         ctx.interpolationQuality = .high
@@ -312,7 +312,7 @@ enum ScriptureWaveRenderer {
     // MARK: The sheet
 
     /// The design's 102 degree gradient: from the top left's blue through near black and back toward blue.
-    private static func background(_ ctx: CGContext, in p: CGRect) {
+    static func background(_ ctx: CGContext, in p: CGRect) {
         let angle = 102 * Double.pi / 180
         let dir = CGPoint(x: sin(angle), y: -cos(angle))
         let length = abs(p.width * dir.x) + abs(p.height * dir.y)
@@ -325,7 +325,7 @@ enum ScriptureWaveRenderer {
 
     /// The wave at the bar's right end: the design's five shapes, drawn on its 1696 by 191 sheet and stretched
     /// to the bar's height when the bar grows.
-    private static func wave(_ ctx: CGContext, in p: CGRect) {
+    static func wave(_ ctx: CGContext, in p: CGRect) {
         ctx.saveGState()
         ctx.translateBy(x: p.minX, y: p.minY)
         ctx.scaleBy(x: p.width / ScriptureWaveLayout.width, y: p.height / ScriptureWaveLayout.baseHeight)
@@ -413,7 +413,7 @@ enum ScriptureWaveRenderer {
     }
 
     /// Fraunces draws old-style figures unless asked for lining ones, as the design asks.
-    private static func numerals(_ font: CTFont) -> CTFont {
+    static func numerals(_ font: CTFont) -> CTFont {
         let feature: [CFString: Any] = [kCTFontOpenTypeFeatureTag: "lnum", kCTFontOpenTypeFeatureValue: 1]
         let desc = CTFontDescriptorCreateCopyWithAttributes(CTFontCopyFontDescriptor(font), [kCTFontFeatureSettingsAttribute: [feature]] as CFDictionary)
         return CTFontCreateWithFontDescriptor(desc, CTFontGetSize(font), nil)
@@ -450,9 +450,14 @@ enum ScriptureWaveRenderer {
     }
 
     private static func logo(in p: CGRect, ctx: CGContext) {
+        self.mark(right: p.maxX - ScriptureWaveLayout.logoTrail, middle: p.midY, width: ScriptureWaveLayout.logoWidth, ctx: ctx)
+    }
+
+    /// The church's mark, its right edge and its middle placed.
+    static func mark(right: Double, middle: Double, width w: Double, ctx: CGContext) {
         guard let mark = HSHWBrand.mark?.cgImage(forProposedRect: nil, context: nil, hints: nil), mark.width > 0 else { return }
-        let w = ScriptureWaveLayout.logoWidth, h = w * Double(mark.height) / Double(mark.width)
-        let r = CGRect(x: p.maxX - ScriptureWaveLayout.logoTrail - w, y: p.midY - h / 2, width: w, height: h)
+        let h = w * Double(mark.height) / Double(mark.width)
+        let r = CGRect(x: right - w, y: middle - h / 2, width: w, height: h)
         ctx.saveGState()
         shadow(ctx, x: 0, y: 2, blur: 4, color: rgb(0x000000, 0.6))
         ctx.translateBy(x: r.minX, y: r.maxY)

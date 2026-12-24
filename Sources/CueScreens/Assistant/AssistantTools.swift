@@ -39,7 +39,7 @@ enum AssistantTools {
             tool("get_presentation", "The full slides of one presentation, in play order, with group names, labels, notes and media. detail: true adds each slide's id, section id, chords and cues (actions, as edit_slides takes them) and the full background.",
                  ["presentation": ["type": "string", "description": "Id or name"], "detail": ["type": "boolean"]], ["presentation"]),
             tool("search_library", "Find presentations whose name or slide text contains the query.", ["query": str], ["query"]),
-            tool("create_presentation", "Make a new song, sermon, announcement loop or scripture presentation. Keep lyric slides to two to four short lines. Returns its id.",
+            tool("create_presentation", "Make a new song, sermon, announcement loop or scripture presentation. Keep lyric slides to two to four short lines. For sermon notes, points, definitions or Strong's use make_notes. Returns its id.",
                  ["name": str,
                   "kind": ["type": "string", "enum": PresentationKind.allCases.map(\.rawValue)],
                   "theme": ["type": "string", "description": "Theme id or name; the default fits the kind"],
@@ -112,7 +112,7 @@ enum AssistantTools {
                  ["name", "kind"]),
             tool("set_screen", "Add or change an output screen. Output is none, window, the name of a display, or blackmagic <n> (a DeckLink output by its number in get_show; add key to use that card's hardware keyer, fill on its first connector and key on its second), or blackmagic fill <n> key <m> (fill and key on two outputs, such as two connectors of a DeckLink Duo 2 or Quad 2; for lower thirds into an ATEM, set the ATEM's key to pre-multiplied), with an optional mode such as 1080p5994 (default 1080p2997), or ndi [name] (optionally with alpha), which sends the screen to the network as an NDI source. An NDI source or camera on the media layer is the live command \"ndi <source>\" or \"camera <name>\".",
                  ["name": str, "role": ["type": "string", "enum": ["audience", "stage"]], "output": str, "enabled": bool,
-                  "content": ["type": "string", "enum": ["layers", "scripture_wave"], "description": "scripture_wave: the screen shows only the live Bible slide, as the Wave bar on a clear picture, for OBS or a switcher to lay over a camera (give it the output \"ndi Scripture Wave alpha\"). layers, the default: the layers of its look"],
+                  "content": ["type": "string", "enum": ["layers", "scripture_wave", "notes"], "description": "notes: only the live notes slide (or verse), as a panel down the left for OBS to put beside a camera. scripture_wave: the screen shows only the live Bible slide, as the Wave bar on a clear picture, for OBS or a switcher to lay over a camera (give it the output \"ndi Scripture Wave alpha\"). layers, the default: the layers of its look"],
                   "background_solid": ["type": "number", "description": "For scripture_wave: how solid the bar's background is, from 0.25 to 1 (0.75 unless set); the words and logo stay solid"],
                   "wave_layout": ["type": "string", "enum": ["lower_third", "left_panel"], "description": "For scripture_wave: lower_third (default) or left_panel"],
                   "wave_lines": ["type": "integer", "description": "For scripture_wave: lines before shrinking, 0 for automatic (2 to 6 for lower_third, 6 to 10 for left_panel)"],
@@ -151,7 +151,7 @@ enum AssistantTools {
                       "screen": str, "layers": ["type": "array", "items": ["type": "string", "enum": Layer.allCases.map(\.rawValue)]],
                       "theme": str], "required": ["screen", "layers"]]]],
                  ["name", "screens"]),
-        ] + SongTools.definitions + DesignTools.definitions + TransitionTools.definitions + SyncTools.definitions + BibleTools.definitions + PlanningCenterTools.definitions + PraiseChartsTools.definitions + BroadcastTools.definitions + ObjectTools.definitions + ConnectorTools.definitions + SightTools.definitions + AppTools.definitions
+        ] + NotesTools.definitions + SongTools.definitions + DesignTools.definitions + TransitionTools.definitions + SyncTools.definitions + BibleTools.definitions + PlanningCenterTools.definitions + PraiseChartsTools.definitions + BroadcastTools.definitions + ObjectTools.definitions + ConnectorTools.definitions + SightTools.definitions + AppTools.definitions
     }()
 
     /// What an MCP client reads at the start of every chat: everything but the setup tools,
@@ -251,6 +251,7 @@ enum AssistantTools {
             if DesignTools.handles(name) { return try await DesignTools.run(name, input) }
             if TransitionTools.handles(name) { return try TransitionTools.run(name, input) }
             if SongTools.handles(name) { return try SongTools.run(name, input) }
+            if NotesTools.handles(name) { return try NotesTools.run(name, input) }
             switch name {
             case "get_show": return Outcome(text: json(try showView(input)))
             case "get_presentation":
@@ -875,7 +876,7 @@ enum AssistantTools {
             if role == .stage && s.stageLayoutID == nil { s.stageLayoutID = store.show.stageLayouts.first?.id }
         }
         if let e = input["enabled"] as? Bool { s.enabled = e }
-        if let c = input["content"] as? String { s.content = c == "scripture_wave" ? .scriptureWave : nil }
+        if let c = input["content"] as? String { s.content = c == "scripture_wave" ? .scriptureWave : c == "notes" ? .notes : nil }
         if let o = (input["background_solid"] as? NSNumber)?.doubleValue { s.plateOpacity = min(1, max(0.25, o)) }
         if let raw = input["wave_layout"] {
             guard let layout = raw as? String, layout == "lower_third" || layout == "left_panel" else {
@@ -1110,6 +1111,7 @@ enum AssistantTools {
             d["slide"] = ["presentation": p.name, "n": s.index + 1, "group": s.group.name, "text": s.slide.plainText]
         }
         if let n = live.nextSlide { d["next"] = n.slide.plainText }
+        else if live.place != nil, case .media(let m, _)? = live.upNext { d["next"] = m.name }
         if let m = live.media { d["media"] = m.name }
         if let a = AudioDeck.shared.playing {
             d["music"] = a.name
@@ -1222,6 +1224,13 @@ enum AssistantTools {
                     case .show(let c): d["showing"] = c.reading.reference + (c.reading.translation.isEmpty ? "" : " " + c.reading.translation)
                     case .clear(let why): d["showing"] = "nothing: " + why
                     case .fault(let why): d["showing"] = "nothing: " + why
+                    }
+                }
+                if sc.content == .notes {
+                    d["content"] = "notes"
+                    switch StreamNotes.liveState(for: sc) {
+                    case .show(let page, let size): d["showing"] = "\(page.heading), at size \(size)"
+                    case .clear(let why), .fault(let why): d["showing"] = "nothing: " + why
                     }
                 }
                 if let c = Store.shared.canvas(sc.canvasID) {
