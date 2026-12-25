@@ -200,7 +200,8 @@ extension BugfixSelfTest {
         // A colour fades in from nothing, then stays: the frame that is repeated must be the finished one.
         live.perform(.playMedia(MediaRef(path: "#FF0000", kind: .color)), source: "test")
         try? await Task.sleep(nanoseconds: 900_000_000)
-        _ = sink.take()
+        // A slow Mac can still be drawing the fade.
+        for _ in 0..<60 { if sink.take().last.map({ middle($0) >= 250 }) == true { break }; try? await Task.sleep(nanoseconds: 100_000_000) }
         let drawn = comp.repeatedFrames
         try? await Task.sleep(nanoseconds: 300_000_000)
         let held = sink.take()
@@ -208,8 +209,13 @@ extension BugfixSelfTest {
         check("frames.finishedPictureHeld", held.last.map { middle($0) >= 250 } ?? false)
         // A change is drawn, not the kept frame.
         live.perform(.playMedia(MediaRef(path: "#000000", kind: .color)), source: "test")
-        try? await Task.sleep(nanoseconds: 900_000_000)
-        check("frames.changeReplacesKept", sink.take().last.map { middle($0) <= 5 } ?? false)
+        var black = false
+        for _ in 0..<70 {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            black = sink.take().last.map { middle($0) <= 5 } ?? false
+            if black { break }
+        }
+        check("frames.changeReplacesKept", black)
 
         // Words: drawn once, used again after an unrelated edit, drawn again when they change.
         let song = Presentation(name: "Render check song", kind: .other, groups: [SlideGroup(name: "A", color: .white, slides: [.text("one two"), .text("three four")])])

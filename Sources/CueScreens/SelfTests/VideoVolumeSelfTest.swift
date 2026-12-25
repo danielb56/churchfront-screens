@@ -17,14 +17,27 @@ extension BugfixSelfTest {
         return (try? file.write(from: buffer)) == nil ? nil : url
     }
 
-    /// The slider under a hand: each step of the drag is told, the end of it once, and the keyboard stays with the slides.
+    /// The slider under a hand: each step of the drag is told and the end of it once. Taken by its knob it moves from where
+    /// it is, and pressed along the bar it goes there.
     private static func volumeSlider(_ check: (String, Bool) -> Void) async {
         var steps: [Double] = [], ends: [Double] = []
-        let box = CGSize(width: 240, height: 40), all = VideoVolume(level: 1, speaker: {}, moving: { steps.append($0) }, moved: { ends.append($0) })
-        // The speaker, the slider (84 across) and the number sit in the middle of the box.
+        let box = CGSize(width: 240, height: 40)
+        // The speaker, the slider (84 across, its knob 11) and the number sit in the middle of the box.
         let left = (box.width - (20 + 6 + 84 + 6 + 34)) / 2 + 26
-        await dragged(all, box, from: CGPoint(x: left + 76, y: 20), by: CGSize(width: -34, height: 0))
-        check("volume.slider", steps.count >= 2 && ends.count == 1 && abs((ends.first ?? 9) - 0.5) < 0.1 && steps.last == ends.first)
+        func pull(at level: Double, from: Double, by: Double) async {
+            steps = []; ends = []
+            await dragged(VideoVolume(level: level, speaker: {}, moving: { steps.append($0) }, moved: { ends.append($0) }), box,
+                          from: CGPoint(x: left + 5.5 + 73 * from, y: 20), by: CGSize(width: 73 * by, height: 0))
+        }
+        func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 0.02 } ?? false }
+        await pull(at: 1, from: 0.96, by: -0.5)
+        check("volume.slider", steps.count >= 5 && ends.count == 1 && near(ends.first, 0.5) && steps.last == ends.first && steps == steps.sorted(by: >))
+        await pull(at: 0.6, from: 0.64, by: 0)
+        check("volume.sliderPressed", steps.isEmpty && ends.count <= 1 && ends.allSatisfy { near($0, 0.6) })
+        await pull(at: 1, from: 0.25, by: 0)
+        check("volume.sliderJumps", ends.count == 1 && near(ends.first, 0.25))
+        await pull(at: 0.3, from: 0.3, by: -1.5)
+        check("volume.sliderStops", ends == [0])
     }
 
     static func videoVolume(_ check: (String, Bool) -> Void) async {
