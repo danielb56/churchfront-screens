@@ -11,6 +11,8 @@ struct EditorView: View {
     @State private var slideID: UUID?
     @State private var asText = false
     @State private var draftText = ""
+    /// The words as they were when Edit as text was opened, to tell whether any have been typed.
+    @State private var textBefore = ""
     @State private var linesPerSlide = 0
     @State private var editingMedia: MediaTarget?
     // The canvas
@@ -59,9 +61,11 @@ struct EditorView: View {
             } else if ui.simpleEditing || !full {
                 simpleBody
             } else {
-                ArrangementBuilder(presentation: p)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                Divider().overlay(Brand.line)
+                if !p.wrappedValue.arrangements.isEmpty || WhatWeUse.on(.chords) {
+                    ArrangementBuilder(presentation: p)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                    Divider().overlay(Brand.line)
+                }
                 HSplitView {
                     groupList.frame(minWidth: 220, idealWidth: 250, maxWidth: 320)
                     slideDetail.frame(minWidth: 380)
@@ -121,14 +125,15 @@ struct EditorView: View {
         case "snap_on", "snap_off": snapping = command == "snap_on"
         case "guides_on", "guides_off": guides = command == "guides_on"
         case "full", "simple": full = command == "full"
-        case "text" where !asText: draftText = Self.asLyrics(p.wrappedValue); asText = true
-        case "canvas": asText = false
+        case "text" where !asText: openText()
+        case "canvas" where asText: guard leaveText() else { return false }
+        case "canvas": break
         case "hide_options": tools.open = false
         default:
             guard ui.simpleEditing && !asText else { return false }
             if command == "words" { tools.tab = .words }
             else if command == "slides" { tools.tab = .slides }
-            else if let panel = SimpleEditorTools.Panel.allCases.first(where: { $0.rawValue.lowercased() == command }) {
+            else if let panel = SimpleEditorTools.Panel.visible.first(where: { $0.rawValue.lowercased() == command }) {
                 tools.tab = .slides; tools.panel = panel; tools.open = true
             } else { return false }
         }
@@ -350,7 +355,8 @@ struct EditorView: View {
             Toggle("Loop", isOn: p.loops).toggleStyle(.checkbox).fixedSize()
                 .help("Loop")
         }
-        if p.wrappedValue.kind == .announcement { AdvanceMenu(presentation: p) }
+        // One with times on its slides keeps the menu, so they can always be taken off.
+        if p.wrappedValue.kind == .announcement, WhatWeUse.on(.timed) || p.wrappedValue.groups.contains(where: { $0.slides.contains { $0.autoAdvance != nil } }) { AdvanceMenu(presentation: p) }
         PresentationBuildButton(presentation: p, open: $wholeBuildOpen, preview: { previewStart = Date() }, simple: ui.simpleEditing).fixedSize()
         PresentationTransitionsButton(presentation: p).fixedSize()
     }
@@ -439,13 +445,12 @@ struct EditorView: View {
         Button { full.toggle() } label: { Label(full ? "Simple" : "More", systemImage: full ? "rectangle.compress.vertical" : "slider.horizontal.3") }
             .help(full ? "Simple editor" : "Full editor")
         Toggle("Edit as text", isOn: Binding(get: { asText }, set: { v in
-            if v { draftText = Self.asLyrics(p.wrappedValue) }
-            asText = v
+            if v { openText() } else { _ = leaveText() }
         })).toggleStyle(.switch).fixedSize()
             .help("Edit as text")
     }
 
-    /// Done, or while a slide has changes that aren't saved: Revert, Save and Close without saving.
+    /// Done, or while a slide has changes that aren't saved: Revert, Save and Done, which asks about them.
     @ViewBuilder private var headerClose: some View {
         let waiting = store.heldCount(in: presentationID)
         if waiting > 0 {
@@ -464,12 +469,7 @@ struct EditorView: View {
             .help("Put the slides back")
             PillButton(title: "Save", prominent: true) { store.saveHeldSlides() }
                 .help("Save (Command-S)")
-            if ui.simpleEditing && !asText {
-                PillButton(title: "Done") { ui.editing = false }.help("Close the editor")
-            } else {
-                PillButton(title: "Close without saving") { ui.editing = false }
-                    .help("Close without saving")
-            }
+            PillButton(title: "Done") { ui.editing = false }.help("Close the editor")
         } else {
             if ui.simpleEditing && !asText {
                 Label("Saved", systemImage: "checkmark").foregroundStyle(Signal.inkMuted).fixedSize()
@@ -480,6 +480,19 @@ struct EditorView: View {
     }
 
     // MARK: Text mode
+
+    private func openText() {
+        draftText = Self.asLyrics(p.wrappedValue)
+        textBefore = draftText
+        asText = true
+    }
+
+    /// Back to the slides. Words typed and not applied are asked about first.
+    private func leaveText() -> Bool {
+        guard DraftExit.typed == nil || DraftExit.allow() else { return false }
+        asText = false
+        return true
+    }
 
     private var textMode: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -501,6 +514,10 @@ struct EditorView: View {
             }
         }
         .padding(14)
+        .onChange(of: draftText) { _, new in
+            DraftExit.typed = new == textBefore ? nil : .init(presentation: presentationID, apply: applyText)
+        }
+        .onDisappear { DraftExit.typed = nil }
     }
 
     /// A slide with no words, written as a line of its own so it survives the round trip.
@@ -520,6 +537,7 @@ struct EditorView: View {
     /// only its first text box's words change, so chords, media, audio, actions, timing, transitions,
     /// other boxes and placed pictures all stay. Arrangements keep pointing at the right groups.
     private func applyText() {
+        DraftExit.typed = nil
         let pres = Self.merge(text: draftText, linesPerSlide: linesPerSlide, into: p.wrappedValue)
         p.wrappedValue = pres
         asText = false
@@ -723,9 +741,11 @@ struct EditorView: View {
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                 .background(RoundedRectangle(cornerRadius: 6).fill(Brand.panel))
                             noteBox("Notes · stage display", text: s.notes, mono: false)
-                            noteBox("Chords" + (p.wrappedValue.key.map { " · key \($0)" } ?? ""),
-                                    text: Binding(get: { s.wrappedValue.chords ?? "" },
-                                                  set: { s.wrappedValue.chords = $0.isEmpty ? nil : $0 }), mono: true)
+                            IfUsed(.chords) {
+                                noteBox("Chords" + (p.wrappedValue.key.map { " · key \($0)" } ?? ""),
+                                        text: Binding(get: { s.wrappedValue.chords ?? "" },
+                                                      set: { s.wrappedValue.chords = $0.isEmpty ? nil : $0 }), mono: true)
+                            }
                         }
                         .padding(pad)
                         .frame(maxHeight: .infinity)
@@ -759,7 +779,7 @@ struct EditorView: View {
     private func options(_ s: Binding<Slide>) -> some View {
         VStack(spacing: 6) {
             Picker("More options", selection: $tools.panel) {
-                ForEach(SimpleEditorTools.Panel.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                ForEach(SimpleEditorTools.Panel.visible, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize().help("Editing tools")
             switch tools.panel {
@@ -854,7 +874,7 @@ struct EditorView: View {
                         }
                         .help("Slide background colour")
                         Toggle("Enabled", isOn: s.enabled)
-                        HStack {
+                        if WhatWeUse.on(.timed) || s.wrappedValue.autoAdvance != nil { HStack {
                             Toggle("Advance after", isOn: Binding(get: { s.wrappedValue.autoAdvance != nil },
                                                                   set: { s.wrappedValue.autoAdvance = $0 ? 8 : nil }))
                             if s.wrappedValue.autoAdvance != nil {
@@ -862,7 +882,7 @@ struct EditorView: View {
                                           format: .number).frame(width: 60)
                                 Text("seconds")
                             }
-                        }
+                        } }
                         HStack {
                             Text("Media behind the words")
                             Picker("", selection: s.media) {
@@ -903,7 +923,7 @@ struct EditorView: View {
                         TextField("Notes for the stage", text: s.notes, axis: .vertical).lineLimit(2...6)
                     }
                     .formStyle(.grouped).scrollDisabled(true).frame(maxWidth: 720)
-                    if p.wrappedValue.kind == .song || s.wrappedValue.chords != nil {
+                    if p.wrappedValue.kind == .song || s.wrappedValue.chords != nil, WhatWeUse.on(.chords) {
                         ChordEditor(slide: s, presentation: p.wrappedValue)
                     }
                     VStack(alignment: .leading, spacing: 6) {
@@ -1220,8 +1240,21 @@ struct PresentationTransitionsButton: View {
 /// A song's credit details, from the editor's header: who wrote it, who owns it, and its CCLI song number.
 struct SongCreditsButton: View {
     @Binding var presentation: Presentation
-    var store = Store.shared
     @State private var open = false
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            Label("Credits", systemImage: presentation.ccli.hasDetails ? "c.circle.fill" : "c.circle")
+        }
+        .help(presentation.ccli.hasDetails ? "This song's writers, owner and CCLI song number" : "This song has no credit details yet")
+        .popover(isPresented: $open, arrowEdge: .bottom) { SongCreditsForm(presentation: $presentation) }
+    }
+}
+
+/// A song's writers, owner and CCLI song number, and how the credit reads.
+struct SongCreditsForm: View {
+    @Binding var presentation: Presentation
+    var store = Store.shared
 
     /// The credit as the room's screens would show it, whether or not credits are on.
     private var preview: [String] {
@@ -1229,11 +1262,6 @@ struct SongCreditsButton: View {
     }
 
     var body: some View {
-        Button { open.toggle() } label: {
-            Label("Credits", systemImage: presentation.ccli.hasDetails ? "c.circle.fill" : "c.circle")
-        }
-        .help(presentation.ccli.hasDetails ? "This song's writers, owner and CCLI song number" : "This song has no credit details yet")
-        .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 10) {
                 Caps("Song credits")
                 TextField("Writers", text: $presentation.ccli.author, prompt: Text("Writers, e.g. John Newton"))
@@ -1249,13 +1277,12 @@ struct SongCreditsButton: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if store.show.credits.shows == .off {
-                    Text("Credits are off. Turn them on in Settings, General, Song credits.")
+                    Text("Credits are off. Turn them on in Settings, Words and backgrounds.")
                         .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .textFieldStyle(.roundedBorder).labelsHidden()
             .padding(14).frame(width: 360)
-        }
     }
 }
 
@@ -1316,7 +1343,10 @@ struct AdvanceMenu: View {
 
 struct SimpleEditorTools {
     enum Tab: String, CaseIterable { case slides = "Slides", words = "All words" }
-    enum Panel: String, CaseIterable { case settings = "Settings", layers = "Layers", notes = "Notes", chords = "Chords" }
+    enum Panel: String, CaseIterable {
+        case settings = "Settings", layers = "Layers", notes = "Notes", chords = "Chords"
+        @MainActor static var visible: [Panel] { allCases.filter { $0 != .chords || WhatWeUse.on(.chords) } }
+    }
     var tab: Tab = .slides
     var open = false
     var panel: Panel = .settings

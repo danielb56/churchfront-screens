@@ -209,7 +209,7 @@ enum Defaults {
             }
         }
         // Earlier starter shows opened Front Screens in a test window at launch.
-        // Nothing goes out now until a screen is chosen in Screen Setup.
+        // Nothing goes out now until a screen is chosen on the Screens page.
         if !UserDefaults.standard.bool(forKey: "screensMigrated1") {
             for i in s.screens.indices where s.screens[i].id == audienceID && s.screens[i].output == .window {
                 s.screens[i].output = .none

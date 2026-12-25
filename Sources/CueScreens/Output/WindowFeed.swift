@@ -25,6 +25,8 @@ final class WindowFeed: NSObject, @unchecked Sendable, SCStreamOutput, SCStreamD
     private let lock = NSLock()
     private var last: CVPixelBuffer?
     private var stream: SCStream?
+    /// The one being started, whose first frame can come before `startCapture` returns.
+    private var opening: SCStream?
     private var target: Target?
     private var generation = 0
     private let queue = DispatchQueue(label: "cuescreens.window", qos: .userInteractive)
@@ -90,7 +92,7 @@ final class WindowFeed: NSObject, @unchecked Sendable, SCStreamOutput, SCStreamD
         target = t
         last = nil
         let old = stream
-        stream = nil
+        stream = nil; opening = nil
         lock.unlock()
         old?.stopCapture { _ in }
         if !Self.permitted {
@@ -106,7 +108,7 @@ final class WindowFeed: NSObject, @unchecked Sendable, SCStreamOutput, SCStreamD
         target = nil
         last = nil
         let old = stream
-        stream = nil
+        stream = nil; opening = nil
         lock.unlock()
         old?.stopCapture { _ in }
     }
@@ -149,6 +151,7 @@ final class WindowFeed: NSObject, @unchecked Sendable, SCStreamOutput, SCStreamD
         config.queueDepth = 5
         let s = SCStream(filter: filter, configuration: config, delegate: self)
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+        lock.withLock { if generation == gen { opening = s } }
         try await s.startCapture()
         lock.lock()
         let stillWanted = generation == gen
@@ -162,7 +165,7 @@ final class WindowFeed: NSObject, @unchecked Sendable, SCStreamOutput, SCStreamD
               let info = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
               let raw = info.first?[.status] as? Int, SCFrameStatus(rawValue: raw) == .complete,
               let pb = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        lock.lock(); last = pb; lock.unlock()
+        lock.lock(); if stream === self.stream || stream === opening { last = pb }; lock.unlock()
     }
 
     /// The window closed or its app quit: look for it again while it is still wanted.

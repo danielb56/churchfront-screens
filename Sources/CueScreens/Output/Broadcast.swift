@@ -33,7 +33,7 @@ final class Broadcast {
     var screenID: UUID? = UserDefaults.standard.string(forKey: "broadcastScreen").flatMap(UUID.init) {
         didSet { UserDefaults.standard.set(screenID?.uuidString, forKey: "broadcastScreen") }
     }
-    // nil = no sound. Kept on this Mac since it moved to Settings, Audio.
+    // nil = no sound. Kept on this Mac since it moved to Settings, Sound.
     var audioDeviceID: String? = UserDefaults.standard.string(forKey: "recordAudioDevice") {
         didSet { UserDefaults.standard.set(audioDeviceID, forKey: "recordAudioDevice") }
     }
@@ -186,13 +186,13 @@ final class Broadcast {
 
     private func ensurePipeline() throws {
         guard compositor == nil else { return }
-        guard let s = screen else { throw Problem("There's no screen to send. Add one in Screen Setup.") }
+        guard let s = screen else { throw Problem("There's no screen to send. Add one in Settings, Screens.") }
         let c = FrameCompositor(screenID: s.id, width: 1920, height: 1080, frameRate: Double(enabled ? preset.fps : 30), keying: false)
         c.start()
         compositor = c
         if let id = audioDeviceID, let dev = AVCaptureDevice(uniqueID: id) {
             let a = AudioCapture(device: dev)
-            try a.start()
+            do { try a.start() } catch { teardownIfIdle(); throw error }      // pressed again, it says so again
             audio = a
             let ls = LevelSink()
             a.add(ls)
@@ -241,9 +241,25 @@ final class Broadcast {
         recorder = nil
         recording = false
         r.finish { url in
-            Task { @MainActor in Live.shared.log("Saved \(url.lastPathComponent)") }
+            let failed = r.failure
+            Task { @MainActor in
+                if let failed { Broadcast.shared.lastError = "The recording wasn't finished: \(failed)" }
+                Live.shared.log(failed.map { "\(url.lastPathComponent) wasn't finished: \($0)" } ?? "Saved \(url.lastPathComponent)")
+            }
         }
         teardownIfIdle()
+    }
+
+    /// For quitting: ends the recording and waits, a few seconds at most, until its file is whole.
+    func finishForQuit() {
+        guard recording, let r = recorder else { return }
+        compositor?.remove(r)
+        audio?.remove(r)
+        recorder = nil
+        recording = false
+        let done = DispatchSemaphore(value: 0)
+        r.finish { _ in done.signal() }
+        _ = done.wait(timeout: .now() + 5)
     }
 
     func startStreaming(key given: String? = nil) throws {
@@ -317,6 +333,7 @@ final class Recorder: FrameSink, AudioSink, @unchecked Sendable {
     init(url: URL, withAudio: Bool) throws {
         self.url = url
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        writer.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 600)
         video = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 1920, AVVideoHeightKey: 1080,
             AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 12_000_000, AVVideoExpectedSourceFrameRateKey: 30,
@@ -354,6 +371,9 @@ final class Recorder: FrameSink, AudioSink, @unchecked Sendable {
         guard !finished, started, let a = audioIn, a.isReadyForMoreMediaData else { return }
         a.append(sample)
     }
+
+    /// Why the file isn't whole, once `finish` has called back; nil when it is.
+    var failure: String? { writer.status == .completed ? nil : writer.error?.localizedDescription ?? "it had no pictures" }
 
     func finish(_ done: @escaping @Sendable (URL) -> Void) {
         lock.lock()
@@ -430,6 +450,8 @@ final class Streamer: FrameSink, @unchecked Sendable {
             let msg = String(data: err.fileHandleForReading.availableData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if p.terminationStatus != 0 { onFail(msg.isEmpty ? "ffmpeg stopped (\(p.terminationStatus))" : String(msg.suffix(300))) }
         }
+        // A write after ffmpeg has gone fails, rather than ending this app with SIGPIPE.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         try process.run()
     }
 

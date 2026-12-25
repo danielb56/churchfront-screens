@@ -28,6 +28,26 @@ struct PlayheadStrip: View {
         let duration: Double
         let loops: Bool
         let paused: Bool
+        /// What happens when it gets to the end, in words. Nil for a sound, and a canvas's own video.
+        var then: String? = nil
+    }
+
+    /// What a video does at its end, so nobody has to remember how it was set up.
+    @MainActor static func ending(_ m: MediaRef, _ live: Live) -> String {
+        // Words in front of it stay when it goes.
+        let black = live.playSlide(live.slide ?? live.announcement)?.slide.plainText.isEmpty ?? true ? "Then the screens go black" : "Then it goes black behind the words"
+        switch m.endBehavior {
+        case .loop: return "Then it starts again"
+        case .hold: return "Then it stops on the last picture"
+        case .clear: return black
+        case .next:
+            guard let at = live.itemAfter(m), let item = live.store.playlist(at.playlist)?.items[safe: at.index] else { return black }
+            switch item.kind {
+            case .presentation(let id): return "Then it goes on to \(live.store.presentation(id)?.name ?? "the next item")"
+            case .media(let x): return "Then it goes on to \(live.name(x, at: at))"
+            default: return "Then it goes on to the next item"
+            }
+        }
     }
 
     var body: some View {
@@ -104,6 +124,7 @@ struct PlayheadStrip: View {
             }
             .frame(height: 14)
             .help("Drag to seek")
+            if let then = h.then { Text(then).font(Signal.sans(11)).foregroundStyle(Signal.inkMuted).lineLimit(1) }
         }
     }
 
@@ -114,7 +135,10 @@ struct PlayheadStrip: View {
         switch h.target {
         case .main:
             guard let m = Live.shared.media, let slot = MediaDeck.shared.slotIfShowing(m) else { return }
-            if slot.player.rate == 0 { slot.player.rate = Float(m.adjust?.speed ?? 1) } else { slot.player.pause() }
+            if slot.player.rate == 0 {
+                if MediaDeck.shared.heldAtEnd { seek(h, to: 0) }       // at its end, Play starts it over
+                slot.player.rate = Float(m.adjust?.speed ?? 1)
+            } else { slot.player.pause() }
         case .canvas(let path):
             guard let p = CanvasPlayers.shared.existing(path) else { return }
             if p.rate == 0 { p.play() } else { p.pause() }
@@ -131,6 +155,7 @@ struct PlayheadStrip: View {
         switch h.target {
         case .main:
             guard let m = Live.shared.media, let slot = MediaDeck.shared.slotIfShowing(m) else { return }
+            slot.ended = false
             let at = CMTime(seconds: (m.adjust?.inPoint ?? 0) + t, preferredTimescale: 600)
             slot.player.seek(to: at, toleranceBefore: .zero, toleranceAfter: CMTime(seconds: 0.1, preferredTimescale: 600))
         case .canvas(let path):
@@ -162,7 +187,7 @@ struct PlayheadStrip: View {
            let (t, d) = timing(item, slot.player, m) {
             let names = screens.filter { ownCanvas($0) == nil }.map(\.name)
             out.append(Head(id: "main", target: .main, place: names.isEmpty ? "Background" : list(names), name: m.name, icon: "film",
-                            position: t, duration: d, loops: m.endBehavior == .loop, paused: slot.player.rate == 0))
+                            position: t, duration: d, loops: m.endBehavior == .loop, paused: slot.player.rate == 0, then: ending(m, live)))
         }
         for c in store.show.canvases {
             guard let m = live.canvasMedia[c.id], m.kind == .video, let p = CanvasPlayers.shared.existing(m.path),

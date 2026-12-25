@@ -24,25 +24,14 @@ struct CueScreensApp: App {
         Window("Churchfront Screens", id: "main") {
             MainView()
                 .connectorConfirmations()   // claude asks before deleting
+                .background(FeatureWatch())
+                .background(CloseAsks())
                 .preferredColorScheme(.dark)
                 .frame(minWidth: 1180, minHeight: 720)
         }
         .defaultSize(width: 1680, height: 930)
         .windowStyle(.hiddenTitleBar)
         .commands { CueScreensCommands(); EditCommands() }
-
-        Window("Screen Setup", id: "screens") {
-            ScreenSetupView()
-                .tint(Signal.accent)
-                .preferredColorScheme(.dark)
-                // Fill the window: with contentSize the page would otherwise sit at its ideal width, centred.
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                // Same cap as the page (980 pt, ScreenSetupView): any wider and the page sits centred with empty bands.
-                // Taller is fine: more screens without scrolling.
-                .frame(minWidth: 860, maxWidth: 980, minHeight: 640)
-        }
-        .defaultSize(width: 980, height: 820)
-        .windowResizability(.contentSize)
 
         // Looks, Themes and Stage, side by side in their own window.
         Window("Looks, Themes and Stage", id: "design") {
@@ -78,14 +67,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AudioOutput.shared.start()              // the sound on the chosen output (Dante Virtual Soundcard)
             AppLaunch.startServices()
             KeyControl.shared.install()
+            Quitting.watch()
             Watchdog.shared.start()
             StayAwake.shared.start()
             LowMemory.watch()
+            ReplacedFiles.shared.watch()
             CameraFeed.prime()
             if !ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("CUESCREENS_") && $0.hasSuffix("TEST") }) {
                 Backups.shared.start()               // slides and settings, daily
                 let gone = MediaCheck.missing().count
-                if gone > 0 { Live.shared.log("Media: \(gone) file\(gone == 1 ? " is" : "s are") missing. Settings, Library and Backups.") }
+                if gone > 0 { Live.shared.log("Media: \(gone) file\(gone == 1 ? " is" : "s are") missing. Settings, Library and backups.") }
             }
             #if DEBUG
             // Development self-tests (Sources/CueScreens/SelfTests), each run only when its CUESCREENS_*TEST variable is set.
@@ -111,7 +102,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { MainActor.assumeIsolated { WindowSize.fitOnFirstLaunch() } }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+    /// The operator window's close button asks to quit itself (`CloseAsks`). Quitting when the last window closes counted
+    /// the question's own window: Cancel brought it straight back, for ever, with the operator window already gone.
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
 
     /// Asked every time CueScreens quits, as CueStack does: Cancel is
     /// the default, so a stray Return keeps the screens up. It says what goes
@@ -132,8 +125,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if live.message != nil { showing.append("a message") }
             let a = NSAlert()
             a.messageText = "Quit Churchfront Screens?"
-            let pending = UIState.shared.simpleEditing && Store.shared.heldSlides != nil
-            let status = pending ? "You’ll be asked about unsaved slides before quitting." : "Your library is saved."
+            let pending = DraftExit.waiting
+            Store.shared.saveNow()
+            var status = Store.shared.unsavedWords ?? (pending ? "You’ll be asked about unsaved slides before quitting." : "Your library is saved.")
+            if Quitting.panelOpen { status += " A panel is still open, and anything not finished in it is lost." }
             a.informativeText = showing.isEmpty
                 ? status
                 : "The screens are showing \(ListFormatter.localizedString(byJoining: showing)), and they'll go dark. \(status)"
@@ -155,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ note: Notification) {
         Store.shared.saveNow()
         LibraryLock.release()                       // the next Mac opens it without a warning
+        MainActor.assumeIsolated { Broadcast.shared.finishForQuit() }
         // Close NDI first (sending clear frames for Scripture Wave) before quitting the engine, which can wait ~3 s.
         MainActor.assumeIsolated { NDIOutputs.shared.closeAll() }
         // Quit stops the screens engine too; Relaunch leaves it holding the screens.
@@ -210,7 +206,12 @@ final class KeyControl {
         // the arrow keys, so a cursor left in a search box doesn't stop them
         // moving the slides.
         if let t = e.window?.firstResponder as? NSTextView {
-            guard Self.arrows.contains(e.keyCode), t.string.isEmpty else { return false }
+            // The verse box left empty: Space is Next again, not a space in the box. Once its verse has been added to
+            // the service the box is finished with, and the arrows and a clicker work the slides again too.
+            let verse = VerseEntry.shared, inBox = verse.open && t.string == verse.typed
+            let done = inBox && (e.keyCode == 49 && t.string.isEmpty || verse.note != nil && (e.keyCode == 49 || Self.arrows.contains(e.keyCode)))
+            if done { verse.close() }
+            guard done || (Self.arrows.contains(e.keyCode) && t.string.isEmpty) else { return false }
         } else if let r = e.window?.firstResponder, r is NSText {
             return false
         }
@@ -223,7 +224,7 @@ final class KeyControl {
         // Keep navigation and group letters local while preparing a service.
         guard !UIState.shared.simpleEditing else { return false }
         switch e.keyCode {
-        case 124, 125, 49, 121: next(); return true                                   // right, down, space, page down
+        case 124, 125, 49, 121: live.pressNext(source: "key"); return true                                   // right, down, space, page down
         case 123, 126, 116: live.perform(.previous, source: "key"); return true      // left, up, page up
         default: break
         }
@@ -243,26 +244,8 @@ final class KeyControl {
     /// In Show mode the number keys run the macros, in the order the Macros drawer numbers them, and only while it
     /// is open: a number brushed by accident does nothing the operator can't see coming.
     static func macro(for key: String) -> Macro? {
-        guard UIState.shared.showMode, UIState.shared.macrosOpen, key.count == 1, let d = Int(key) else { return nil }
+        guard UIState.shared.showMode, UIState.shared.macrosOpen, WhatWeUse.on(.macros), key.count == 1, let d = Int(key) else { return nil }
         return OperatorPanel.macroForKey(d == 0 ? 10 : d, in: Store.shared.show)
-    }
-
-    /// Next, from the keyboard: the presentation that is open.
-    /// When another one is live, Next starts the open one at
-    /// its first slide instead of stepping the live one.
-    private func next() {
-        let live = Live.shared, ui = UIState.shared, store = Store.shared
-        if let id = ui.presentationID, let on = live.slide ?? live.announcement, on.presentationID != id,
-           let p = store.presentation(id),
-           let first = p.ordered().first(where: { $0.slide.enabled })?.index {
-            if let pl = ui.playlistID, let item = live.itemIndex(of: id, in: pl, near: ui.itemIndex) {
-                live.perform(.triggerPlaylistItem(playlist: pl, item: item, slide: first), source: "key")
-            } else {
-                live.perform(.triggerSlide(presentation: id, index: first), source: "key")
-            }
-            return
-        }
-        live.perform(.next, source: "key")
     }
 
     /// Command-C, Command-X, Command-V and Command-D on the slide grid, outside the editor.
@@ -290,7 +273,11 @@ final class KeyControl {
         case "x", "delete":
             // Edit > Undo puts it back, so Delete needs no question.
             guard let id = selected, let at = SlideClipboard.locate(id, in: p) else { return false }
+            // The slide that is on the screens stays, as Edit's own Delete button says. In Show a click both selects a
+            // slide and puts it up, so the key does nothing there: the slide's own menu deletes it, and asks first.
+            if ui.showMode || EditSlides.liveSlide(pid) == id { NSSound.beep(); return true }
             if key == "x" { guard SlideClipboard.copy([id], from: pid) else { return false } }
+            if ui.simpleEditing { ui.selectedSlideID = EditSlides.delete(id, in: pid); return true }
             SlideClipboard.delete(id, in: pid)
             let slides = Store.shared.presentation(pid)?.groups[safe: at.group]?.slides ?? []
             ui.selectedSlideID = slides[safe: min(at.slide, slides.count - 1)]?.id
@@ -333,7 +320,7 @@ struct CueScreensCommands: Commands {
             .keyboardShortcut("w")
             Divider()
             // The library saves itself; this saves now, and keeps the slide being changed in the editor.
-            Button("Save") { Store.shared.saveHeldSlides(); Store.shared.saveNow() }
+            Button("Save") { EditSlides.save(); Store.shared.saveNow() }
                 .keyboardShortcut("s")
         }
         CommandGroup(replacing: .help) {
@@ -358,32 +345,22 @@ struct CueScreensCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
             Button("Import...") { if UIState.shared.allows(.editLibrary) { UIState.shared.showImport = true } }
                 .keyboardShortcut("i", modifiers: [.command])
-            Button("Adjust Timing...") { UIState.shared.showTiming = true }
-                .keyboardShortcut("t", modifiers: [.command, .option])
-                .disabled(UIState.shared.presentationID == nil)
-            Button("Bible...") { if UIState.shared.allows(.editLibrary) { UIState.shared.showBible = true } }
-                .keyboardShortcut("b", modifiers: [.command, .shift])
+            IfUsed(.tracks) {
+                Button("Adjust Timing...") { UIState.shared.showTiming = true }
+                    .keyboardShortcut("t", modifiers: [.command, .option])
+                    .disabled(UIState.shared.presentationID == nil)
+            }
+            Button("Put Up a Verse...") { UIState.shared.mode = .operate; VerseEntry.shared.start() }
+                .keyboardShortcut("b", modifiers: [.command])
+                .disabled(UIState.shared.editing)
         }
         CommandGroup(after: .sidebar) {
             ShowModeMenuItem()
-            EditingToolsToggle()
-            ShowExtrasToggle()
-            Button("Customize Show Mode...") { UIState.shared.customizeShowMode() }
-            Button("Looks, Themes and Stage...") { DesignWindow.open() }
-                .keyboardShortcut("l", modifiers: [.command, .shift])
-            Button(UIState.shared.monitorsOff ? "Show Program and Next" : "Hide Program and Next") { UIState.shared.monitorsOff.toggle() }
-                .keyboardShortcut("p", modifiers: [.command, .option])
-                .disabled(UIState.shared.simpleEditing)
-            Button(UIState.shared.playlistBinOpen ? "Hide Playlists" : "Show Playlists") { UIState.shared.playlistBinOpen.toggle() }
+            DesignMenuItem()
+            Button(UIState.shared.playlistsShowing ? "Hide Playlists" : "Show Playlists") { UIState.shared.togglePlaylists() }
                 .keyboardShortcut("0", modifiers: [.command, .option])
-            Button(UIState.shared.serviceOff ? "Show Service" : "Hide Service") { UIState.shared.serviceOff.toggle() }
-                .keyboardShortcut("1", modifiers: [.command, .option])
-                .disabled(UIState.shared.simpleEditing)
-            Button("Media Browser") { UIState.shared.toggleBrowser(.media) }
-                .keyboardShortcut("2", modifiers: [.command, .option])
-            Button("Audio Browser") { UIState.shared.toggleBrowser(.audio) }
-                .keyboardShortcut("3", modifiers: [.command, .option])
-                .disabled(UIState.shared.simpleEditing)
+            PaneMenuItems()
+            AudioBrowserMenuItem()
             Divider()
         }
         CommandMenu("Screens") {
@@ -393,16 +370,19 @@ struct CueScreensCommands: Commands {
             }
             .keyboardShortcut("1", modifiers: [.command])
             Button("Reopen Output Windows") { OutputWindows.shared.coverOperator = true; OutputWindows.shared.sync(force: true) }
-            Button("Identify Displays") { OutputWindows.shared.identify() }
+            Button("Which Display Is Which?") { OutputWindows.shared.identify() }
+            Divider()
+            Button("Ready Check...") { UIState.shared.showReady = true }
         }
         CommandMenu("Live") {
             // The slide keys are the arrows, Space and Page Down; listed here so they can be found.
-            Button("Next Slide (Right Arrow or Space)") { Live.shared.perform(.next, source: "menu") }
+            Button("Next Slide (Right Arrow or Space)") { Live.shared.pressNext(source: "menu") }
             Button("Previous Slide (Left Arrow)") { Live.shared.perform(.previous, source: "menu") }
             Divider()
             Button("Next Item") { ItemKeys.step(forward: true) }.keyboardShortcut(.downArrow, modifiers: [.command])
             Button("Previous Item") { ItemKeys.step(forward: false) }.keyboardShortcut(.upArrow, modifiers: [.command])
             Divider()
+            FollowMenuItem()
             Button("Clear All") { Live.shared.perform(.clearAll) }
                 .keyboardShortcut(.delete, modifiers: [.command, .shift])     // F1 too, from anywhere
             Button("Clear to Logo") { Live.shared.perform(.clearToLogo) }
@@ -427,6 +407,59 @@ enum ItemKeys {
     }
 }
 
+/// The parts of the window that belong to the full set of buttons or editing tools (Settings > What we use > More).
+/// Without them the menu leaves these out and their keys do nothing, except for one that is open, which can always be
+/// put away.
+struct PaneMenuItems: View {
+    enum Item: CaseIterable { case customise, monitors, service, media }
+    var ui = UIState.shared
+
+    static func items(_ ui: UIState = .shared) -> [Item] {
+        Item.allCases.filter { i in
+            if ui.showExtras || ui.allEditingTools { return true }
+            return i == .monitors ? !ui.monitorsOff : i == .service ? !ui.serviceOff : false
+        }
+    }
+
+    var body: some View {
+        let items = Self.items(ui)
+        if items.contains(.customise) { Button("Customise Show Mode...") { ui.customizeShowMode() } }
+        if items.contains(.monitors) {
+            Button(ui.monitorsOff ? "Show Program and Next" : "Hide Program and Next") { ui.monitorsOff.toggle() }
+                .keyboardShortcut("p", modifiers: [.command, .option])
+                .disabled(ui.simpleEditing)
+        }
+        if items.contains(.service) {
+            Button(ui.serviceOff ? "Show Service" : "Hide Service") { ui.serviceOff.toggle() }
+                .keyboardShortcut("1", modifiers: [.command, .option])
+                .disabled(ui.simpleEditing)
+        }
+        if items.contains(.media) {
+            Button("Media Browser") { ui.toggleBrowser(.media) }
+                .keyboardShortcut("2", modifiers: [.command, .option])
+        }
+    }
+}
+
+/// The Audio browser, while there is one. A view of its own, so the menu follows the switch and the library.
+struct AudioBrowserMenuItem: View {
+    var body: some View {
+        if UIState.Bottom.visible.contains(.audio) {
+            Button("Audio Browser") { UIState.shared.toggleBrowser(.audio) }
+                .keyboardShortcut("3", modifiers: [.command, .option])
+                .disabled(UIState.shared.simpleEditing)
+        }
+    }
+}
+
+/// Themes, and the looks and stage layouts where they are used.
+struct DesignMenuItem: View {
+    var body: some View {
+        Button(DesignWindow.name + "...") { DesignWindow.open() }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+    }
+}
+
 /// Starts the control servers. Kept apart so the control layer can grow
 /// without touching the app shell.
 @MainActor
@@ -437,7 +470,7 @@ enum AppLaunch {
         let env = ProcessInfo.processInfo.environment
         guard env["CUESCREENS_ENGINETEST"] == nil, env["CUESCREENS_MACKEYSTEST"] == nil, env["CUESCREENS_BUILDSTEST"] == nil,
               env["CUESCREENS_LIBRARYTEST"] == nil, env["CUESCREENS_GUITEST"] == nil,
-              env["CUESCREENS_BUNDLETEST"] == nil,
+              env["CUESCREENS_BUNDLETEST"] == nil, env["CUESCREENS_BUGFIXTEST"] == nil,
               env["CUESCREENS_FULLSCREENTEST"] == nil else { return }
         ControlServicesHook.start()
         MCPBridge.shared.start()
@@ -448,7 +481,7 @@ enum AppLaunch {
 struct ShowModeMenuItem: View {
     var ui = UIState.shared
     var body: some View {
-        // The four modes, Control-Command-1 to 4 (Command-1 is Show or Hide Screens). Command-M still flips Show and Edit.
+        // The modes, Control-Command-1 to 3 (Command-1 is Show or Hide Screens). Command-M still flips Show and Edit.
         ForEach(UIState.Mode.visible) { m in
             Button(m.rawValue) { ui.mode = m }
                 .keyboardShortcut(KeyEquivalent(Character(String(m.number))), modifiers: [.command, .control])
@@ -469,7 +502,7 @@ struct HelpView: View {
         ("C, V, B, P, T, E, I", "Chorus, Verse, Bridge, Pre-Chorus, Tag, Ending, Intro"),
         ("F1", "Clear all"),
         ("F2 to F5", "Clear slide, media, overlays, messages"),
-        ("F6", "Clear to logo (choose the logo in Settings, General)"),
+        ("F6", "Clear to logo (choose the logo in Settings, Words and backgrounds)"),
         ("Command 1", "Hide or show every output"),
         ("Command Z, Shift Command Z", "Undo and redo: in a text box, the slide editor, or the library (a deleted song, a playlist change)"),
         ("Command C, X, V, D", "Copy, cut, paste or duplicate the selected slide"),
@@ -482,7 +515,7 @@ struct HelpView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Churchfront Screens Help").font(Signal.sans(20, .bold))
-            Text("Ask Claude to do it for you: add Churchfront Screens to the Claude app (Settings, Connections, Add to Claude), then ask it to build a Sunday, fix a slide or change a look.")
+            Text("Ask Claude to do it for you: add Churchfront Screens to the Claude app (Settings, Claude, Add to Claude), then ask it to build a Sunday, fix a slide or change a look.")
                 .font(Signal.sans(13)).fixedSize(horizontal: false, vertical: true)
             Text("Keys").font(Signal.sans(13, .semibold)).foregroundStyle(Signal.inkMuted)
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 6) {

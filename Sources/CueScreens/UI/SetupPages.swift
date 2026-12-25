@@ -37,9 +37,8 @@ struct RowSwitch: View {
     var body: some View { Toggle("", isOn: $isOn).toggleStyle(.switch).controlSize(.mini).labelsHidden() }
 }
 
-/// A page's frame: header, then the scrolling body beside the inspector.
+/// A full settings page: what it is for, then the scrolling body beside the inspector. Its name is in the bar above it.
 struct SetupPage<Body: View, Side: View, Trailing: View>: View {
-    var title: String
     var subtitle: String
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var content: Body
@@ -48,7 +47,11 @@ struct SetupPage<Body: View, Side: View, Trailing: View>: View {
         HStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    PageHeader(eyebrow: "Setup", title: title, subtitle: subtitle) { trailing }
+                    HStack(spacing: 12) {
+                        Text(subtitle).font(Signal.body).foregroundStyle(Signal.inkMuted)
+                        Spacer(minLength: 12)
+                        trailing
+                    }
                     content
                 }
                 .padding(20)
@@ -98,27 +101,13 @@ struct VideoInPage: View {
     }
 
     var body: some View {
-        SetupPage(title: "Video in", subtitle: "Every picture this Mac can take in: cameras, capture card inputs and NDI on the network.") {
+        SetupPage(subtitle: "Every picture this Mac can take in: cameras, capture card inputs and NDI on the network.") {
             Button("Look again") { refresh() }
         } content: {
             group("Cameras and capture cards", note: cameras.isEmpty ? "None found" : "Found on this Mac", items: sources.filter { $0.kind != "NDI" },
                   empty: "None found. A Blackmagic port shows here once it's set to input in Desktop Video Setup.")
             group("NDI sources", note: NDIFeed.runtime == nil ? "NDI runtime not installed" : "On the network", items: sources.filter { $0.kind == "NDI" },
                   empty: NDIFeed.runtime == nil ? "Install the NDI runtime to see sources on the network." : "No NDI sources on the network right now.")
-            HStack(spacing: 12) {
-                RowSwitch(isOn: Binding(get: { broadcast.enabled }, set: { broadcast.enabled = $0 }))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("This Mac encodes the live stream").font(Signal.sans(13, .semibold))
-                    Text(broadcast.enabled ? "On: Stream is in the mode switch. Its input and destinations are under Stream, Setup."
-                         : "Off: Stream stays out of the mode switch. A church with its own encoder sends the Alpha Key to its switcher instead.")
-                        .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
-                }
-                Spacer()
-                if broadcast.enabled { Button("Open Stream setup") { UIState.shared.broadcastPage = .setup; UIState.shared.mode = .broadcast } }
-            }
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: Signal.rMD).fill(Signal.surface))
-            .overlay(RoundedRectangle(cornerRadius: Signal.rMD).stroke(Signal.line))
         } inspector: {
             if let s = sources.first(where: { $0.id == pick }) {
                 InspectorTitle(eyebrow: s.kind == "NDI" ? "NDI source" : "Camera or capture input", title: s.name)
@@ -229,7 +218,7 @@ struct AudioPage: View {
 
     var body: some View {
         let c = store.show.control
-        SetupPage(title: "Audio", subtitle: "What the app sends to the console, and what it listens to.") {
+        SetupPage(subtitle: "What the app sends to the console, and what it listens to.") {
             if out.missing { StatusChip("\(out.chosenName) not connected", .warn) }
             else { StatusChip((out.chosenName.isEmpty ? "Mac default (\(out.defaultName))" : out.chosenName) + " · running", .good) }
         } content: {
@@ -367,20 +356,22 @@ struct MIDIPage: View {
 
     /// Where macros send notes: each port and channel, and how many macros use it.
     struct Out: Hashable { var port: String; var channel: Int; var count: Int }
-    private var outs: [Out] {
-        var counts: [String: Int] = [:]
-        for m in store.show.macros {
-            var seen = Set<String>()
-            for a in m.actions { if case .sendMIDI(let port, _, let ch, _, _) = a { seen.insert("\(port)\u{1}\(ch)") } }
+    private var outs: [Out] { Self.outs(store.show.macros) }
+    /// A blank port is every port.
+    static func outs(_ macros: [Macro]) -> [Out] {
+        var counts: [Out: Int] = [:]
+        for m in macros {
+            var seen = Set<Out>()
+            for a in m.actions { if case .sendMIDI(let port, _, let ch, _, _) = a { seen.insert(Out(port: port, channel: ch, count: 0)) } }
             for k in seen { counts[k, default: 0] += 1 }
         }
-        return counts.map { k, n in let p = k.split(separator: "\u{1}"); return Out(port: String(p[0]), channel: Int(p[1]) ?? 0, count: n) }
+        return counts.map { k, n in Out(port: k.port, channel: k.channel, count: n) }
             .sorted { ($0.port, $0.channel) < ($1.port, $1.channel) }
     }
 
     var body: some View {
         let c = store.show.control
-        SetupPage(title: "MIDI", subtitle: "The MIDI ports this app listens on and sends to, and what each note does.") {
+        SetupPage(subtitle: "The MIDI ports this app listens on and sends to, and what each note does.") {
             Toggle("Listen to MIDI", isOn: Binding(get: { c.midiEnabled }, set: { v in store.editShow { $0.control.midiEnabled = v } }))
                 .toggleStyle(.switch).controlSize(.small)
         } content: {
@@ -412,7 +403,7 @@ struct MIDIPage: View {
                                 HStack(spacing: 10) {
                                     KindTag("Port")
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text(o.port).font(Signal.sans(13, .semibold)).lineLimit(1)
+                                        Text(o.port.isEmpty ? "Every port" : o.port).font(Signal.sans(13, .semibold)).lineLimit(1)
                                         Text("\(o.count) macro\(o.count == 1 ? "" : "s")").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                                     }
                                     Spacer()
@@ -475,6 +466,7 @@ struct MIDIPage: View {
                 }
             }
         }
+        .onChange(of: store.show.control) { services.settingsChanged() }
     }
 
     private func isMIDI(_ m: ControlMapping) -> Bool {
@@ -517,6 +509,7 @@ struct NetworkPage: View {
     var services = ControlServices.shared
     @State private var pick = "HTTP"
     @State private var tryText = ""
+    @State private var hosts: String?
 
     struct Service {
         var key: String
@@ -549,7 +542,7 @@ struct NetworkPage: View {
     var body: some View {
         let c = store.show.control
         let on = Self.list.filter { listening($0) }.count
-        SetupPage(title: "Network", subtitle: "The ways other apps and devices control this one: Companion, Stream Deck, a switcher, Claude.") {
+        SetupPage(subtitle: "The ways other apps and devices control this one: Companion, Stream Deck, a switcher, Claude.") {
             EmptyView()
         } content: {
             HStack(spacing: 10) {
@@ -575,8 +568,11 @@ struct NetworkPage: View {
                         .font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
                     if c.allowRemoteControl {
                         TextField("Allowed addresses, e.g. 192.168.1.20, 192.168.1.21 (blank is any)", text: Binding(
-                            get: { store.show.control.allowedHosts.joined(separator: ", ") },
-                            set: { v in store.editShow { $0.control.allowedHosts = v.split(whereSeparator: { $0 == "," || $0 == " " }).map(String.init).filter { !$0.isEmpty } } }))
+                            get: { hosts ?? store.show.control.allowedHosts.joined(separator: ", ") },
+                            set: { v in
+                                hosts = v       // as typed, comma and all
+                                store.editShow { $0.control.allowedHosts = v.split(whereSeparator: { $0 == "," || $0 == " " }).map(String.init).filter { !$0.isEmpty } }
+                            }))
                             .textFieldStyle(.roundedBorder).font(Signal.mono(12))
                     }
                 }
@@ -670,6 +666,7 @@ struct NetworkPage: View {
 // MARK: - Sync and timecode
 
 struct SyncPage: View {
+    var open: (SetupPlace) -> Void
     var store = Store.shared
     var sync = PlaybackSync.shared
     enum Pick: Hashable { case playback, sections, guide, vocal, proPresenter }
@@ -679,7 +676,7 @@ struct SyncPage: View {
         let c = store.show.control
         let following = [c.followPlayback ? "the tracks" : nil, c.midiSectionsEnabled ? "MIDI sections" : nil, c.guideEnabled ? "the guide track" : nil,
                          c.vocalEnabled ? "the singer" : nil, c.proPresenterFollow ? "ProPresenter" : nil].compactMap { $0 }
-        SetupPage(title: "Sync and timecode", subtitle: "What moves the slides besides a person clicking: the tracks, the guide, the singer, another app.") {
+        SetupPage(subtitle: "What moves the slides besides a person clicking: the tracks, the guide, the singer, another app.") {
             EmptyView()
         } content: {
             HStack(spacing: 14) {
@@ -707,9 +704,9 @@ struct SyncPage: View {
                              from: "Churchfront Sync, port \(c.syncPort)", page: .network, state: !(sync.peers + sync.directors).isEmpty ? "Following " + (sync.peers + sync.directors).joined(separator: ", ") : sync.status)
                     follower(.sections, "Sections from MIDI", "A note per section puts it up", on: bind(\.midiSectionsEnabled), from: "MIDI channel \(c.midiSectionChannel)", page: .midi, state: c.midiSectionsEnabled ? "On" : "Off")
                     follower(.guide, "Guide track", "Section calls on the guide put up each section", on: Binding(get: { c.guideEnabled }, set: { v in store.editShow { $0.control.guideEnabled = v }; GuideInput.shared.apply() }),
-                             from: "Audio in: " + (c.guideDevice.isEmpty ? "Mac default" : "chosen input") + ", ch \(c.guideChannel)", page: .audio, state: c.guideEnabled ? GuideInput.shared.status : "Off")
+                             from: "Audio in: " + (c.guideDevice.isEmpty ? "Mac default" : "chosen input") + ", ch \(c.guideChannel)", page: .sound, state: c.guideEnabled ? GuideInput.shared.status : "Off")
                     follower(.vocal, "Follow the singer", "The lead vocal moves lyric slides", on: Binding(get: { c.vocalEnabled }, set: { v in store.editShow { $0.control.vocalEnabled = v }; VocalFollow.shared.apply() }),
-                             from: "Audio in, ch \(c.vocalChannel)", page: .audio, state: c.vocalEnabled ? VocalFollow.shared.status : "Off")
+                             from: "Audio in, ch \(c.vocalChannel)", page: .sound, state: c.vocalEnabled ? VocalFollow.shared.status : "Off")
                     follower(.proPresenter, "ProPresenter", "Shows the same song and slide ProPresenter has up", on: Binding(get: { c.proPresenterFollow }, set: { v in store.editShow { $0.control.proPresenterFollow = v }; ProPresenterFollow.shared.apply() }),
                              from: c.proPresenterFollowAddress.isEmpty ? "ProPresenter on this Mac" : c.proPresenterFollowAddress, page: .network, state: c.proPresenterFollow ? ProPresenterFollow.shared.status : "Off")
                     HStack(spacing: 12) {
@@ -736,7 +733,7 @@ struct SyncPage: View {
         Binding(get: { store.show.control[keyPath: kp] }, set: { v in store.editShow { $0.control[keyPath: kp] = v } })
     }
 
-    private func follower(_ p: Pick, _ name: String, _ does: String, on: Binding<Bool>, from: String, page: UIState.EngineerPage, state: String) -> some View {
+    private func follower(_ p: Pick, _ name: String, _ does: String, on: Binding<Bool>, from: String, page: SetupPlace, state: String) -> some View {
         Button { pick = p } label: {
             HStack(spacing: 14) {
                 RowSwitch(isOn: on)
@@ -747,7 +744,7 @@ struct SyncPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("LISTENS TO").font(Signal.sans(9, .bold)).tracking(1.2).foregroundStyle(Signal.inkSubtle)
-                    Button(from) { UIState.shared.engineerPage = page }.buttonStyle(.link).font(Signal.sans(12)).lineLimit(1)
+                    Button(from) { open(page) }.buttonStyle(.link).font(Signal.sans(12)).lineLimit(1)
                 }
                 .frame(width: 230, alignment: .leading)
                 StatusChip(on.wrappedValue ? (state.count > 16 ? "On" : state) : "Off", on.wrappedValue ? .good : .off)

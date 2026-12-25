@@ -52,7 +52,7 @@ enum PraiseCharts {
     static func authorization(method: String, url: String, query: [(String, String)], extra: [String: String] = [:],
                               token: String? = nil, tokenSecret: String? = nil) throws -> String {
         guard let ck = Keychain.get(consumerKeyKey), let cs = Keychain.get(consumerSecretKey), !ck.isEmpty, !cs.isEmpty else {
-            throw Problem(message: "PraiseCharts isn't set up on this Mac: the consumer key and secret are missing. Add them in Settings, General, PraiseCharts.")
+            throw Problem(message: "PraiseCharts isn't set up on this Mac: the consumer key and secret are missing. Add them in Settings, What we use, PraiseCharts.")
         }
         var oauth: [String: String] = [
             "oauth_consumer_key": ck,
@@ -97,11 +97,11 @@ enum PraiseCharts {
     /// A signed GET with the church's token.
     static func get(_ url: String, query: [(String, String)] = []) async throws -> (Data, Int, String) {
         guard let tok = Keychain.get(tokenKey), let ts = Keychain.get(tokenSecretKey), !tok.isEmpty else {
-            throw Problem(message: "PraiseCharts isn't signed in. Sign in under Settings, General, PraiseCharts.")
+            throw Problem(message: "PraiseCharts isn't signed in. Sign in under Settings, What we use, PraiseCharts.")
         }
         let r = try await send("GET", url, query: query, token: tok, tokenSecret: ts)
         if r.1 == 401 || (r.1 == 500 && String(decoding: r.0, as: UTF8.self).localizedCaseInsensitiveContains("signature")) {
-            throw Problem(message: "PraiseCharts didn't accept the sign-in. Sign in again under Settings, General, PraiseCharts.")
+            throw Problem(message: "PraiseCharts didn't accept the sign-in. Sign in again under Settings, What we use, PraiseCharts.")
         }
         return r
     }
@@ -456,8 +456,8 @@ enum PraiseChartsTools {
             let r = try await PraiseCharts.importSong(s, chords: true)
             return Outcome(text: "\(r.presentation.name): " + r.notes.joined(separator: ", ") + ".", summary: "Chords: \(r.presentation.name)")
         default:
-            guard PraiseCharts.hasConsumer else { return Outcome(text: "PraiseCharts isn't set up: the consumer key and secret are missing (Settings, General, PraiseCharts).") }
-            guard PraiseCharts.signedIn else { return Outcome(text: "PraiseCharts isn't signed in. Someone signs in once under Settings, General, PraiseCharts.") }
+            guard PraiseCharts.hasConsumer else { return Outcome(text: "PraiseCharts isn't set up: the consumer key and secret are missing (Settings, What we use, PraiseCharts).") }
+            guard PraiseCharts.signedIn else { return Outcome(text: "PraiseCharts isn't signed in. Someone signs in once under Settings, What we use, PraiseCharts.") }
             return Outcome(text: "PraiseCharts is signed in: " + (try await PraiseCharts.accountName()))
         }
     }

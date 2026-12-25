@@ -99,6 +99,17 @@ extension BugfixSelfTest {
         }
         let drawnDeep = PictureFile.read(deep.path)?.drawn
         check("pictures.realSize", drawnDeep != nil && room4.ready(deep.path) == drawnDeep.map { $0.bytesPerRow * $0.height } && room4.ready(deep.path) >= 320 * 180 * 8)
+        // Saved again under the same name by another app, the new picture is the one shown.
+        let again = folder.appendingPathComponent("again.png")
+        if halves(again, 640, 360) {
+            _ = ImageCache.shared.image(again.path)
+            let resaved = halves(again, 320, 180)
+            await ReplacedFiles.shared.look()
+            check("pictures.savedAgain", resaved && ImageCache.shared.image(again.path)?.size.width == 320)
+        } else { check("pictures.savedAgain", false) }
+        let away = folder.appendingPathComponent("away.mov")
+        await StillFrames.shared.warm(MediaRef(path: away.path, kind: .video))
+        check("pictures.awayNotFailed", !StillFrames.shared.settled(MediaRef(path: away.path, kind: .video)))
     }
 
     /// Moving to another service lets go of the first one's pictures, but never of what is live or what both use.
@@ -141,6 +152,17 @@ extension BugfixSelfTest {
         live.slideLeftAt = .distantPast
         ServicePictures.shared.release()
         check("services.letGoOnceClear", kept() == [false, true, true])
+
+        // A picture that is an item of the service is read while the slide before it is on.
+        let alone = folder.appendingPathComponent("alone.png")
+        if halves(alone, 640, 360) {
+            let run = Playlist(name: "Picture next", items: [PlaylistItem(kind: .presentation(second.id)), PlaylistItem(kind: .media(MediaRef(path: alone.path, kind: .image)))])
+            store.editShow { $0.playlists.append(run) }
+            live.trigger(Live.Cue(presentationID: second.id, index: 1, playlistID: run.id, itemIndex: 0))
+            await PicturesAhead.shared.finished()
+            check("pictures.itemReadAhead", ImageCache.shared.kept(alone.path) != nil)
+            live.perform(.clearAll, source: "test")
+        } else { check("pictures.itemReadAhead", false) }
 
         ui.playlistID = was.0; ui.presentationID = was.1; ui.itemIndex = was.2
         store.delete(first.id); store.delete(second.id)

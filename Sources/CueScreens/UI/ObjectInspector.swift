@@ -257,7 +257,7 @@ struct ObjectInspector: View {
                 Button("Time with seconds, {time:seconds}") { element.text += "{time:seconds}" }
                 Button("Date, {date}") { element.text += "{date}" }
                 Button("Day, {day}") { element.text += "{day}" }
-                if !store.show.timers.isEmpty {
+                if !store.show.timers.isEmpty, WhatWeUse.on(.timers) {
                     Section("Timers") {
                         ForEach(store.show.timers) { t in Button("\(t.name), {timer:\(t.name)}") { element.text += "{timer:\(t.name)}" } }
                     }

@@ -65,6 +65,8 @@ final class AudioDeck {
     @ObservationIgnored private var offset: Double = 0          // seconds played before `startedAt`
     @ObservationIgnored private var file: AVAudioFile?          // the track playing, for a seek
     @ObservationIgnored private var looping = false
+    /// Tracks in a row that couldn't be opened, so a playlist whose files are all gone stops instead of going round for ever.
+    @ObservationIgnored private var unplayable = 0
     @ObservationIgnored private let core = Core()
 
     /// The engine and its two players, touched only on `core.queue`.
@@ -294,6 +296,7 @@ final class AudioDeck {
         playing = nil
         playlistID = nil
         queue = []
+        unplayable = 0
         position = 0; duration = 0
         file = nil; offset = 0; paused = false
         Live.shared.audio = nil
@@ -312,9 +315,13 @@ final class AudioDeck {
         guard let f = try? AVAudioFile(forReading: m.url) else {
             Live.shared.log("Couldn't play \(m.name).")
             // The sound before it stops all the same: it isn't what is on any more.
-            if playlistID != nil { next() } else { stop(fade: fade) }
+            // Twice round, so a shuffled playlist gets to any track that does play.
+            unplayable += 1
+            let tracks = playlistID.flatMap { id in Store.shared.show.audioPlaylists.first { $0.id == id } }?.tracks.count ?? 0
+            if unplayable < tracks * 2 { next() } else { stop(fade: fade) }
             return
         }
+        unplayable = 0
         generation += 1
         let gen = generation
         let crossfade = playing != nil && fade > 0
@@ -359,7 +366,7 @@ final class AudioDeck {
                     deck.next()
                 } else {
                     deck.playing = nil
-                    Live.shared.audio = nil
+                    Live.shared.takeOff { Live.shared.audio = nil }
                 }
             }
         }

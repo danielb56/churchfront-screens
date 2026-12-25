@@ -18,7 +18,7 @@ enum SlideClipboard {
     }
 
     static func copy(_ slideIDs: [UUID], from presentationID: UUID, pasteboard: NSPasteboard = .general) -> Bool {
-        guard let p = Store.shared.presentation(presentationID) else { return false }
+        guard let p = Store.shared.shown(presentationID) else { return false }      // with what isn't saved yet
         let slides = slideIDs.compactMap { id in locate(id, in: p).map { p.groups[$0.group].slides[$0.slide] } }
         guard !slides.isEmpty, let data = try? JSONEncoder().encode(slides) else { return false }
         pasteboard.clearContents()
@@ -66,7 +66,7 @@ enum SlideClipboard {
 
     @discardableResult
     static func duplicate(_ slideID: UUID, in presentationID: UUID) -> UUID? {
-        guard let p = Store.shared.presentation(presentationID), let at = locate(slideID, in: p) else { return nil }
+        guard let p = Store.shared.shown(presentationID), let at = locate(slideID, in: p) else { return nil }
         var copy = p.groups[at.group].slides[at.slide]
         copy.id = UUID()
         return insert([copy], into: presentationID, after: slideID).first

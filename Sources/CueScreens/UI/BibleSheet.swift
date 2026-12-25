@@ -165,7 +165,7 @@ struct BibleSheet: View {
             saved = BibleTools.save(p, addToService: addToService)
             if addToService { placedIn = store.currentPlaylist?.name ?? "the service" }
         }
-        if show { Live.shared.perform(.triggerSlide(presentation: saved.id, index: 0)) }
+        if show { Live.shared.show(aside: saved.id) }
         ui.presentationID = saved.id
         let count = saved.groups.reduce(0) { $0 + $1.slides.count }
         note = "\(saved.name): \(count) slide\(count == 1 ? "" : "s")" + (placedIn.map { ", added to \($0)" } ?? "") + (show ? ", on screen" : "") + "."
@@ -173,12 +173,29 @@ struct BibleSheet: View {
         if !show && !addToService { dismiss() }
     }
 
-    /// Shows the library's Bibles folder, made on first use, and says what goes in it.
+    /// Shows the library's Bibles folder and says what goes in it.
     private func addTranslation() {
+        TranslationsSettings.openFolder()
+        note = TranslationsSettings.how + " Then open this window again."
+    }
+}
+
+/// The Bible translations on hand, and the folder a church puts its own in.
+struct TranslationsSettings: View {
+    @State private var opened = false
+    static let how = "Put the translation's .json file in the Bibles folder that just opened, named for its short name (NIV.json). Add only text your church has the right to show."
+
+    /// Shows the library's Bibles folder, made on first use.
+    static func openFolder() {
         let folder = Bible.libraryFolder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSWorkspace.shared.open(folder)
-        note = "Put a translation's .json file in the Bibles folder that just opened, named for its short name (NIV.json), then open this window again. Add only text your church has the right to show."
+    }
+
+    var body: some View {
+        LabeledContent("On this Mac") { Text(Bible.available().joined(separator: ", ")).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
+        LabeledContent("Your own translation") { Button("Add a translation") { Self.openFolder(); opened = true } }
+        if opened { Text(Self.how).font(Signal.sans(12)).foregroundStyle(.secondary) }
     }
 }
 
@@ -187,37 +204,59 @@ struct BibleSheet: View {
 struct BiblePickRow: View {
     @Binding var pick: BiblePick
     var bible: Bible
+    /// In a narrow column: the book on one line, and where it starts and ends on two more.
+    var stacked = false
 
     var body: some View {
-        let b = bible
-        HStack(spacing: 6) {
-            Picker("Book", selection: Binding(get: { pick.book }, set: { pick.setBook($0, in: b) })) {
-                ForEach(Array(b.books.enumerated()), id: \.offset) { i, book in Text(book.name).tag(i) }
+        Group {
+            if stacked {
+                VStack(alignment: .leading, spacing: 8) {
+                    book
+                    HStack(spacing: 6) { Text("From").foregroundStyle(Signal.inkMuted).frame(width: 40, alignment: .leading); start }
+                    HStack(spacing: 6) { Text("To").foregroundStyle(Signal.inkMuted).frame(width: 40, alignment: .leading); end }
+                }
+            } else {
+                HStack(spacing: 6) {
+                    book.frame(width: 190)
+                    start
+                    Text("to").foregroundStyle(Signal.inkMuted).padding(.horizontal, 4)
+                    end
+                    Spacer()
+                }
             }
-            .frame(width: 190)
-            Picker("Chapter", selection: Binding(get: { pick.chapter }, set: { pick.setChapter($0, in: b) })) {
-                ForEach(1...max(1, BiblePick.chapters(b, pick.book)), id: \.self) { n in Text("\(n)").tag(n) }
-            }
-            .frame(width: 72)
-            Text(":")
-            Picker("Verse", selection: Binding(get: { pick.verse }, set: { pick.setVerse($0, in: b) })) {
-                ForEach(1...max(1, BiblePick.verses(b, pick.book, pick.chapter)), id: \.self) { n in Text("\(n)").tag(n) }
-            }
-            .frame(width: 72)
-            Text("to").foregroundStyle(Signal.inkMuted).padding(.horizontal, 4)
-            Picker("To chapter", selection: Binding(get: { pick.toChapter }, set: { pick.setToChapter($0, in: b) })) {
-                ForEach(pick.endChapters(in: b), id: \.self) { n in Text("\(n)").tag(n) }
-            }
-            .frame(width: 72)
-            Text(":")
-            Picker("To verse", selection: Binding(get: { pick.toVerse }, set: { pick.setToVerse($0, in: b) })) {
-                ForEach(pick.endVerses(in: b), id: \.self) { n in Text("\(n)").tag(n) }
-            }
-            .frame(width: 72)
-            Spacer()
         }
         .labelsHidden()
         .font(Signal.sans(14))
+    }
+
+    private var book: some View {
+        Picker("Book", selection: Binding(get: { pick.book }, set: { pick.setBook($0, in: bible) })) {
+            ForEach(Array(bible.books.enumerated()), id: \.offset) { i, book in Text(book.name).tag(i) }
+        }
+    }
+
+    @ViewBuilder private var start: some View {
+        Picker("Chapter", selection: Binding(get: { pick.chapter }, set: { pick.setChapter($0, in: bible) })) {
+            ForEach(1...max(1, BiblePick.chapters(bible, pick.book)), id: \.self) { n in Text("\(n)").tag(n) }
+        }
+        .frame(width: 72)
+        Text(":")
+        Picker("Verse", selection: Binding(get: { pick.verse }, set: { pick.setVerse($0, in: bible) })) {
+            ForEach(1...max(1, BiblePick.verses(bible, pick.book, pick.chapter)), id: \.self) { n in Text("\(n)").tag(n) }
+        }
+        .frame(width: 72)
+    }
+
+    @ViewBuilder private var end: some View {
+        Picker("To chapter", selection: Binding(get: { pick.toChapter }, set: { pick.setToChapter($0, in: bible) })) {
+            ForEach(pick.endChapters(in: bible), id: \.self) { n in Text("\(n)").tag(n) }
+        }
+        .frame(width: 72)
+        Text(":")
+        Picker("To verse", selection: Binding(get: { pick.toVerse }, set: { pick.setToVerse($0, in: bible) })) {
+            ForEach(pick.endVerses(in: bible), id: \.self) { n in Text("\(n)").tag(n) }
+        }
+        .frame(width: 72)
     }
 }
 
@@ -226,12 +265,23 @@ struct BiblePickRow: View {
 enum BibleTools {
     typealias Outcome = AssistantTools.Outcome
 
-    /// Saves a scripture presentation, reusing one with the same name.
+    /// Saves a scripture presentation, reusing one with the same name. One that already says the same is used as it
+    /// is, and one changed by hand is left alone: the new one is numbered.
     static func save(_ p: Presentation, addToService: Bool) -> Presentation {
         let store = Store.shared
         var p = p
-        if let existing = store.presentations.first(where: { $0.name == p.name }) { p.id = existing.id }
-        store.update(p)
+        let name = p.name, words = ScriptureItem.texts(p)
+        if let same = store.presentations.first(where: { q in
+            q.kind == .scripture && (q.name == name || q.name.hasPrefix(name + " ")) && ScriptureItem.texts(q) == words
+        }) {
+            p = same
+        } else {
+            if let existing = store.presentations.first(where: { $0.name == name }) {
+                if existing.kind == .scripture, !ScriptureItem.changedByHand(existing) { p.id = existing.id }
+                else { p.name = Versions.numbered(name, among: store.presentations.map(\.name)) }
+            }
+            store.update(p)
+        }
         if addToService, let pl = store.currentPlaylist,
            !pl.items.contains(where: { if case .presentation(let id) = $0.kind { return id == p.id } else { return false } }) {
             store.editShow { s in
@@ -248,7 +298,7 @@ enum BibleTools {
             English Bible are built in, and the church can add its own. translations lists them by short name and says \
             which one the operator chose as the default. lookup returns the verses for a reference \
             ("John 3:16", "Psalm 23", "1 Cor 13:4-7; Matthew 11:28-30"). slides makes a scripture presentation \
-            (a slide per verse, the reference on each), optionally added to the upcoming service or shown now. \
+            (a slide per verse, the reference on each), optionally added to the upcoming service or shown now: beside the service, which keeps its place. \
             Both use the default unless translation names another. For a translation that isn't on hand the church \
             provides the text.
             """,
@@ -282,7 +332,11 @@ enum BibleTools {
             let p = bible.presentation(passages, name: input["name"] as? String, maxChars: input["max_chars"] as? Int,
                                            verseNumbers: input["verse_numbers"] as? Bool ?? false)
             let saved = save(p, addToService: input["add_to_service"] as? Bool ?? false)
-            if input["show"] as? Bool ?? false { Live.shared.perform(.triggerSlide(presentation: saved.id, index: 0), source: "assistant") }
+            if input["show"] as? Bool ?? false {
+                // Added in the same call, it goes on from its place there. Otherwise the service keeps the place it is at.
+                if input["add_to_service"] as? Bool ?? false { Live.shared.perform(.triggerSlide(presentation: saved.id, index: 0), source: "assistant") }
+                else { Live.shared.show(aside: saved.id, source: "assistant") }
+            }
             let n = saved.groups.reduce(0) { $0 + $1.slides.count }
             return Outcome(text: "Made \(saved.name), \(n) slides.", summary: "Scripture: \(passages.map(\.reference).joined(separator: "; "))")
         }

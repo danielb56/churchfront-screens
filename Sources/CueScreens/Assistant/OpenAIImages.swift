@@ -7,7 +7,7 @@ enum OpenAIImages {
         case noKey, http(Int, String), empty
         var errorDescription: String? {
             switch self {
-            case .noKey: "No OpenAI API key. Add one in Settings, Assistant, to make graphics."
+            case .noKey: "No OpenAI API key. Add one in Settings, Claude, to make graphics."
             case .http(let c, let b): "OpenAI returned \(c): \(b.prefix(300))"
             case .empty: "OpenAI returned no image."
             }

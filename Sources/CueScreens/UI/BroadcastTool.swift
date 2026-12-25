@@ -17,13 +17,13 @@ struct BroadcastTool: View {
                 ForEach(store.show.screens.filter { $0.role == .audience }) { Text($0.name).tag(Optional($0.id)) }
             }
             .disabled(b.recording || b.streaming)
-            // The sound input is set in Settings, Audio; here it's shown, with the way there.
+            // The sound input is set in Settings, Sound; here it's shown, with the way there.
             HStack(spacing: 6) {
                 Text("Sound").foregroundStyle(Signal.inkMuted)
                 Text(b.audioDeviceID.flatMap { id in Broadcast.audioDevices.first { $0.uniqueID == id }?.localizedName } ?? (b.audioDeviceID == nil ? "None" : "Not connected"))
                     .font(Signal.sans(12, .semibold)).lineLimit(1)
                 Spacer(minLength: 0)
-                OpenSettingsButton(title: "Change", page: .audio)
+                OpenSettingsButton(title: "Change", place: .sound)
             }
             if b.audioDeviceID != nil && (b.recording || b.streaming) {
                 LevelMeter(levels: b.inputLevels).frame(height: 12).help("Stream sound")

@@ -5,10 +5,10 @@ import CoreText
 /// put beside a camera. Notes are far longer than a verse, so they get a panel of their own and never reach the
 /// Scripture Wave bar; a verse that goes live while this feed is on air is shown in the same panel.
 ///
-/// What a notes slide is made of is decided here once, and the feed, the check in Screen Setup and Claude's
+/// What a notes slide is made of is decided here once, and the feed, the check on the Screens page and Claude's
 /// make_notes tool all follow it.
 enum StreamNotes {
-    /// The screen's name, and its NDI source's, when Screen Setup adds it.
+    /// The screen's name, and its NDI source's, when the Screens page adds it.
     static let screenName = "Notes"
 
     // MARK: The format
@@ -64,10 +64,16 @@ enum StreamNotes {
     /// under it. When a numbered line follows ("2. Control") that one is the heading, and the first is the series'.
     static func parts(_ text: String) -> (heading: [String], lines: [String]) {
         var lines = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        func title(_ l: String) -> Bool { !point(l).bullet && l.count <= headingLimit + 15 && !".,;!?\"”".contains(l.last ?? ".") }
-        guard lines.count > 1, title(lines[0]) else { return ([], lines) }
+        func title(_ l: String) -> Bool { !point(l).bullet && l.count <= headingLimit + 15 && !".,;\"”".contains(l.last ?? ".") }
+        func number(_ l: String) -> Int? { l.range(of: #"^\d+[.)] "#, options: .regularExpression).flatMap { Int(l[$0].dropLast(2)) } }
+        // A numbered line is a point in a list, not a heading, when the next numbered line carries its count on.
+        func inList(_ i: Int) -> Bool {
+            guard let n = number(lines[i]) else { return false }
+            return lines[(i + 1)...].compactMap(number).first == n + 1
+        }
+        guard lines.count > 1, title(lines[0]), !inList(0) else { return ([], lines) }
         var heading = [lines.removeFirst()]
-        if lines.count > 1, title(lines[0]), lines[0].range(of: #"^\d+[.)] "#, options: .regularExpression) != nil { heading.append(lines.removeFirst()) }
+        if lines.count > 1, title(lines[0]), number(lines[0]) != nil, !inList(0) { heading.append(lines.removeFirst()) }
         return (heading, lines)
     }
 
@@ -81,18 +87,33 @@ enum StreamNotes {
         case .notScripture: break
         }
         guard p.kind == .message || p.kind == .other else { return (nil, "The live slide isn't notes or scripture.") }
-        let (heading, lines) = parts(words(of: slide))
+        let (heading, lines) = parts(marked(slide))
         guard !lines.isEmpty else { return (nil, "The live slide has no words. Use the Picture scene for pictures.") }
         var title = heading.last ?? p.name
         // Slides side by side under one heading say which of them this is.
         if let own = heading.last, let g = p.groups.first(where: { $0.slides.contains { $0.id == slide.id } }), let i = g.slides.firstIndex(where: { $0.id == slide.id }) {
-            func same(_ s: Slide) -> Bool { s.enabled && parts(words(of: s)).heading.last == own }
+            func same(_ s: Slide) -> Bool { s.enabled && parts(marked(s)).heading.last == own }
             var a = i, z = i
             while a > 0, same(g.slides[a - 1]) { a -= 1 }
             while z + 1 < g.slides.count, same(g.slides[z + 1]) { z += 1 }
             if z > a { title += " (\(i - a + 1) of \(z - a + 1))" }
         }
         return (Page(heading: title, points: lines.map(point)), "")
+    }
+
+    /// A slide's words with the bullets or numbers its List setting draws before each line.
+    private static func marked(_ slide: Slide) -> String {
+        var s = slide
+        for i in s.elements.indices {
+            guard let list = s.elements[i].style?.list, list != ListStyle.none else { continue }
+            var n = 0
+            s.elements[i].text = s.elements[i].text.components(separatedBy: .newlines).map { line in
+                guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { return line }
+                defer { n += 1 }
+                return list.marker(n) + line
+            }.joined(separator: "\n")
+        }
+        return words(of: s)
     }
 
     static func words(of slide: Slide) -> String {
@@ -162,21 +183,36 @@ enum StreamNotes {
         return pages.map { (heading + (heading.isEmpty ? [] : [""]) + [$0.joined(separator: "\n\n")]).joined(separator: "\n") }
     }
 
-    /// Splits a slide of a presentation in place, as one undo step. The first keeps the slide's cues.
+    /// Splits a slide of a presentation in place, as one undo step.
     @MainActor static func splitInPlace(slide id: UUID, in presentation: UUID) {
         let store = Store.shared
-        guard var p = store.presentation(presentation), let g = p.groups.firstIndex(where: { $0.slides.contains { $0.id == id } }),
-              let i = p.groups[g].slides.firstIndex(where: { $0.id == id }) else { return }
+        if let made = store.presentation(presentation).flatMap({ splitting(slide: id, in: $0) }) { store.update(made) }
+    }
+
+    /// The presentation with one slide made into shorter ones where it is, or nil when there is nothing to split. The
+    /// first keeps the slide's cues.
+    static func splitting(slide id: UUID, in presentation: Presentation) -> Presentation? {
+        var p = presentation
+        guard let g = p.groups.firstIndex(where: { $0.slides.contains { $0.id == id } }),
+              let i = p.groups[g].slides.firstIndex(where: { $0.id == id }) else { return nil }
         let slide = p.groups[g].slides[i], texts = slide.elements.indices.filter { slide.elements[$0].kind == .text && !slide.elements[$0].text.isEmpty }
         let pieces = split(words(of: slide))
-        guard pieces.count > 1, texts.count == 1 else { return }
+        guard pieces.count > 1, texts.count == 1 else { return nil }
+        // Each word keeps its own look: the heading's in every piece, the rest in turn.
+        let whole = slide.elements[texts[0]].text, head = ScriptureWave.wordCount(parts(whole).heading.joined(separator: " "))
+        let counts = pieces.map { ScriptureWave.wordCount($0) - head }, same = head + counts.reduce(0, +) == ScriptureWave.wordCount(whole)
+        var at = head
         p.groups[g].slides.replaceSubrange(i...i, with: pieces.enumerated().map { n, words in
             var s = slide
-            if n > 0 { s.id = UUID(); s.actions = []; for e in s.elements.indices { s.elements[e].id = UUID() } }
-            s.elements[texts[0]].text = words; s.elements[texts[0]].spans = nil
+            if n > 0 { s.id = UUID(); s.actions = []; s.audio = nil; for e in s.elements.indices { s.elements[e].id = UUID() } }
+            // A picture or a loop carries on behind every piece; what plays once would start again.
+            if n > 0, let m = s.media, m.kind == .audio || (m.kind == .video && m.endBehavior != .loop) { s.media = nil }
+            s.elements[texts[0]].text = words
+            s.elements[texts[0]].spans = same ? RichText.cut(slide.elements[texts[0]].spans, of: whole, words: Array(0..<head) + Array(at..<(at + counts[n])), to: words) : nil
+            at += counts[n]
             return s
         })
-        store.update(p)
+        return p
     }
 
     // MARK: Checking a service
@@ -331,12 +367,13 @@ struct StreamNotesScreen: View {
 }
 
 /// Tells the camera follower that runs beside OBS when notes go up and when they come down, so the stream can make
-/// room for them at once. It is a notification on this Mac alone, and carries only yes or no: no words, no picture.
+/// room for them at once. It is a notification on this Mac alone, and carries only yes or no and how to frame the speaker: no words, no picture.
 /// Nothing is sent unless a Notes screen is going out.
 @MainActor final class NotesCue {
     static let shared = NotesCue()
-    /// A library opened for a test has a name of its own, so trying something out can never move the real stream.
-    nonisolated static let name = "org.hshw.stream-notes" + (ProcessInfo.processInfo.environment["CUESCREENS_LIBRARY"] == nil ? "" : ".test")
+    /// A library opened for a test has a name of its own, so trying something out can never move the real stream, nor
+    /// another test running beside it.
+    nonisolated static let name = "org.hshw.stream-notes" + (ProcessInfo.processInfo.environment["CUESCREENS_LIBRARY"].map { ".test." + $0.utf8.reduce(UInt64(5381)) { $0 &* 33 &+ UInt64($1) }.description } ?? "")
     private(set) var up = false
     private var asked: NSObjectProtocol?
     private var lowering: DispatchWorkItem?

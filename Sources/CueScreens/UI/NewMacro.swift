@@ -2,8 +2,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 extension Macro {
-    /// Takes everything off the screens.
-    var blanksScreens: Bool { actions.contains { $0 == .clearAll || $0 == .clearToLogo } }
+    /// Takes everything off the screens, itself or through a macro it runs.
+    var blanksScreens: Bool { blanks(from: []) }
+
+    private func blanks(from seen: Set<UUID>) -> Bool {
+        guard !seen.contains(id) else { return false }     // macros that run each other
+        return actions.contains { a in
+            if case .macro(let next) = a {
+                return Store.shared.show.macros.first { $0.id == next }?.blanks(from: seen.union([id])) ?? false
+            }
+            return a == .clearAll || a == .clearToLogo
+        }
+    }
 
     /// What it does, short enough for its button: every step in a few words, in order.
     @MainActor var inWords: String {
@@ -68,7 +78,7 @@ struct NewMacroSheet: View {
             case .presentation(let id):
                 guard let p = Store.shared.presentation(id) else { return nil }
                 return Choice(title: p.name, actions: [.triggerSlide(presentation: id, index: 0)])
-            case .media(let m): return Choice(title: m.shortName, actions: [.playMedia(m)])
+            case .media(let m): return Choice(title: item.label ?? m.shortName, actions: [.playMedia(m)])
             default: return nil
             }
         }.filter { seen.insert($0).inserted }

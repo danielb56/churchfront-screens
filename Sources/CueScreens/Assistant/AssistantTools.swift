@@ -38,7 +38,7 @@ enum AssistantTools {
                   "query": ["type": "string", "description": "With presentations or media: only names containing this"]]),
             tool("get_presentation", "The full slides of one presentation, in play order, with group names, labels, notes and media. detail: true adds each slide's id, section id, chords and cues (actions, as edit_slides takes them) and the full background.",
                  ["presentation": ["type": "string", "description": "Id or name"], "detail": ["type": "boolean"]], ["presentation"]),
-            tool("search_library", "Find presentations whose name or slide text contains the query.", ["query": str], ["query"]),
+            tool("search_library", "Find presentations by name, then by the words on their slides, best match first. found_by is the line that matched when the name didn't.", ["query": str], ["query"]),
             tool("create_presentation", "Make a new song, sermon, announcement or scripture presentation. Keep lyric slides to two to four short lines. For sermon notes, points, definitions or Strong's use make_notes. Returns its id.",
                  ["name": str,
                   "kind": ["type": "string", "enum": PresentationKind.allCases.map(\.rawValue)],
@@ -101,7 +101,7 @@ enum AssistantTools {
                  ["presentation": str, "media": str,
                   "slides": ["type": "array", "items": int, "description": "1 based, play order; omit for every slide"]],
                  ["presentation", "media"]),
-            tool("live", "Control the screens right now. One command per call, in plain words the app understands: next, previous, next item, previous item, clear all, clear slide, clear media, clear props, clear messages, logo, look <name>, macro <name>, prop <name>, message <name> key=value;key=value, hide message, stage <text>, hide stage, timer start|stop|pause|reset|restart [<name>], timer add|subtract <minutes> [<name>] (more or less time on a running countdown), stage layout <name> [on <screen>], outputs on|off|toggle, show mode on|off, edit mode, group <name>, go to <group>, slide <n>, item <n> [slide <m>], playlist <name> item <n> [slide <m>], presentation <name> [<n>], next item, previous item, media <bin item>, music <audio playlist>|next|stop|fade, stop music, clear audio, clear announcements, bible <reference>, ndi [source], camera [name], window <app>, pause, play, canvas <canvas> <media name> (media across the screens on a canvas, or one screen's own), canvas <canvas> clear. Which screens show a message, prop or the stage text is set by the look (set_look, or set_object look) and the stage layouts (set_object stage_layout).",
+            tool("live", "Control the screens right now. One command per call, in plain words the app understands: next, previous, next item, previous item, back to last (what was on before, where it was up to), clear all, clear slide, clear media, clear props, clear messages, logo, look <name>, macro <name>, prop <name>, message <name> key=value;key=value, hide message, stage <text>, hide stage, timer start|stop|pause|reset|restart [<name>], timer add|subtract <minutes> [<name>] (more or less time on a running countdown), stage layout <name> [on <screen>], outputs on|off|toggle, show mode on|off, edit mode, group <name>, go to <group>, slide <n>, item <n> [slide <m>], playlist <name> item <n> [slide <m>], presentation <name> [<n>], next item, previous item, media <bin item>, music <audio playlist>|next|stop|fade, stop music, clear audio, clear announcements, bible <reference> [<version>] (beside the service, which keeps its place), ndi [source], camera [name], window <app>, pause, play, canvas <canvas> <media name> (media across the screens on a canvas, or one screen's own), canvas <canvas> clear. Which screens show a message, prop or the stage text is set by the look (set_look, or set_object look) and the stage layouts (set_object stage_layout).",
                  ["command": str], ["command"]),
             tool("open", "Show a presentation or playlist on the operator's screen (does not change what is live).",
                  ["presentation": str, "playlist": str]),
@@ -154,7 +154,7 @@ enum AssistantTools {
                       "screen": str, "layers": ["type": "array", "items": ["type": "string", "enum": Layer.allCases.map(\.rawValue)]],
                       "theme": str], "required": ["screen", "layers"]]]],
                  ["name", "screens"]),
-        ] + NotesTools.definitions + SongTools.definitions + DesignTools.definitions + TransitionTools.definitions + SyncTools.definitions + BibleTools.definitions + PlanningCenterTools.definitions + PraiseChartsTools.definitions + BroadcastTools.definitions + ObjectTools.definitions + ConnectorTools.definitions + SightTools.definitions + AppTools.definitions
+        ] + NotesTools.definitions + ServiceTools.definitions + SongTools.definitions + DesignTools.definitions + TransitionTools.definitions + SyncTools.definitions + BibleTools.definitions + PlanningCenterTools.definitions + PraiseChartsTools.definitions + BroadcastTools.definitions + ObjectTools.definitions + ConnectorTools.definitions + SightTools.definitions + AppTools.definitions
     }()
 
     /// What an MCP client reads at the start of every chat: everything but the setup tools,
@@ -196,7 +196,7 @@ enum AssistantTools {
                 return Outcome(text: "The operator said no. Nothing was changed.", isError: true, summary: "Didn't set the Director address")
             }
         }
-        let reads = name.hasPrefix("get_") || name.hasPrefix("search_") || ["read_document", "live", "open", "undo", "setup_tools"].contains(name)
+        let reads = name.hasPrefix("get_") || name.hasPrefix("search_") || ["read_document", "live", "open", "undo", "setup_tools", "ready_check"].contains(name)
             || AppTools.leavesLibrary(name, input)
         // Every tool that reads a file's contents back to Claude asks first for anything outside the usual
         // places (hidden folders, Library, system folders), whichever tool it goes through.
@@ -209,6 +209,20 @@ enum AssistantTools {
         let sendsBefore = reads ? [] : OutboundAudit.destinations(Store.shared)
         let snapshot = reads ? nil : Store.shared.snapshot()
         let outcome = await runTool(name, input, confirm: confirm)
+        // Words the operator is typing wait for Save. A change under them would be lost when they save, or leave
+        // them with no slide to be saved in.
+        if let snapshot, let held = Store.shared.heldSlides, let was = snapshot.presentations.first(where: { $0.id == held.presentation }) {
+            let now = Store.shared.presentation(held.presentation)
+            func slide(_ id: UUID, _ p: Presentation?) -> Slide? { p?.groups.flatMap(\.slides).first { $0.id == id } }
+            if held.all.contains(where: { slide($0, was) != nil && slide($0, was) != slide($0, now) }) {
+                let acting = Store.connectorActing
+                Store.connectorActing = true
+                Store.shared.revertConnectorChange(to: snapshot)
+                Store.connectorActing = acting
+                return Outcome(text: "The operator has unsaved changes on a slide this would change, so nothing was changed. Ask them to save or put back those first.",
+                               isError: true, summary: "Left unsaved slides alone")
+            }
+        }
         guard let snapshot, !outcome.isError else { return outcome }
         let added = OutboundAudit.destinations(Store.shared).subtracting(sendsBefore).sorted()
         guard !added.isEmpty else { return outcome }
@@ -237,7 +251,7 @@ enum AssistantTools {
         let store = Store.shared
         // Each change a connector call makes is one undo step (Edit > Undo, or the undo tool): the library
         // as it stood before, put back in one go (a wrong AI edit mid-service comes straight back).
-        let reads = name.hasPrefix("get_") || name.hasPrefix("search_") || ["read_document", "live", "open", "undo", "setup_tools"].contains(name)
+        let reads = name.hasPrefix("get_") || name.hasPrefix("search_") || ["read_document", "live", "open", "undo", "setup_tools", "ready_check"].contains(name)
             || AppTools.leavesLibrary(name, input)
         let before = reads || Store.connectorActing ? nil : store.snapshot()
         let wasActing = Store.connectorActing
@@ -255,22 +269,24 @@ enum AssistantTools {
             if TransitionTools.handles(name) { return try TransitionTools.run(name, input) }
             if SongTools.handles(name) { return try SongTools.run(name, input) }
             if NotesTools.handles(name) { return try await NotesTools.run(name, input) }
+            if ServiceTools.handles(name) { return try await ServiceTools.run(name, input) }
             switch name {
             case "get_show": return Outcome(text: json(try showView(input)))
             case "get_presentation":
                 let p = try presentation(input["presentation"])
                 return Outcome(text: json(detail(p, full: input["detail"] as? Bool ?? false)))
             case "search_library":
-                let q = (input["query"] as? String ?? "").lowercased()
-                let hits = store.presentations.filter {
-                    $0.name.lowercased().contains(q) || $0.groups.contains { $0.slides.contains { $0.plainText.lowercased().contains(q) } }
-                }
-                return Outcome(text: json(hits.map { ["id": $0.id.uuidString, "name": $0.name, "kind": $0.kind.rawValue] }))
+                let hits = LibrarySearch.hits(store.presentations, input["query"] as? String ?? "")
+                return Outcome(text: json(hits.map { h in
+                    var out = ["id": h.presentation.id.uuidString, "name": h.presentation.name, "kind": h.presentation.kind.rawValue]
+                    if let line = h.line { out["found_by"] = line }
+                    return out
+                }))
             case "create_presentation":
                 var p = Presentation(name: input["name"] as? String ?? "Untitled", kind: PresentationKind(rawValue: input["kind"] as? String ?? "") ?? .other)
-                p.themeID = theme(input["theme"])?.id   // none given: follows the type
+                p.themeID = try namedTheme(input["theme"])?.id   // none given: follows the type
                 p.groups = groups(input["groups"], keeping: [])
-                if let arr = input["arrangement"] as? [String] { setArrangement(&p, arr) }
+                if let arr = input["arrangement"] as? [String] { try setArrangement(&p, arr) }
                 p.loops = input["loop"] as? Bool ?? (p.kind == .announcement && UIState.shared.clockBar)
                 if let n = input["ccli_song_number"] as? String { p.ccli.songNumber = n }
                 if let a = input["author"] as? String { p.ccli.author = a }
@@ -287,7 +303,7 @@ enum AssistantTools {
                     if kind == .announcement, p.kind != .announcement, UIState.shared.clockBar { p.loops = true }
                     p.kind = kind
                 }
-                if let t = input["theme"], let th = theme(t) { p.themeID = th.id }
+                if let th = try namedTheme(input["theme"]) { p.themeID = th.id }
                 let before = p
                 var notes: [String] = []
                 if input["groups"] != nil {
@@ -300,9 +316,9 @@ enum AssistantTools {
                     if !p.arrangements.isEmpty { notes.append("Deleted every arrangement (\(p.arrangements.map(\.name).joined(separator: ", "))); the groups play as written.") }
                     p.arrangements = []; p.arrangementID = nil
                 }
-                if let arr = input["arrangement"] as? [String] { setArrangement(&p, arr) }
+                if let arr = input["arrangement"] as? [String] { try setArrangement(&p, arr) }
                 if let l = input["loop"] as? Bool { p.loops = l }
-                if let st = input["stream_theme"] as? String { p.streamThemeID = st.isEmpty ? nil : theme(st)?.id }
+                if let st = input["stream_theme"] as? String { p.streamThemeID = try namedTheme(st)?.id }
                 if let i = input["intro"] as? String { p.introMode = ["words", "blank"].contains(i) ? i : nil }
                 timeLoop(&p)
                 store.update(p)
@@ -320,7 +336,10 @@ enum AssistantTools {
                 return Outcome(text: "Moved to the Trash.", summary: "Deleted \(p.name)")
             case "create_playlist":
                 var pl = Playlist(name: input["name"] as? String ?? "Service")
-                pl.date = (input["date"] as? String).flatMap(Self.day)
+                if let s = input["date"] as? String, !s.isEmpty {
+                    guard let d = Self.day(s) else { throw ToolError(message: "date is YYYY-MM-DD.") }
+                    pl.date = d
+                }
                 pl.items = try items(input["items"])
                 store.editShow { $0.playlists.append(pl) }
                 UIState.shared.sidebar = .playlists
@@ -357,10 +376,12 @@ enum AssistantTools {
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 return Outcome(text: json(liveState()), summary: "Live: \(cmd)")
             case "open":
-                if let p = input["presentation"], let pres = try? presentation(p) {
+                if let p = input["presentation"] {
+                    let pres = try presentation(p)
                     UIState.shared.presentationID = pres.id; UIState.shared.editing = false
                 }
-                if let q = input["playlist"], let pl = try? playlist(q) {
+                if let q = input["playlist"] {
+                    let pl = try playlist(q)
                     UIState.shared.sidebar = .playlists; UIState.shared.playlistID = pl.id
                 }
                 return Outcome(text: "Shown.")
@@ -489,6 +510,13 @@ enum AssistantTools {
         return all.first { $0.name.caseInsensitiveCompare(s) == .orderedSame }
     }
 
+    /// A theme asked for by name: none when none was given, and an error rather than silence when there is no such one.
+    static func namedTheme(_ v: Any?) throws -> Theme? {
+        guard let s = v as? String, !s.isEmpty else { return nil }
+        guard let t = theme(s) else { throw ToolError(message: "No theme called \(s). There are: \(Store.shared.show.themes.map(\.name).joined(separator: ", ")).") }
+        return t
+    }
+
     static func defaultTheme(for kind: PresentationKind) -> Theme {
         let store = Store.shared
         if let t = store.typeTheme(kind) { return t }
@@ -532,6 +560,11 @@ enum AssistantTools {
         }
         Store.shared.editShow { $0.media.append(m) }
         return m
+    }
+
+    /// A day as the tools write it, by this Mac's clock: 2026-12-30.
+    static func dayName(_ d: Date) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd"; return f.string(from: d)
     }
 
     static func day(_ s: String) -> Date? {
@@ -660,8 +693,13 @@ enum AssistantTools {
         return ["\(count) playlist item\(count == 1 ? "" : "s") chose a deleted arrangement and now play\(count == 1 ? "s" : "") the song's own order."]
     }
 
-    static func setArrangement(_ p: inout Presentation, _ names: [String]) {
-        let ids = names.compactMap { n in p.groups.first { $0.name.caseInsensitiveCompare(n) == .orderedSame }?.id }
+    static func setArrangement(_ p: inout Presentation, _ names: [String]) throws {
+        let ids = try names.map { n -> UUID in
+            guard let g = p.groups.first(where: { $0.name.caseInsensitiveCompare(n) == .orderedSame }) else {
+                throw ToolError(message: "\(p.name) has no group called \(n), so nothing was saved. Its groups: \(p.groups.map(\.name).joined(separator: ", ")).")
+            }
+            return g.id
+        }
         guard !ids.isEmpty else { return }
         if let i = p.arrangements.firstIndex(where: { $0.name == "Assistant" }) {
             p.arrangements[i].groupIDs = ids
@@ -679,9 +717,17 @@ enum AssistantTools {
         var pool = old
         return new.map { n in
             var n = n
-            if let j = pool.firstIndex(where: { $0.kind == n.kind }) {
+            func sameFile(_ o: PlaylistItem) -> Bool {
+                if case .media(let a) = o.kind, case .media(let b) = n.kind { return a.path == b.path && a.kind == b.kind }
+                return false
+            }
+            if let j = pool.firstIndex(where: { $0.kind == n.kind }) ?? pool.firstIndex(where: sameFile) {
                 n.id = pool[j].id
+                n.kind = pool[j].kind       // a picture or video keeps its own settings in this service
                 if n.arrangementID == nil { n.arrangementID = pool[j].arrangementID }
+                if n.color == nil { n.color = pool[j].color }
+                if n.label == nil { n.label = pool[j].label }
+                if n.forksOnEdit == nil { n.forksOnEdit = pool[j].forksOnEdit }
                 pool.remove(at: j)
             }
             return n
@@ -705,6 +751,20 @@ enum AssistantTools {
             live.showScreens = on
             OutputWindows.shared.sync()
             return on ? "Outputs on" : "Outputs off"
+        }
+        // back to last: what was on before, as the Back button does. "back" by itself is the slide before.
+        if words == ["back", "to", "last"] {
+            guard let to = live.backTo else { throw ToolError(message: "Nothing was on before this.") }
+            let name = live.name(of: to)
+            live.goBack(source: "assistant")
+            return "Back to \(name)"
+        }
+        // bible <reference> [<version>]: up beside the service, whose place is kept even when it has the verse further on.
+        if let first = words.first, ["bible", "scripture", "verse"].contains(first), words.count > 1 {
+            let (bible, passages) = try VerseList.asked(for: cmd.split(separator: " ").dropFirst().joined(separator: " "))
+            let p = BibleTools.save(bible.presentation(passages), addToService: false)
+            live.show(aside: p.id, source: "assistant")
+            return p.name
         }
         // timer add|subtract <minutes> [<name>]: a countdown gets more or less time left; an elapsed timer reads more or less.
         if words.first == "timer", words.count >= 3, ["add", "subtract", "remove"].contains(words[1]), let m = Double(words[2]) {
@@ -743,14 +803,15 @@ enum AssistantTools {
         func find(_ ref: String) throws -> Int {
             let r = ref.trimmingCharacters(in: .whitespaces)
             if r.lowercased() == "live" {
-                if let c = live.slide ?? live.announcement, c.playlistID == pl.id, let i = c.itemIndex, list.indices.contains(i) { return i }
+                if let at = live.onNow?.place, at.playlist == pl.id, list.indices.contains(at.index) { return at.index }
                 throw ToolError(message: "Nothing from \(pl.name) is on screen now.")
             }
             if let n = Int(r) {
                 guard list.indices.contains(n - 1) else { throw ToolError(message: "\(pl.name) has \(list.count) items.") }
                 return n - 1
             }
-            let hits = list.indices.filter { name(list[$0]).caseInsensitiveCompare(r) == .orderedSame }
+            // A picture or video answers to the name it has in the service as well as its file's.
+            let hits = list.indices.filter { name(list[$0]).caseInsensitiveCompare(r) == .orderedSame || list[$0].label?.caseInsensitiveCompare(r) == .orderedSame }
             if hits.count == 1 { return hits[0] }
             if hits.count > 1 { throw ToolError(message: "\(r) is in \(pl.name) \(hits.count) times (items \(hits.map { String($0 + 1) }.joined(separator: ", "))). Say which by number.") }
             throw ToolError(message: "No item called \(r) in \(pl.name).")
@@ -786,7 +847,7 @@ enum AssistantTools {
             summary = "Moved \(name(it)) to \(min(at, list.count - 1) + 1) in \(pl.name)"
         } else if let r = input["remove"] as? String {
             let i = try find(r)
-            if let c = live.slide, c.playlistID == pl.id, c.itemIndex == i {
+            if live.onNow?.place == Live.Place(playlist: pl.id, index: i) {
                 throw ToolError(message: "\(name(list[i])) is on screen now. Clear it or move on first.")
             }
             summary = "Removed \(name(list[i])) from \(pl.name)"
@@ -1078,7 +1139,7 @@ enum AssistantTools {
             // Keeps the screen's stage layout and lower third in this look (set_look used to wipe them).
             var sl = look.screens[screen.id] ?? ScreenLook()
             sl.layers = layers
-            if entry["theme"] != nil { sl.themeID = theme(entry["theme"])?.id }
+            if entry["theme"] != nil { sl.themeID = try namedTheme(entry["theme"])?.id }
             look.screens[screen.id] = sl
         }
         let saved = look
@@ -1206,7 +1267,7 @@ enum AssistantTools {
         let s = store.show
         func name(_ id: UUID) -> String { store.presentation(id)?.name ?? "missing" }
         return [
-            "today": ISO8601DateFormatter().string(from: Date()).prefix(10).description,
+            "today": dayName(Date()),
             "presentations": store.presentations.map { p in
                 ["id": p.id.uuidString, "name": p.name, "kind": p.kind.rawValue, "slides": p.ordered().count,
                  "groups": p.groups.map(\.name), "theme": store.theme(for: p).name] as [String: Any]
@@ -1218,7 +1279,7 @@ enum AssistantTools {
                      case .header(let h): return "# \(h)" + (i.color.map { " (\($0.hexString))" } ?? "")
                      case .placeholder(let n): return "placeholder: \(n)"
                      case .presentation(let id): return i.label.map { $0 + " (slides: \(name(id)))" } ?? name(id)
-                     case .media(let m): return "media: \(m.name)"
+                     case .media(let m): return "media: " + (i.label.map { "\($0) (file: \(m.name))" } ?? m.name)
                      }
                  }] as [String: Any]
             },

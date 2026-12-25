@@ -57,7 +57,7 @@ enum AppTools {
                 "folder": ["type": "string", "description": "For reload_media"],
                 "quality": ["type": "string", "enum": qualities, "description": "For stream_settings"],
                 "bitrate_kbps": ["type": "integer", "description": "For stream_settings: 500 to 20000"],
-                "set": ["type": "object", "description": "For media_view or preferences: all_editing_tools, cue_stack, clock_bar (the By the clock strip, and announcements that change by themselves; off by default), show_extras (every button in Show mode: Overlays, Messages, cue lists, song settings, pane buttons; off by default), disabled_screens, key_help, slide_options, items_tab (timers/messages/overlays), collapsed_sections (array of presentation kinds or playlists), bible_translation (a short name from the bible tool's translations), slides_import_as (pictures or text), import_lines_per_slide (0 keeps an imported song's stanzas as written, 1 to 6 splits them), show_program_and_next, show_playlists, show_service_panel (true or false)"],
+                "set": ["type": "object", "description": "For media_view or preferences: all_editing_tools, cue_stack, clock_bar (the By the clock strip, and announcements that change by themselves; off by default), show_extras (every button in Show mode: Overlays, Messages, cue lists, song settings, pane buttons; off by default), key_help, slide_options, items_tab (timers/messages/overlays), collapsed_sections (array of presentation kinds or playlists), bible_translation (a short name from the bible tool's translations), slides_import_as (pictures or text), import_lines_per_slide (0 keeps an imported song's stanzas as written, 1 to 6 splits them), show_program_and_next, show_playlists, show_service_panel (true or false), what_we_use (which features show on this Mac, as an object of names and true or false: \(Feature.allCases.map { "\($0.rawValue) (\($0.title))" }.joined(separator: ", ")). Off only hides a feature: nothing is deleted or stopped, and one that is at work shows until it stops)"],
             ] as [String: Any],
             "required": ["action"],
         ] as [String: Any],
@@ -70,7 +70,7 @@ enum AppTools {
         let store = Store.shared
         switch input["action"] as? String ?? "" {
         case "redo":
-            guard store.undoManager.canRedo else { return .init(text: "There is nothing to redo.") }
+            guard store.canRedo else { return .init(text: "There is nothing to redo.") }
             store.redo()
             return .init(text: "Redone.", summary: "Redo")
         case "save":
@@ -308,9 +308,11 @@ enum AppTools {
 
     static func currentPreferences() -> [String: Any] {
         let ui = UIState.shared
-        return ["disabled_screens": ui.showDisabledScreens, "key_help": ui.showKeyHelp, "slide_options": ui.slideOptions,
+        return ["key_help": ui.showKeyHelp, "slide_options": ui.slideOptions,
                 "items_tab": ["timers", "messages", "overlays"][ui.itemsTab], "collapsed_sections": ui.collapsed.sorted(),
-                "all_editing_tools": ui.allEditingTools, "cue_stack": ui.cueStackPanel, "clock_bar": ui.clockBar, "show_extras": ui.showExtras, "bible_translation": Bible.chosen, "slides_import_as": SlideDeckImport.mode.rawValue,
+                "all_editing_tools": ui.allEditingTools, "cue_stack": ui.cueStackPanel, "clock_bar": ui.clockBar, "show_extras": ui.showExtras,
+                "what_we_use": Dictionary(uniqueKeysWithValues: Feature.allCases.map { ($0.rawValue, WhatWeUse.on($0)) }),
+                "bible_translation": Bible.chosen, "slides_import_as": SlideDeckImport.mode.rawValue,
                 "import_lines_per_slide": LyricParser.importLinesPerSlide,
                 "show_program_and_next": !ui.monitorsOff, "show_playlists": ui.playlistBinOpen, "show_service_panel": !ui.serviceOff]
     }
@@ -345,11 +347,10 @@ enum AppTools {
                 let keys = PresentationKind.allCases.map(\.rawValue) + ["playlists"]
                 guard let sections = value as? [String], sections.allSatisfy(keys.contains) else { throw ToolError(message: "Unknown library section.") }
                 apply.append { ui.collapsed = Set(sections) }
-            case "disabled_screens", "key_help", "slide_options":
+            case "key_help", "slide_options":
                 guard let on = value as? Bool else { throw ToolError(message: "Expected a boolean.") }
                 apply.append {
-                    if key == "disabled_screens" { ui.showDisabledScreens = on }
-                    else if key == "key_help" { ui.showKeyHelp = on }
+                    if key == "key_help" { ui.showKeyHelp = on }
                     else { ui.slideOptions = on }
                 }
             case "all_editing_tools", "cue_stack", "clock_bar", "show_extras":
@@ -360,6 +361,16 @@ enum AppTools {
                 else if on != ui.allEditingTools {
                     guard Store.shared.heldSlides == nil else { throw ToolError(message: "Save or discard drafts first.") }
                     apply.append { ui.simpleMediaOpen = false; ui.allEditingTools = on }
+                }
+            case "what_we_use":
+                guard let asked = value as? [String: Any], !asked.isEmpty else { throw ToolError(message: "what_we_use is an object of feature names, each true or false.") }
+                for (name, on) in asked {
+                    guard let f = Feature(rawValue: name) else {
+                        throw ToolError(message: "There is no feature called \(name). There are: \(Feature.allCases.map(\.rawValue).joined(separator: ", ")).")
+                    }
+                    guard let on = on as? Bool else { throw ToolError(message: "\(name) is true or false.") }
+                    // Only whether it shows. Nothing here opens the Mac to other controllers or starts anything.
+                    apply.append { WhatWeUse.shared.set(f, on) }
                 }
             case "show_program_and_next", "show_playlists", "show_service_panel":
                 guard let on = value as? Bool else { throw ToolError(message: "\(key) is true or false.") }

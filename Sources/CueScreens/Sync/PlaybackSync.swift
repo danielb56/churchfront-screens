@@ -193,6 +193,7 @@ final class PlaybackSync {
                 while let nl = buf.firstIndex(of: 0x0A) {
                     let line = buf[buf.startIndex..<nl]
                     buf.removeSubrange(buf.startIndex...nl)
+                    if NetAccess.isWebRequest(line) { c.cancel(); return }
                     if ok { self.receive(Data(line), from: c) }
                 }
                 if buf.count > NetAccess.maxMessageBytes { c.cancel(); return }
@@ -387,6 +388,8 @@ final class PlaybackSync {
 
     private func openForOperator() {
         guard settings.followPlayback, let pid = presentationID, UIState.shared.presentationID != pid else { return }
+        // Slides being changed stay open: a track starting is no time to be asked about them.
+        guard !DraftExit.waiting else { return }
         let ui = UIState.shared
         ui.presentationID = pid
         if let pl = Store.shared.currentPlaylist,

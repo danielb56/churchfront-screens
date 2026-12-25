@@ -4,7 +4,7 @@ import Network
 /// Who may control Churchfront Screens over the network (RossTalk, TCP, UDP, OSC, HTTP and Sync).
 ///
 /// This Mac (loopback) is always allowed, so Companion or a Stream Deck on the same Mac keeps working.
-/// Other computers are refused unless "Accept control from other computers" is on in Setup, and then
+/// Other computers are refused unless "Accept control from other computers" is on in Settings, and then
 /// only the addresses listed there (an empty list is any address on the network). The listeners ask
 /// before they read a byte, so a refused computer never reaches a command.
 enum NetAccess {
@@ -15,6 +15,13 @@ enum NetAccess {
     /// Longest single message (one line) any network reader keeps collecting before it drops the connection.
     /// Sync and Director messages are small JSON; a peer that never sends a newline can't use up memory.
     static let maxMessageBytes = 4 << 20
+
+    /// The first line of a web request ("POST / HTTP/1.1"). A web page open on this Mac can send one to any port here,
+    /// with a command in its body, so the ports that read plain lines close on it.
+    static func isWebRequest(_ line: Data) -> Bool {
+        String(decoding: line.suffix(12), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            .range(of: #" HTTP/\d\.\d$"#, options: .regularExpression) != nil
+    }
 
     /// Called whenever the control settings are applied.
     static func update(_ c: ControlSettings) {

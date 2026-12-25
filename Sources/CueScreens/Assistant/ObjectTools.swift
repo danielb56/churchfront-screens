@@ -64,7 +64,7 @@ enum ObjectTools {
                                  "position": ["type": "integer", "description": "Move it to this place in its list, 1 based (screens: the order of the Outputs previews and screen pickers; looks, stage layouts, macros, timers and the rest likewise). object can be {} to only move it."]], ["kind", "object"]),
             tool("delete_object", "Delete one thing. Presentations go to the Trash and are taken out of playlists. Something on screen now is refused.",
                                 ["kind": ["type": "string", "enum": ["presentation"] + collections.map(\.kind)], "id": str], ["kind", "id"]),
-            tool("undo", "Undo the last change to the library (yours or the operator's), as Edit > Undo does. What is live on the screens is never changed by undo.", [:]),
+            tool("undo", "Undo the last change to the library (yours or the operator's), as Edit > Undo does. It never changes what is live, but a screen that was turned off or deleted comes back.", [:]),
         ]
     }()
 
@@ -75,7 +75,7 @@ enum ObjectTools {
         case "undo":
             guard let what = Store.shared.nextUndoName else { return .init(text: "Nothing to undo.") }
             Store.shared.undo()
-            return .init(text: "Undone.", summary: what.isEmpty ? "Undid the last change" : "Undid \(what)")
+            return .init(text: "Undone.", summary: what.isEmpty ? "Undid the last change" : "Undid: \(what)")
         case "get_object": return try get(kind, ref)
         case "set_object":
             guard let obj = input["object"] as? [String: Any] else { throw AssistantTools.ToolError(message: "Give object.") }
@@ -132,7 +132,8 @@ enum ObjectTools {
     /// may control the app from another computer, and the password-less presentation API port (read here, never
     /// written), and the Director address typed by hand (a computer the app trusts to drive the slides).
     /// A prompt-injected document must not be able to open the app to the network.
-    static let operatorOnlyControlKeys = ["remotePassword", "allowRemoteControl", "allowedHosts", "proPresenterAPIEnabled", "proPresenterAPIPort", "directorAddress"]
+    static let operatorOnlyControlKeys = ["remotePassword", "allowRemoteControl", "allowedHosts", "proPresenterAPIEnabled", "proPresenterAPIPort", "directorAddress",
+                                          "proPresenterFollow", "proPresenterFollowAddress"]
 
     /// The remote password stays out of everything the connector reads or writes.
     static func redact(_ key: String, _ v: Any) -> Any {
@@ -228,6 +229,8 @@ enum ObjectTools {
                 c["proPresenterAPIEnabled"] = store.show.control.proPresenterAPIEnabled
                 c["proPresenterAPIPort"] = store.show.control.proPresenterAPIPort
                 c["directorAddress"] = store.show.control.directorAddress
+                c["proPresenterFollow"] = store.show.control.proPresenterFollow
+                c["proPresenterFollowAddress"] = store.show.control.proPresenterFollowAddress
                 show[ref] = c
             }
             if ref == "credits" {
@@ -307,6 +310,8 @@ enum ObjectTools {
             n.control.proPresenterAPIEnabled = s.control.proPresenterAPIEnabled
             n.control.proPresenterAPIPort = s.control.proPresenterAPIPort
             n.control.directorAddress = s.control.directorAddress
+            n.control.proPresenterFollow = s.control.proPresenterFollow
+            n.control.proPresenterFollowAddress = s.control.proPresenterFollowAddress
             s = n
         }
     }
@@ -379,9 +384,25 @@ enum ObjectTools {
         let id = list[i]["id"] as? String ?? ""
         let name = label(list[i])
         if kind == "look", UUID(uuidString: id) == store.show.lookID { throw AssistantTools.ToolError(message: "\(name) is the live look. Switch looks first.") }
-        if kind == "playlist", let u = UUID(uuidString: id), live.slide?.playlistID == u || live.announcement?.playlistID == u {
-            throw AssistantTools.ToolError(message: "\(name) is on screen now.")
+        func refuseIfOn() throws {
+            guard let u = UUID(uuidString: id) else { return }
+            let on = switch kind {
+            case "playlist": live.slide?.playlistID == u || live.announcement?.playlistID == u || live.onNow?.place?.playlist == u
+            case "prop": live.props.contains(u)
+            case "screen": store.show.screens.first { $0.id == u }.map { ScreenUse.onAir($0, ScreenUse.of($0)) } ?? false
+            default: false
+            }
+            if on { throw AssistantTools.ToolError(message: "\(name) is \(kind == "screen" ? "showing something" : "on screen") now. Clear it first, if the operator wants that.") }
         }
+        try refuseIfOn()
+        guard await confirm("Delete the \(kind.replacingOccurrences(of: "_", with: " ")) \(name)?") else {
+            return .init(text: "The operator said no. Nothing was deleted.", isError: true, summary: "Didn't delete \(name)")
+        }
+        // The library and the screens may have changed while the question waited.
+        try refuseIfOn()
+        show = try dict(store.show) as? [String: Any] ?? [:]
+        list = show[key] as? [[String: Any]] ?? []
+        let at = try find(list, id, kind: kind)
         if kind == "canvas", let canvasID = UUID(uuidString: id) {
             store.editShow { config in
                 config.canvases.removeAll { $0.id == canvasID }
@@ -394,7 +415,7 @@ enum ObjectTools {
             OutputWindows.shared.sync()
             return .init(text: "Deleted.", summary: "Deleted canvas \(name)")
         }
-        list.remove(at: i)
+        list.remove(at: at)
         show[key] = list
         // What is gone leaves the groups it was in too, as the app's own delete buttons see to.
         if let groups = Self.groupsHolding[kind], var held = show[groups] as? [[String: Any]] {

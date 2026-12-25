@@ -23,16 +23,34 @@ final class NDIOutputs {
     private var sendsNotes = false
     private(set) var running: [UUID: String] = [:]
     var lastError: String?
+    /// The two screens under one name last told of, so it is taken back once they aren't.
+    private var clashSaid: String?
     /// Closing a Wave output sends clear frames first, which takes about a tenth of a second: done here, so hiding
     /// an output doesn't hold the window.
     private let closer = DispatchQueue(label: "CueScreens.ndi.close", qos: .userInitiated)
 
+    /// How many are taking a screen's feed now.
+    func receivers(of screen: UUID) -> Int { outputs[screen]?.sink.connections ?? 0 }
+
     func sync(screens: [ScreenConfig]) {
         var wanted: [UUID: Config] = [:]
+        var names = Set<String>(), clash: String?          // one feed to a name: a receiver finds it by nothing else
         for s in screens where s.enabled {
             if case .ndi(let name, let alpha) = s.output {
-                wanted[s.id] = Config(name: name.isEmpty ? s.name : name, alpha: alpha, scripture: s.content != nil)
+                let config = Config(name: name.isEmpty ? s.name : name, alpha: alpha, scripture: s.content != nil)
+                guard names.insert(config.name.lowercased()).inserted else {
+                    clash = "\(s.name) isn't sent over NDI: another screen already uses the name \(config.name)."
+                    continue
+                }
+                wanted[s.id] = config
             }
+        }
+        defer {
+            if let clash {
+                if clash != lastError { Live.shared.log("NDI: \(clash)") }
+                lastError = clash
+            } else if lastError == clashSaid { lastError = nil }
+            clashSaid = clash
         }
         // The follower beside OBS is told about notes only while a Notes screen is going out.
         let notes = screens.contains { $0.content == .notes && wanted[$0.id] != nil }
@@ -70,13 +88,13 @@ final class NDIOutputs {
         closer.sync {}
     }
 
-    /// Closes one output, after clear frames when it is a Scripture Wave: a receiver that holds the last picture
-    /// it was sent is then holding a clear one.
+    /// Closes one output, after clear frames (black without alpha): a receiver that holds the last picture it was sent
+    /// is then holding an empty one.
     private func close(_ out: Output) {
         out.compositor.stop()
-        let compositor = out.compositor, sink = out.sink, clears = out.config.scripture
+        let compositor = out.compositor, sink = out.sink
         closer.async {
-            if clears { compositor.flushClear() }
+            compositor.flushClear()
             compositor.remove(sink)
             sink.close()
         }
@@ -116,6 +134,11 @@ final class NDISink: FrameSink, @unchecked Sendable {
         let now = ndi_send_connections(handle)
         defer { receivers = now }
         return Self.cadence(receivers: now, before: receivers, idle: repeatStill)
+    }
+
+    var connections: Int {
+        lock.lock(); defer { lock.unlock() }
+        return handle.map { Int(ndi_send_connections($0)) } ?? 0
     }
 
     /// How long until a still is sent again: no time at all when a receiver has just joined, else the usual pace.

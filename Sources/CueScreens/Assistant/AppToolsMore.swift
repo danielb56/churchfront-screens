@@ -56,7 +56,7 @@ extension AppTools {
     nonisolated static let windows = ["main", "screen_setup", "design", "help", "settings", "import", "bible", "paste_lyrics",
                                       "adjust_timing", "media_browser", "audio_browser", "editor", "item_panel", "customize_show"]
     nonisolated static let designPages = ["looks", "themes", "stage", "lower_thirds"]
-    nonisolated static let settingsPages = SettingsView.Page.allCases.map(\.rawValue)
+    nonisolated static let settingsPages = SetupPlace.allCases.map { $0.rawValue.replacingOccurrences(of: " ", with: "_") }
     nonisolated static let qualities = Broadcast.Preset.allCases.map(\.rawValue)
     /// What page means for open_window, for the tool's description.
     nonisolated static let pageHelp = ["For open_window. settings: ", settingsPages.joined(separator: ", "), ". design: ",
@@ -70,9 +70,12 @@ extension AppTools {
         let notYet = ToolError(message: "The app's main window has not opened yet, so no other window can be opened from here.")
         let locked = ToolError(message: "Show mode has changing the library locked, so that window stays closed.")
         switch what {
-        case "main", "screen_setup", "help":
+        case "main", "help":
             guard let open = DesignWindow.shared.opener else { throw notYet }
-            open(id: what == "screen_setup" ? "screens" : what)
+            open(id: what)
+        case "screen_setup":        // the Screens page of Settings, by the name it had as a window
+            guard settingsOpener != nil else { throw notYet }
+            ui.showSettings(.screens)
         case "design":
             var pick: DesignWindow.Pick?
             switch page {
@@ -86,14 +89,19 @@ extension AppTools {
             guard DesignWindow.shared.opener != nil else { throw notYet }
             DesignWindow.open(pick)
         case "settings":
-            guard let open = settingsOpener else { throw notYet }
+            guard settingsOpener != nil else { throw notYet }
+            var place: SetupPlace?
             if !page.isEmpty {
-                guard let p = SettingsView.Page(rawValue: page) else {
+                // A page's name from before there were six still opens where it went.
+                guard let p = SetupPlace.named(page.replacingOccurrences(of: "_", with: " ")) else {
                     throw ToolError(message: "For settings, page is one of: \(settingsPages.joined(separator: ", ")).")
                 }
-                UserDefaults.standard.set(p.rawValue, forKey: "settingsPage")
+                if let f = p.feature, p.fitting == .use {
+                    throw ToolError(message: "\(f.title) is off in What we use, so it has no settings page. Turn it on with the what_we_use preference (\(f.rawValue)) first.")
+                }
+                place = p
             }
-            open()
+            ui.showSettings(place)
         case "import":
             guard ui.allows(.editLibrary) else { throw locked }
             ui.showImport = true
@@ -126,6 +134,7 @@ extension AppTools {
             ui.bottom = .media
             ui.browserOff = false
         case "audio_browser":
+            guard UIState.Bottom.visible.contains(.audio) else { throw ToolError(message: "Music playlists is off in What we use. Turn it on with the what_we_use preference (music) first.") }
             ui.bottom = .audio
             ui.browserOff = false
         default:
@@ -147,10 +156,9 @@ extension AppTools {
         let wasOpen: Bool
         switch what {
         case "main": throw ToolError(message: "The main window stays open: without it there are only the outputs.")
-        case "screen_setup": wasOpen = close("screens")
         case "design": wasOpen = close("design")
         case "help": wasOpen = close("help")
-        case "settings": wasOpen = close("Settings")
+        case "settings", "screen_setup": wasOpen = close("Settings")
         case "import": wasOpen = ui.showImport; ui.showImport = false
         case "bible": wasOpen = ui.showBible; ui.showBible = false
         case "paste_lyrics": wasOpen = ui.showLyricPaste; ui.showLyricPaste = false

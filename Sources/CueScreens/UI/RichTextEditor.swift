@@ -38,7 +38,7 @@ struct RichTextEditor: NSViewRepresentable {
             let fitted = RichText.reconcile(RichText.fit(old, to: parent.text), to: new)
             parent.text = new
             parent.spans = (fitted?.isEmpty ?? true) || fitted?.allSatisfy({ $0.look.isPlain }) == true ? nil : fitted
-            if parent.slideLayout == nil { restyle(tv) }
+            if parent.slideLayout == nil, !tv.hasMarkedText() { restyle(tv) }     // never while a character is being composed
             tv.needsDisplay = true
         }
 
@@ -215,7 +215,7 @@ struct RichTextEditor: NSViewRepresentable {
             if entryPoint != nil { tv.placeInitialSelection() }
             if tv.string != text && !tv.hasMarkedText() { context.coordinator.restyle(tv) }
             tv.needsDisplay = true
-        } else if tv.string != text || !(tv.textStorage?.isEqual(to: shown) ?? true) {
+        } else if !tv.hasMarkedText(), tv.string != text || !(tv.textStorage?.isEqual(to: shown) ?? true) {
             context.coordinator.restyle(tv)
         }
     }

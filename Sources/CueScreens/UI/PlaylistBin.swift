@@ -7,9 +7,11 @@ import SwiftUI
 struct PlaylistBin: View {
     var current: UUID?
     var pick: (UUID) -> Void
-    var addHeader: () -> Void
-    var addPlaceholder: () -> Void
+    var addHeader: (() -> Void)? = nil
+    var addPlaceholder: (() -> Void)? = nil
     var delete: (Playlist) -> Void
+    /// Under the service's name in Edit's top bar: a fixed height, and called services as the rest of Edit does.
+    var inMenu = false
     var store = Store.shared
     var ui = UIState.shared
     @AppStorage("playlistFoldersClosed") private var closedRaw = ""
@@ -25,6 +27,10 @@ struct PlaylistBin: View {
         closedRaw = c.sorted().joined(separator: ",")
     }
 
+    private var word: String { inMenu ? "service" : "playlist" }
+    /// Tall enough for the list, up to a size it scrolls in.
+    static func menuHeight(_ rows: Int) -> CGFloat { min(420, max(120, CGFloat(rows) * 28 + 20)) }
+
     private var folders: [ItemCollection] { store.show.playlistFolders }
     private var filed: Set<UUID> { Set(folders.flatMap(\.items)) }
     private var loose: [Playlist] { store.show.playlists.filter { !filed.contains($0.id) } }
@@ -33,19 +39,21 @@ struct PlaylistBin: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Caps("Playlists")
+                Caps(inMenu ? "Services" : "Playlists")
                 Spacer()
                 Button { newFolder() } label: { Image(systemName: "folder.badge.plus").font(.system(size: 11)) }
                     .buttonStyle(.plain).foregroundStyle(Signal.inkMuted).help("New folder")
                 Menu {
-                    Button("New playlist") { NewItems.playlist() }
+                    Button("New \(word)") { NewItems.playlist() }
                     Button("New folder") { newFolder() }
-                    Divider()
-                    Button("Add header to this playlist", action: addHeader)
-                    Button("Add placeholder to this playlist", action: addPlaceholder)
+                    if let addHeader, let addPlaceholder {
+                        Divider()
+                        Button("Add header to this playlist", action: addHeader)
+                        Button("Add placeholder to this playlist", action: addPlaceholder)
+                    }
                 } label: { Image(systemName: "plus").font(.system(size: 11, weight: .semibold)) }
                     .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).foregroundStyle(Signal.inkMuted).fixedSize()
-                    .help("New playlist or folder")
+                    .help("New \(word) or folder")
             }
             .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 2)
             // Native selection, not tap handlers: in a reorderable list a tap can be taken for a drag.
@@ -67,8 +75,8 @@ struct PlaylistBin: View {
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
             .environment(\.defaultMinListRowHeight, 24)
-            .frame(height: CGFloat(height))
-            ResizeHandle(value: $height, range: 90...600, reset: 220, growsDown: true)
+            .frame(height: inMenu ? Self.menuHeight(store.show.playlists.count + folders.count) : CGFloat(height))
+            if !inMenu { ResizeHandle(value: $height, range: 90...600, reset: 220, growsDown: true) }
         }
         .background(Signal.surfaceRaised.opacity(0.25))
     }
@@ -87,12 +95,13 @@ struct PlaylistBin: View {
         }
         .contextMenu {
             Button("Rename") { startRename(f.id, f.name) }
-            Button("New playlist in this folder") {
+            Button("New \(word) in this folder") {
+                let had = ui.playlistID
                 NewItems.playlist()
-                if let id = ui.playlistID { file(id, in: f.id) }
+                if let id = ui.playlistID, id != had { file(id, in: f.id) }
             }
             Divider()
-            Button("Delete folder (keeps its playlists)", role: .destructive) {
+            Button("Delete folder (keeps its \(word)s)", role: .destructive) {
                 store.editShow { $0.playlistFolders.removeAll { $0.id == f.id } }
             }
         }
@@ -118,6 +127,7 @@ struct PlaylistBin: View {
         .contextMenu {
             Button("Open") { pick(pl.id) }
             Button("Rename") { startRename(pl.id, pl.name) }
+            Button("Start next week…") { ui.nextWeek = pl.id }
             Button("Duplicate") { LibraryPicks.duplicate([pl]) }
             Menu("Move to folder") {
                 ForEach(folders) { f in
@@ -128,7 +138,7 @@ struct PlaylistBin: View {
                 if filed.contains(pl.id) { Button("Out of its folder") { file(pl.id, in: nil) } }
             }
             Divider()
-            Button("Delete playlist…", role: .destructive) { delete(pl) }
+            Button("Delete \(word)…", role: .destructive) { delete(pl) }
         }
     }
 
@@ -156,6 +166,7 @@ struct PlaylistBin: View {
     }
 
     private func rename(_ id: UUID, _ name: String) {
+        guard store.playlist(id)?.name != name else { return }
         store.editShow { s in if let i = s.playlists.firstIndex(where: { $0.id == id }) { s.playlists[i].name = name } }
     }
 

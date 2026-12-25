@@ -13,7 +13,7 @@ struct EditTabsBar: View {
 
     var body: some View {
         HStack(spacing: 22) {
-            ForEach(UIState.EditTab.allCases) { t in
+            ForEach(UIState.EditTab.visible) { t in
                 Button { ui.editTab = t } label: {
                     HStack(spacing: 6) {
                         Image(systemName: t.icon).font(.system(size: 11))
@@ -118,32 +118,16 @@ struct SlidePanel: View {
                         HeldSlideBar(slide: sid, presentation: p.id)
                     }
                     DisclosureGroup("More options", isExpanded: $ui.slideOptions) {
-                        actions(p, ps)
-                        timed(p, ps)
+                        SlideExtras(presentation: p.id, slide: sid)
                     }.font(Signal.sans(13, .semibold))
                 } else {
-                    actions(p, ps)
-                    timed(p, ps)
+                    SlideExtras(presentation: p.id, slide: sid)
                 }
             }
             .id(sid)
         } else {
             Text(ui.simpleEditing ? (ui.itemPanel == nil ? "Choose a slide to edit its words here." : "Use the centre panel to edit this item.") : "No slide selected")
                 .font(Signal.sans(13)).foregroundStyle(Signal.inkSubtle)
-        }
-    }
-
-    private func actions(_ p: Presentation, _ ps: PlaySlide) -> some View {
-        let sid = ps.slide.id
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Caps(ui.simpleEditing ? "Also do this" : "When it goes live")
-                Spacer()
-                ByBadge(by: ps.slide.actions.isEmpty ? nil : ps.slide.cuesBy)
-            }
-            StepList(actions: Binding(get: { store.shown(p.id).flatMap { slide(sid, in: $0) }?.actions ?? [] },
-                                      set: { new in store.editSlide(sid, in: p.id, held: true) { $0.actions = new } }),
-                     numbered: false, empty: "Nothing extra")
         }
     }
 
@@ -181,28 +165,67 @@ struct SlidePanel: View {
         }
     }
 
-    /// The slide's own timed things: its background, its sound, and moving on by itself.
-    @ViewBuilder private func timed(_ p: Presentation, _ ps: PlaySlide) -> some View {
-        let sid = ps.slide.id
+}
+
+/// What else a slide does when it goes live, and what goes with it: its steps, its background, its sound and moving on
+/// by itself. In the slide panel, and in Edit under a slide's own menu.
+struct SlideExtras: View {
+    var presentation: UUID
+    var slide: UUID
+    var ui = UIState.shared
+    var store = Store.shared
+
+    private var now: Slide? { store.shown(presentation)?.groups.flatMap(\.slides).first { $0.id == slide } }
+
+    /// In Edit a change is saved as it is made, unless the slide is on the screens. The slide panel always waits for Save.
+    private func change(_ body: (inout Slide) -> Void) {
+        store.editSlide(slide, in: presentation, held: !ui.simpleEditing || ui.editing || EditSlides.waits(presentation), body)
+    }
+
+    var body: some View {
+        if let s = now {
+            VStack(alignment: .leading, spacing: 16) {
+                actions(s)
+                timed(s)
+            }
+        }
+    }
+
+    private func actions(_ s: Slide) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Caps(ui.simpleEditing ? "Automatic timing" : "Also with this slide")
-            if let m = ps.slide.media { fact("film", "Media layer plays \(m.name)" + (m.loop ? ", looping" : "")) }
-            if let a = ps.slide.audio { fact("music.note", "Plays the sound \(a.name)") }
-            HStack(spacing: 8) {
+            HStack {
+                Caps(ui.simpleEditing ? "Also do this" : "When it goes live")
+                Spacer()
+                ByBadge(by: s.actions.isEmpty ? nil : s.cuesBy)
+            }
+            StepList(actions: Binding(get: { now?.actions ?? [] }, set: { new in change { $0.actions = new } }),
+                     numbered: false, empty: "Nothing extra")
+        }
+    }
+
+    /// The slide's own timed things: its background, its sound, and moving on by itself.
+    @ViewBuilder private func timed(_ s: Slide) -> some View {
+        // Setting a time goes with slides that change by themselves. One a slide already has always shows.
+        let times = WhatWeUse.on(.timed) || s.autoAdvance != nil
+        if times || s.media != nil || s.audio != nil { VStack(alignment: .leading, spacing: 8) {
+            Caps(ui.simpleEditing && times ? "Automatic timing" : "Also with this slide")
+            if let m = s.media { fact("film", "Media layer plays \(m.name)" + (m.loop ? ", looping" : "")) }
+            if let a = s.audio { fact("music.note", "Plays the sound \(a.name)") }
+            if times { HStack(spacing: 8) {
                 Image(systemName: "timer").font(.system(size: 11)).foregroundStyle(Signal.inkMuted).frame(width: 16)
                 Toggle("Moves on by itself after", isOn: Binding(
-                    get: { ps.slide.autoAdvance != nil },
-                    set: { on in store.editSlide(sid, in: p.id, held: true) { $0.autoAdvance = on ? ($0.autoAdvance ?? 10) : nil } }))
+                    get: { s.autoAdvance != nil },
+                    set: { on in change { $0.autoAdvance = on ? ($0.autoAdvance ?? 10) : nil } }))
                     .toggleStyle(.checkbox).font(Signal.sans(12))
-                if let t = ps.slide.autoAdvance {
-                    TextField("", value: Binding(get: { t }, set: { v in store.editSlide(sid, in: p.id, held: true) { $0.autoAdvance = max(0.5, v) } }),
+                if let t = s.autoAdvance {
+                    TextField("", value: Binding(get: { t }, set: { v in change { $0.autoAdvance = max(0.5, v) } }),
                               format: .number.precision(.fractionLength(0...1)))
                         .textFieldStyle(.roundedBorder).frame(width: 52).font(Signal.mono(12))
                     Text("s").font(Signal.sans(12)).foregroundStyle(Signal.inkMuted)
                 }
             }
-            .help("Goes on by itself")
-        }
+            .help("Goes on by itself") }
+        } }
     }
 
     private func fact(_ icon: String, _ text: String) -> some View {
@@ -230,7 +253,7 @@ struct MacrosWorkspace: View {
             list.frame(minWidth: 220, idealWidth: 250, maxWidth: 320)
             Group {
                 if let id = selected, let i = store.show.macros.firstIndex(where: { $0.id == id }) {
-                    ScrollView { MacroDetail(macro: store.showBinding.macros[i]).padding(22) }
+                    ScrollView { MacroDetail(macro: store.item(\.macros, i)).padding(22) }
                 } else {
                     VStack(spacing: 10) {
                         Text("No macros yet").font(Signal.heading)

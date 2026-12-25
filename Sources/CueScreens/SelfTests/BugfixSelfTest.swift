@@ -18,7 +18,10 @@ enum BugfixSelfTest {
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             var r: [String: Any] = [:]
-            func check(_ name: String, _ ok: Bool) { r[name] = ok }
+            // A name used twice passes only when both do.
+            func check(_ name: String, _ ok: Bool) { r[name] = ok && (r[name] as? Bool ?? true) }
+            let featuresBack = everyFeatureOn()
+            check("tests.noLiveServices", ControlServices.shared.status.isEmpty)
             await cuesFollowEdits(check)
             await playlistReorder(check)
             await clearStopsRuns(check)
@@ -61,7 +64,9 @@ enum BugfixSelfTest {
             folderSync(check)
             editingTools(check)
             simpleEditor(check)
+            librarySearch(check)
             draftNavigation(check)
+            await verseList(check)
             DraftExit.testChoice = .discard
             slideSaving(check)
             DraftExit.testChoice = nil
@@ -76,12 +81,19 @@ enum BugfixSelfTest {
             await scriptureOverMedia(check)
             serviceSections(check)
             await showWindow(check)
+            await showNext(check)
+            await ready(check)
+            await whatWeUse(check)
+            await editWindow(check)
+            await screenOff(check)
             await streamNotes(check)
             await outputLifecycle(check)
             await renderingFixes(check)
             await serviceReady(check)
             await mediaPreviews(check)
+            await quitting(check)
             editingFixes(check)
+            featuresBack()
             r["failed"] = r.filter { ($0.value as? Bool) == false }.map(\.key).sorted()
             Store.shared.saveNow()
             if let d = try? JSONSerialization.data(withJSONObject: r, options: [.prettyPrinted, .sortedKeys]) {
@@ -353,13 +365,19 @@ enum BugfixSelfTest {
         let original = Data("{\"precious\": true}".utf8)
         try? original.write(to: showFile)
         try? fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: showFile.path)
+        // A song with a theme of its own keeps it: the themes standing in for the unread ones decide nothing.
+        var themed = Presentation(name: "Unread Theme Test", groups: [SlideGroup(name: "V", color: .white, slides: [.text("la")])])
+        themed.themeID = Defaults.lyricsThemeID
+        let writer = JSONEncoder(); writer.dateEncodingStrategy = .iso8601
+        try? writer.encode(themed).write(to: root.appendingPathComponent("Presentations/\(themed.id.uuidString).json"))
         let s = Store(root: root)
         s.editShow { $0.playlists.append(Playlist(name: "Should not be saved")) }
         s.saveNow()
         try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: showFile.path)
         check("13.unreadable.locked", s.showFileLocked)
         check("13.unreadable.notOverwritten", (try? Data(contentsOf: showFile)) == original)
-        check("13.unreadable.noStarterLibrary", s.presentations.isEmpty)
+        check("13.unreadable.noStarterLibrary", s.presentations.map(\.id) == [themed.id])
+        check("13.unreadable.themesKept", s.presentation(themed.id)?.themeID == Defaults.lyricsThemeID)
 
         // A presentation that can't be written (the folder read only) stays dirty and saves once it can.
         let dir = root.appendingPathComponent("Presentations")
@@ -373,6 +391,38 @@ enum BugfixSelfTest {
         try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
         s.saveNow()
         check("16.failedSave.retried", fm.fileExists(atPath: file.path))
+        try? fm.removeItem(at: root)
+
+        // What Quit says when something couldn't be saved.
+        let open = fm.temporaryDirectory.appendingPathComponent("cs-bugfix-store-\(UUID().uuidString)")
+        let fresh = Store(root: open)
+        fresh.saveNow()
+        let songs = open.appendingPathComponent("Presentations")
+        try? fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: songs.path)
+        fresh.update(Presentation(name: "Unsaved", groups: [SlideGroup(name: "V", color: .white, slides: [.text("x")])]))
+        fresh.saveNow()
+        check("16.failedSave.saysSo", fresh.unsavedWords != nil)
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: songs.path)
+        fresh.saveNow()
+        check("16.failedSave.saysSaved", fresh.unsavedWords == nil)
+        try? fm.removeItem(at: open)
+
+        // The same presentation in two files: the newest is used, whichever is listed first, and the other is left alone.
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+        for names in [("A.json", "A 2.json"), ("A 2.json", "A.json")] {
+            let twice = fm.temporaryDirectory.appendingPathComponent("cs-bugfix-store-\(UUID().uuidString)"), dir = twice.appendingPathComponent("Presentations")
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            var newer = Presentation(name: "A", groups: [SlideGroup(name: "V", color: .white, slides: [.text("newer")])]), older = newer
+            newer.modified = Date(); older.modified = Date(timeIntervalSinceNow: -3600)
+            older.groups[0].slides[0] = .text("older")
+            let old = try? enc.encode(older)
+            try? enc.encode(newer).write(to: dir.appendingPathComponent(names.0)); try? old?.write(to: dir.appendingPathComponent(names.1))
+            let both = Store(root: twice)
+            check("library.twoCopies.newest", both.presentations.filter { $0.id == newer.id }.count == 1 && both.presentation(newer.id)?.groups == newer.groups)
+            both.saveNow()
+            check("library.twoCopies.otherKept", old != nil && (try? Data(contentsOf: dir.appendingPathComponent(names.1))) == old)
+            try? fm.removeItem(at: twice)
+        }
         try? fm.removeItem(at: root)
     }
 
@@ -558,6 +608,18 @@ enum BugfixSelfTest {
         check("213.restore", store.presentation(later.id) == nil && store.presentation(keep.id) != nil)
         store.undo()
         check("213.restore.undo", store.presentation(later.id) != nil)
+        // One of a backup's presentations can't be read: it is restored without it, and says so.
+        try? Data("x".utf8).write(to: dest.appendingPathComponent("Presentations/Damaged.json"))
+        Backups.shared.refresh()
+        let damaged = Backups.shared.entries.first { $0.folder.lastPathComponent == dest.lastPathComponent }
+        // A copy with no Presentations folder is only part of a backup, so it can't take the library's place.
+        let part = dest.deletingLastPathComponent().appendingPathComponent("part-\(UUID().uuidString)")
+        try? fm.createDirectory(at: part, withIntermediateDirectories: true)
+        try? fm.copyItem(at: dest.appendingPathComponent("show.json"), to: part.appendingPathComponent("show.json"))
+        check("213.restore.incomplete", (try? Backups.read(.init(folder: part, date: Date(), presentations: 0, note: ""))) == nil)
+        try? fm.removeItem(at: part)
+        check("213.restore.saysLost", damaged.flatMap { try? Backups.shared.restore($0) } == 1)
+        store.undo()
         check("213.backups.kept", fm.fileExists(atPath: dest.appendingPathComponent("show.json").path) && Backups.shared.entries.count >= 2)
 
         // Missing media: a slide's file deleted, found missing, relinked; a file moved in from a temporary place.
@@ -592,11 +654,14 @@ enum BugfixSelfTest {
         try? Data("{}".utf8).write(to: src.appendingPathComponent("show.json"))
         try? Data("{}".utf8).write(to: src.appendingPathComponent("Presentations/Song.json"))
         try? Data([1]).write(to: busy.appendingPathComponent("other file.txt"))
+        try? fm.createDirectory(at: src.appendingPathComponent("Bibles"), withIntermediateDirectories: true)
+        try? Data("{}".utf8).write(to: src.appendingPathComponent("Bibles/TEST.json"))
         check("214.isLibrary", LibraryLocation.isLibrary(src) && !LibraryLocation.isLibrary(empty))
         check("214.target.empty", LibraryLocation.moveTarget(in: empty) == empty)
         check("214.target.busy", LibraryLocation.moveTarget(in: busy) == busy.appendingPathComponent(LibraryLocation.folderName))
         let dest = LibraryLocation.moveTarget(in: busy)
         try? LibraryLocation.copyLibrary(from: src, to: dest)
+        check("214.copiedBibles", fm.fileExists(atPath: dest.appendingPathComponent("Bibles/TEST.json").path))
         check("214.copied", LibraryLocation.isLibrary(dest) && fm.fileExists(atPath: dest.appendingPathComponent("Presentations/Song.json").path)
               && fm.fileExists(atPath: src.appendingPathComponent("show.json").path))
         func hold(_ host: String, _ pid: Int32, _ ago: Double) {
@@ -607,6 +672,13 @@ enum BugfixSelfTest {
         check("214.lock.otherMac", LibraryLock.otherHolder(src)?.host == "Another Mac")
         hold("Another Mac", 123, 600)
         check("214.lock.stale", LibraryLock.otherHolder(src) == nil)
+        // After a crash the old number can belong to another program: that isn't a copy of this app.
+        let sleeper = Process(); sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep"); sleeper.arguments = ["20"]
+        if (try? sleeper.run()) != nil {
+            hold(LibraryLock.host, sleeper.processIdentifier, 0)
+            check("214.lock.otherProgram", LibraryLock.otherHolder(src) == nil)
+            sleeper.terminate()
+        }
         hold(LibraryLock.host, 999_999, 5)
         check("214.lock.quitHere", LibraryLock.otherHolder(src) == nil)
         hold(LibraryLock.host, getpid(), 5)
@@ -854,6 +926,8 @@ enum BugfixSelfTest {
         check("sec.syncCommandStillWorks", Live.shared.stageMessage == "UDP test")
         Live.shared.perform(.hideStageMessage, source: "Test")
         check("sec.udpConnectionOnly", PlaybackSync.connectionOnly == ["cue", "command"])
+        check("sec.webRequestSeen", NetAccess.isWebRequest(Data("POST / HTTP/1.1\r".utf8)) && NetAccess.isWebRequest(Data("GET /next HTTP/1.0".utf8))
+              && !NetAccess.isWebRequest(Data("clear all".utf8)) && !NetAccess.isWebRequest(Data("{\"type\":\"command\"}".utf8)))
         // The web remote: five wrong passwords from one address lock that address out, and nobody else.
         PasswordGuard.reset()
         for _ in 0..<PasswordGuard.limit { PasswordGuard.failed("192.168.1.30") }
@@ -921,6 +995,10 @@ enum BugfixSelfTest {
         let dir = store.show.control.directorAddress
         _ = await AssistantTools.run("set_object", ["kind": "setting", "id": "control", "object": ["value": ["directorAddress": "198.51.100.7"]]]) { _ in true }
         check("sec.directorAddressOperatorOnly", store.show.control.directorAddress == dir)
+        let followed = (store.show.control.proPresenterFollow, store.show.control.proPresenterFollowAddress)
+        _ = await AssistantTools.run("set_object", ["kind": "setting", "id": "control", "object": ["value": [
+            "proPresenterFollow": !followed.0, "proPresenterFollowAddress": "198.51.100.7:5000"]]]) { _ in true }
+        check("sec.followOperatorOnly", (store.show.control.proPresenterFollow, store.show.control.proPresenterFollowAddress) == followed)
         var dirAsked = false
         let dirNo = await AssistantTools.run("playback", ["action": "follow", "on": true, "director_address": "198.51.100.7"]) { _ in dirAsked = true; return false }
         check("sec.directorAddressAsked", dirAsked && dirNo.isError && store.show.control.directorAddress == dir)
@@ -1433,6 +1511,8 @@ enum BugfixSelfTest {
         store.heldSlides = HeldSlides(presentation: song.id, slides: [first.id: first])
         let navigated = await app(["action": "select", "slide": 2])
         check("app.draftNavigate", !navigated.out.isError && ui.selectedSlideID == song.groups[0].slides[1].id && store.heldSlides != nil)
+        let under = await AssistantTools.run("update_presentation", ["presentation": song.id.uuidString, "groups": [["name": "Verse", "slides": ["changed under it", "two"]]]]) { _ in true }
+        check("app.draftKept", under.isError && store.heldSlides != nil && store.presentation(song.id)?.groups[0].slides[0].plainText == first.plainText)
         let drafts = await app(["action": "drafts"])
         let refusedDrafts = await app(["action": "discard_drafts"], allow: false)
         check("app.drafts", drafts.out.text.contains(song.id.uuidString) && refusedDrafts.asked && refusedDrafts.out.isError && store.heldSlides != nil)
@@ -1528,6 +1608,24 @@ enum BugfixSelfTest {
         var asked = false
         let viaObject = await AssistantTools.run("delete_object", ["kind": "presentation", "id": song.name]) { _ in asked = true; return false }
         check("app.deleteByObject.asks", asked && viaObject.isError && store.presentation(song.id) != nil)
+        var screenAsked = false
+        let spare = ScreenConfig(name: "Delete Asks Test")
+        store.editShow { $0.screens.append(spare) }
+        let spared = await AssistantTools.run("delete_object", ["kind": "screen", "id": spare.name]) { _ in screenAsked = true; return false }
+        check("app.deleteScreen.asks", screenAsked && spared.isError && store.show.screens.contains { $0.id == spare.id })
+        store.editShow { $0.screens.removeAll { $0.id == spare.id } }
+        let misspelt = await AssistantTools.run("create_presentation", ["name": "Odd Order Test", "kind": "song", "groups": [["name": "Verse 1", "slides": ["one"]]], "arrangement": ["Verse 1", "Chorus"]]) { _ in true }
+        check("tools.unknownGroupRefused", misspelt.isError && misspelt.text.contains("Chorus") && !store.presentations.contains { $0.name == "Odd Order Test" })
+        let lost = await AssistantTools.run("open", ["playlist": "No Such Service"]) { _ in true }
+        check("tools.openUnknown", lost.isError)
+        check("tools.today", AssistantTools.showSummary()["today"] as? String == AssistantTools.dayName(Date())
+              && AssistantTools.day(AssistantTools.dayName(Date())) == Calendar.current.startOfDay(for: Date()))
+        do {
+        var own = MediaRef(path: "/none/keep.mp4", kind: .video); own.adjust = MediaAdjust(); own.adjust?.end = .hold
+        var item = PlaylistItem(kind: .media(own)); item.label = "Welcome video"
+        let kept = AssistantTools.keepIDs([PlaylistItem(kind: .header("New")), PlaylistItem(kind: .media(MediaRef(path: own.path, kind: .video)))], from: [item])
+        check("tools.reorderKeepsItem", kept.last == item)
+        }
 
         store.editShow { $0.playlists = keepPlaylists }
         (ui.presentationID, ui.selectedSlideID, ui.playlistID, ui.itemIndex, ui.sidebar) = keepUI
@@ -1571,6 +1669,13 @@ enum BugfixSelfTest {
         check("importLines.chordPro.asWritten", lineCounts(TextImport.chordPro(chordPro, fallbackTitle: "Doxology")) == [4])
         let pcoWritten = PlanningCenter.songPresentation(name: "Import Lines Test Written", song: [:], arrangement: ["lyrics": plain], key: nil).0
         check("importLines.pco.asWritten", lineCounts(pcoWritten) == [4])
+        // The same song from another plan keeps its order's id, so the service that has it already still finds it.
+        let plan: [String: Any] = ["name": "Default", "lyrics": "Verse 1\nla la one\n\nChorus\nla la two", "sequence": ["Verse 1", "Chorus", "Verse 1"]]
+        let firstPlan = PlanningCenter.songPresentation(name: "Import Order Test", song: [:], arrangement: plan, key: nil).0
+        if let firstPlan { Store.shared.update(firstPlan) }
+        let secondPlan = PlanningCenter.songPresentation(name: "Import Order Test", song: [:], arrangement: plan, key: nil).0
+        check("planningCenter.arrangementKept", firstPlan?.arrangementID != nil && firstPlan?.arrangementID == secondPlan?.arrangementID)
+        if let firstPlan { Store.shared.delete(firstPlan.id) }
 
         LyricParser.importLinesPerSlide = 2
         check("importLines.saved", LyricParser.importLinesPerSlide == 2 && defaults.integer(forKey: key) == 2 && LyricPasteSheet.defaultLines == 2)
@@ -1852,6 +1957,8 @@ enum BugfixSelfTest {
         }
         let flagged = items()[2].forksOnEdit == true && items()[1].forksOnEdit == nil
         check("versions.duplicate.sameOne", store.presentations.count == count && items()[2].id == dup && holds(items()[2]) == song.id && flagged)
+        let reread = (try? JSONEncoder().encode(items()[2])).flatMap { try? JSONDecoder().decode(PlaylistItem.self, from: $0) }
+        check("versions.duplicate.savedAsOne", reread == items()[2])
 
         // Through the original item the song itself changes, and the duplicate shows it.
         select(1)
@@ -1895,6 +2002,18 @@ enum BugfixSelfTest {
             let mine: String = words(ownID, 0) ?? "", theirs: String = words(song.id, 0) ?? ""
             check("versions.own.staysOne", store.presentations.count == count + 1 && mine == "one, softly too" && theirs == "one, fixed")
         }
+
+        // Changed while it is on the screens, the duplicate takes the screens with it; the original's item doesn't.
+        let liveDup = ServiceItems.duplicate(first.id, in: pl.id)
+        select(2)
+        Live.shared.trigger(Live.Cue(presentationID: song.id, index: 1, playlistID: pl.id, itemIndex: 2))
+        change { $0.groups[0].slides[1] = { var s = $0; s.elements[0].text = "two, corrected"; return s }($0.groups[0].slides[1]) }
+        let liveID = holds(items().first { $0.id == liveDup })
+        check("versions.live.follows", liveID != song.id && Live.shared.slide?.presentationID == liveID
+              && Live.shared.currentSlide?.slide.plainText == "two, corrected")
+        Live.shared.perform(.clearAll, source: "test")
+        store.editShow { s in if let i = s.playlists.firstIndex(where: { $0.id == pl.id }) { s.playlists[i].items.removeAll { $0.id == liveDup } } }
+        if let liveID, liveID != song.id { store.delete(liveID) }
 
         // A duplicate renamed takes the name it was given, with no number.
         let second = ServiceItems.duplicate(first.id, in: pl.id)
@@ -2281,7 +2400,7 @@ enum BugfixSelfTest {
         check("service.header.rename", HeaderBand.renamed("  Welcome  ", from: "Start") == "Welcome" && HeaderBand.renamed("   ", from: "Start") == "Start")
         check("service.plus.shows", ServiceItems.addShows(in: .program, gate: .locked) && ServiceItems.addShows(in: .operate, gate: .open)
               && !ServiceItems.addShows(in: .operate, gate: .locked) && !ServiceItems.addShows(in: .operate, gate: .hidden)
-              && !ServiceItems.addShows(in: .engineer, gate: .open))
+              && !ServiceItems.addShows(in: .broadcast, gate: .open))
 
         live.perform(.clearAll, source: "test")
         store.delete(song.id)

@@ -12,7 +12,8 @@ enum PictureFile {
     /// A file's picture, decoded, upright and no larger than any screen needs; `longest` limits its longer side.
     /// Drawings (PDF, SVG) and icons stay as AppKit reads them, sharp at any size. Any thread.
     static func read(_ path: String, longest: Int? = nil) -> (image: NSImage, drawn: CGImage?)? {
-        autoreleasepool {
+        ReplacedFiles.reading(path)
+        return autoreleasepool {
             guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil), let type = CGImageSourceGetType(src) as String?,
                   !["com.adobe.pdf", "com.apple.icns", "com.microsoft.ico"].contains(type) else {
                 return NSImage(contentsOfFile: path).map { ($0, nil) }
@@ -129,6 +130,14 @@ final class PicturesAhead {
         work.addOperation(read)
     }
 
+    /// Reads one picture that comes next by itself, an item of the service.
+    func open(picture m: MediaRef) {
+        guard m.kind == .image else { return }
+        work.cancelAllOperations()
+        let path = m.path
+        work.addOperation { [cache] in _ = cache.ready(path) }
+    }
+
     /// Waits for what has been asked for so far.
     func finished() async { await withCheckedContinuation { c in work.addBarrierBlock { c.resume() } } }
 
@@ -226,6 +235,55 @@ final class ServicePictures {
     }
 }
 
+/// Notices a picture or video saved again under the same name by another app, so the new one is shown the next time it
+/// is needed. Files are looked at as this app comes to the front. One that can't be found now is left as it was kept.
+@MainActor
+@Observable
+final class ReplacedFiles {
+    static let shared = ReplacedFiles()
+    /// Moves on when kept pictures were let go of, so thumbnails draw again.
+    private(set) var turn = 0
+
+    struct Stamp: Equatable { var date: Date; var size: Int }
+    nonisolated private static let lock = NSLock()
+    nonisolated(unsafe) private static var stamps: [String: Stamp] = [:]
+
+    nonisolated static func stamp(_ path: String) -> Stamp? {
+        guard let a = try? FileManager.default.attributesOfItem(atPath: path), let date = a[.modificationDate] as? Date else { return nil }
+        return Stamp(date: date, size: (a[.size] as? NSNumber)?.intValue ?? 0)
+    }
+
+    /// Called just before a file is read. The first reading counts, as an older picture may still be kept from it.
+    nonisolated static func reading(_ path: String) {
+        lock.lock(); let known = stamps[path] != nil; lock.unlock()
+        guard !known, let now = stamp(path) else { return }
+        lock.lock(); if stamps[path] == nil { stamps[path] = now }; lock.unlock()
+    }
+
+    func watch() {
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in await ReplacedFiles.shared.look() }
+        }
+    }
+
+    /// Looks off the main thread: the files may be on a file server.
+    func look() async {
+        let changed = await Task.detached(priority: .utility) { () -> Set<String> in
+            Self.lock.lock(); let known = Self.stamps; Self.lock.unlock()
+            return Set(known.filter { path, was in Self.stamp(path).map { $0 != was } ?? false }.keys)
+        }.value
+        if !changed.isEmpty { letGo(changed) }
+    }
+
+    /// Drops everything kept from these files, so they are read again.
+    func letGo(_ changed: Set<String>) {
+        Self.lock.lock(); for path in changed { Self.stamps[path] = nil }; Self.lock.unlock()
+        ImageCache.shared.drop(changed); SmallPictures.shared.drop(changed)
+        AdjustedImages.shared.drop(changed); StillFrames.shared.drop(changed); MediaLibrary.shared.forget(changed)
+        turn += 1
+    }
+}
+
 /// Lets go of pictures nothing is showing when the Mac runs out of memory, before macOS starts closing apps. What is on
 /// a screen is held by that screen.
 @MainActor
@@ -270,6 +328,7 @@ struct ThumbnailPicture<Content: View>: View {
     }
 
     var body: some View {
+        let _ = ReplacedFiles.shared.turn
         ZStack {
             if read || ready { content() } else { Color(white: 0.08) }
         }

@@ -103,7 +103,7 @@ struct ScriptureWaveLayout {
                 if u == 0x20 {
                     if i > start { pieces.append((start, i)) }
                     start = i + 1
-                } else if u == 0x2D || u == 0x2013 || u == 0x2014, i + 1 < units.count, units[i + 1] != 0x20, i > start {
+                } else if u == 0x2D || u == 0x2013 || u == 0x2014, i + 1 < units.count, ![0x20, 0x22, 0x29, 0x2019, 0x201D].contains(units[i + 1]), i > start {
                     pieces.append((start, i + 1))
                     start = i + 1
                 }
@@ -165,7 +165,7 @@ enum ScriptureWaveFonts {
         return CTFontCreateWithFontDescriptor(desc, size, nil)
     }
 
-    /// False when a typeface didn't load and the system's stood in for it, for Screen Setup to say so.
+    /// False when a typeface didn't load and the system's stood in for it, for the Screens page to say so.
     static var loaded: Bool {
         ["Manrope", "Fraunces"].allSatisfy { (CTFontCopyFamilyName(CTFontCreateWithName($0 as CFString, 20, nil)) as String) == $0 }
     }

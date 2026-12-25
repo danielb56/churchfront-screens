@@ -96,15 +96,38 @@ final class Bible: @unchecked Sendable {
         return starts.count == 1 ? starts[0] : (starts.first { books[$0].name == "Psalms" && k.hasPrefix("ps") })
     }
 
-    /// One or more passages, separated by semicolons. "11:28-30" after a
+    /// A reference typed with spaces for its marks, as people do in a hurry: "jn 3 16" is John 3:16, and "1 cor 13 4 7"
+    /// is 1 Corinthians 13:4-7. Anything else is given back as it is.
+    static func loosened(_ part: String) -> String {
+        let pattern = #"^\s*((?:[1-3]\s*)?[A-Za-z][A-Za-z .]*?)\.?\s*(\d+)[\s.]+(\d+)(?:\s*(?:-|to|\s)\s*(\d+))?\s*$"#
+        guard let m = try? NSRegularExpression(pattern: pattern).firstMatch(in: part, range: NSRange(part.startIndex..., in: part)) else { return part }
+        func g(_ i: Int) -> String { Range(m.range(at: i), in: part).map { String(part[$0]) } ?? "" }
+        return "\(g(1)) \(g(2)):\(g(3))" + (g(4).isEmpty ? "" : "-\(g(4))")
+    }
+
+    /// A part with commas, as the parts it stands for: "John 3:16, 18" is "John 3:16" and "18", and "jn 3, 16" is
+    /// John 3:16. A comma before anything but a number is left as it is.
+    static func listed(_ part: String) -> [String] {
+        var bits = part.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard bits.count > 1, bits.dropFirst().allSatisfy({ $0.first?.isNumber == true }) else { return [part] }
+        if bits[0].range(of: #"^(?:[1-3]\s*)?[A-Za-z][A-Za-z .]*\d+$"#, options: .regularExpression) != nil {
+            let verse = bits.remove(at: 1)
+            bits[0] += ":" + verse
+        }
+        return bits
+    }
+
+    /// One or more passages, separated by semicolons or commas. "11:28-30" after a
     /// passage keeps its book; "28-30" keeps its book and chapter.
     func passages(_ text: String) throws -> [Passage] {
         guard !books.isEmpty else { throw Problem(message: "The \(abbreviation) text isn't in this build of the app.") }
         let cleaned = text.replacingOccurrences(of: "–", with: "-").replacingOccurrences(of: "—", with: "-")
+            .replacingOccurrences(of: #"\s*:\s*"#, with: ":", options: .regularExpression)
+            .replacingOccurrences(of: #"\.\s*(?=[;,]|$)"#, with: "", options: .regularExpression)
         var out: [Passage] = []
         var lastBook: Int?
         var lastChapter: Int?
-        for part in cleaned.split(separator: ";").map({ $0.trimmingCharacters(in: .whitespaces) }) where !part.isEmpty {
+        for part in cleaned.split(separator: ";").flatMap({ Self.listed(String($0)) }).map({ Self.loosened($0.trimmingCharacters(in: .whitespaces)) }) where !part.isEmpty {
             // Split "1 Corinthians 13:4-7" into the book words and the numbers.
             let pattern = #"^\s*((?:[1-3]\s*)?[A-Za-z][A-Za-z .]*?)?\s*(\d+)(?::(\d+))?(?:\s*-\s*(\d+)(?::(\d+))?)?\s*(?:[,]\s*(.*))?$"#
             guard let rx = try? NSRegularExpression(pattern: pattern),
@@ -143,6 +166,8 @@ final class Bible: @unchecked Sendable {
             guard bk.chapters.indices.contains(chapter - 1) else {
                 throw Problem(message: "\(bk.name) has \(bk.chapters.count) chapter\(bk.chapters.count == 1 ? "" : "s").")
             }
+            if let last = toChapter, last < chapter { throw Problem(message: "Chapter \(last) comes before chapter \(chapter).") }
+            if toChapter ?? chapter == chapter, let from, let to, to < from { throw Problem(message: "Verse \(to) comes before verse \(from).") }
             var verses: [Verse] = []
             let lastCh = min(toChapter ?? chapter, bk.chapters.count)
             for c in chapter...max(chapter, lastCh) {

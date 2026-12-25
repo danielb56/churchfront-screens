@@ -21,7 +21,7 @@ struct ClaudeClient {
             switch self {
             case .http(let code, let body):
                 switch code {
-                case 401: return "Claude did not accept the API key. Check it in Settings, Assistant."
+                case 401: return "Claude did not accept the API key. Check it in Settings, Claude."
                 case 429: return "Claude is rate limited right now. Try again in a moment."
                 case 529, 503: return "Claude is overloaded right now. Try again in a moment."
                 default: return "Claude returned \(code): \(body.prefix(300))"

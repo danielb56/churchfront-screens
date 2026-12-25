@@ -23,7 +23,7 @@ enum ConnectorTools {
             ["name": name, "description": description, "input_schema": ["type": "object", "properties": props, "required": required]]
         }
         return [
-            tool("get_now", "What the operator has open and what's on the screens right now: the open presentation and selected slide (\"this slide\"), the playlist and item, the live and next slide, media, music, look and timers. Small; use it before get_show for anything about \"this\" or \"now\".", [:]),
+            tool("get_now", "What the operator has open and what's on the screens right now: the open presentation and selected slide (\"this slide\"), the playlist and item, the live and next slide, what the NEXT button puts up, what back to last returns to, whether the room can see the live slide, media, music, look and timers. Small; use it before get_show for anything about \"this\" or \"now\".", [:]),
             tool("batch", "Run several tool calls in one, in order, as one undo step: {calls: [{tool, input}, ...]}. Stops at the first error unless keep_going. Use it for a run of edits, and to run setup tools (setup_tools lists them).",
                  ["calls": ["type": "array", "items": ["type": "object", "properties": [
                     "tool": ["type": "string"], "input": ["type": "object"]], "required": ["tool"]]],
@@ -95,6 +95,18 @@ enum ConnectorTools {
             d["playlist"] = p
         }
         d["recent"] = Array(Live.shared.activity.suffix(5))
+        // The operator's buttons. NEXT starts a presentation opened since; the live command next goes on from what is on.
+        let live = Live.shared
+        switch live.nextPress {
+        case .slide(let c)?:
+            d["next_button"] = ["presentation": store.presentation(c.presentationID)?.name ?? "", "n": c.index + 1, "text": live.comingSlide(c)?.slide.plainText ?? ""] as [String: Any]
+        case .media(let m, _)?: d["next_button"] = ["media": m.name]
+        case nil: break
+        }
+        if let to = live.backTo { d["back_to_last"] = live.name(of: to) }
+        if live.onNow != nil {
+            d["room_sees_it"] = store.show.screens.contains { $0.enabled && $0.role == .audience && $0.content == nil && $0.output != .none } && !ScreenUse.unseen()
+        }
         // How OBS frames the speaker beside notes, in a library that sends it notes.
         if store.show.screens.contains(where: { $0.content == .notes }) { d["follow"] = NotesTools.state() }
         // The vocal follower, when it is on.

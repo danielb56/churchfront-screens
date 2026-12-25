@@ -120,6 +120,28 @@ enum RichText {
         return Self.spans(text, looks: looks) ?? []
     }
 
+    /// The looks of some of a text's words, for a slide cut into shorter ones: `at` says which word of `whole` each
+    /// word of `text` is. Nil, all plain, when they don't line up.
+    static func cut(_ spans: [TextSpan]?, of whole: String, words at: [Int], to text: String) -> [TextSpan]? {
+        guard let spans else { return nil }
+        func places(_ s: String) -> [Range<Int>] {
+            s.split(whereSeparator: \.isWhitespace).map { w -> Range<Int> in
+                let r = NSRange(w.startIndex..<w.endIndex, in: s)
+                return r.location..<(r.location + r.length)
+            }
+        }
+        let looks = Self.looks(spans, text: whole), from = places(whole), to = places(text)
+        guard looks.count == whole.utf16.count, to.count == at.count, at.allSatisfy({ from.indices.contains($0) }) else { return nil }
+        var out = Array(repeating: RunLook(), count: text.utf16.count)
+        for (n, word) in to.enumerated() {
+            let was = from[at[n]]
+            for i in 0..<word.count { out[word.lowerBound + i] = looks[was.lowerBound + min(i, was.count - 1)] }
+            // The space after a word looks as it did, so a line under several words has no gaps.
+            if n + 1 < to.count, was.upperBound < looks.count { for i in word.upperBound..<to[n + 1].lowerBound { out[i] = looks[was.upperBound] } }
+        }
+        return Self.spans(text, looks: out)
+    }
+
     /// Changes the look of `range` (UTF-16) and returns the new spans.
     static func apply(_ spans: [TextSpan]?, text: String, range: NSRange, _ change: (inout RunLook) -> Void) -> [TextSpan]? {
         var looks = Self.looks(spans ?? [TextSpan(text: text)], text: text)

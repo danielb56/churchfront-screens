@@ -38,6 +38,8 @@ struct DisplayInfo: Identifiable, Hashable {
     /// Every display id some screen has saved, kept by `OutputWindows.sync`, so a name
     /// fallback never takes a display another screen owns.
     nonisolated(unsafe) static var savedIDs: Set<String> = []
+    /// The display the operator works on, kept by `OutputWindows.sync` too.
+    nonisolated(unsafe) static var operatorID: String?
 
     /// The connected display a stored target points at: by its hardware id. When
     /// that display is gone, by name only if exactly one connected display has the name and
@@ -51,6 +53,8 @@ struct DisplayInfo: Identifiable, Hashable {
         let name = parts.count == 2 ? parts[1] : stored
         let named = all.filter { $0.name == name }
         guard named.count == 1, let d = named.first, !savedIDs.contains(d.id) else { return nil }
+        // The operator's own display is never a stand-in for one that was unplugged.
+        if parts.count == 2, d.id == operatorID { return nil }
         return d
     }
 
@@ -130,7 +134,7 @@ final class OutputWindows {
     var activeCount: Int { windows.count }
 
     /// The operator asked for outputs on every display, theirs included (Reopen Output Windows, or
-    /// "Use this display" in Screen Setup). Off at launch and after any display change.
+    /// "Use this display" on the Screens page). Off at launch and after any display change.
     var coverOperator = false
 
     /// The display kept for the operator: when the outputs would cover every connected display, the one
@@ -141,7 +145,7 @@ final class OutputWindows {
         return operatorID ?? connected.first
     }
 
-    /// The display `sync` last held back for the operator, for Screen Setup.
+    /// The display `sync` last held back for the operator, for the Screens page.
     private(set) var spared: String?
 
     /// How many times `sync` ran, for FullScreenSelfTest.
@@ -154,9 +158,10 @@ final class OutputWindows {
             if case .display(let stored) = s.output { return DisplayInfo.savedID(stored) }
             return nil
         })
+        DisplayInfo.operatorID = Self.operatorDisplay?.id
         // The screens engine draws the outputs: this window keeps none of its own.
         if ScreensEngineLink.outputsElsewhere {
-            for (_, w) in windows { if w is OutputWindow { NSCursor.unhide() }; w.close() }
+            for (id, w) in windows { pointer(over: id, false); w.close() }
             windows = [:]; placed = [:]
             DeckLinkOutputs.shared.sync(screens: [])
             NDIOutputs.shared.sync(screens: [])
@@ -170,8 +175,10 @@ final class OutputWindows {
             guard s.enabled && show, case .display(let stored) = s.output else { return nil }
             return DisplayInfo.find(stored)?.id
         })
+        let wasSpared = spared
         spared = Self.spareDisplay(wanted: wanted, connected: DisplayInfo.all().map(\.id),
                                    operatorID: Self.operatorDisplay?.id, cover: coverOperator)
+        if spared != wasSpared { DisplayWatch.shared.changed() }
         for screen in store.show.screens where screen.enabled && show {
             switch screen.output {
             case .display(let stored):
@@ -180,8 +187,11 @@ final class OutputWindows {
                 keep.insert(screen.id)
                 let key = "display:\(d.id):\(d.frame)"
                 if force || placed[screen.id] != key || windows[screen.id] == nil {
-                    windows[screen.id]?.close()
+                    // The new window goes up over the old one, so the display never shows the desktop between them.
+                    pointer(over: screen.id, false)
+                    let old = windows[screen.id]
                     windows[screen.id] = makeTakeover(screen, on: d)
+                    old?.close()
                     placed[screen.id] = key
                 }
             case .window:
@@ -203,7 +213,7 @@ final class OutputWindows {
             }
         }
         for (id, w) in windows where !keep.contains(id) {
-            if w is OutputWindow { NSCursor.unhide() }
+            pointer(over: id, false)
             w.close()
             windows[id] = nil
             placed[id] = nil
@@ -216,11 +226,21 @@ final class OutputWindows {
         LightsShareOutputs.shared.sync(screens: store.show.screens.filter(\.enabled))
     }
 
+    /// The outputs the pointer is over. macOS counts every hide and wants an unhide for each, so it is hidden once,
+    /// for the first, and shown again after the last, however many windows open and close under it.
+    private var pointerOver: Set<UUID> = []
+    private func pointer(over id: UUID, _ inside: Bool) {
+        let was = !pointerOver.isEmpty
+        if inside { pointerOver.insert(id) } else { pointerOver.remove(id) }
+        let now = !pointerOver.isEmpty
+        if now != was { if now { NSCursor.hide() } else { NSCursor.unhide() } }
+    }
+
     private func makeTakeover(_ screen: ScreenConfig, on d: DisplayInfo) -> NSWindow? {
         guard let ns = DisplayInfo.screen(for: d) else { return nil }
         let host = NSHostingView(rootView: ShapedScreen(screenID: screen.id)
             .ignoresSafeArea()
-            .onHover { inside in if inside { NSCursor.hide() } else { NSCursor.unhide() } })
+            .onHover { inside in OutputWindows.shared.pointer(over: screen.id, inside) })
         host.sizingOptions = []                      // the display sets the size, never the picture
         let w = OutputWindow(contentRect: ns.frame, styleMask: [.borderless], backing: .buffered, defer: false, screen: ns)
         w.contentView = host
@@ -343,7 +363,7 @@ struct IdentifyCard: View {
 }
 
 /// What can go wrong between screens and displays, for the toolbar's Screens button and
-/// Screen Setup.
+/// the Screens page.
 @MainActor
 enum DisplayCheck {
     /// Screens set to a display that isn't connected.

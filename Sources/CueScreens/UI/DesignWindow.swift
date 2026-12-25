@@ -23,6 +23,16 @@ final class DesignWindow {
     var previewStart: Date? = nil
     @ObservationIgnored var opener: OpenWindowAction?
 
+    /// What it is called here: a church with no looks or stage screen only has themes in it.
+    static var name: String {
+        switch (WhatWeUse.on(.looks), WhatWeUse.on(.stage)) {
+        case (true, true): "Looks, Themes and Stage"
+        case (true, false): "Looks and Themes"
+        case (false, true): "Themes and Stage"
+        case (false, false): "Themes"
+        }
+    }
+
     static func open(_ pick: Pick? = nil) {
         if let pick { shared.pick = pick.resolved }
         shared.opener?(id: "design")
@@ -34,6 +44,8 @@ extension DesignWindow.Pick {
     @MainActor var resolved: Self {
         let s = Store.shared.show
         switch self {
+        case .look where !WhatWeUse.on(.looks): return .themes(s.themes.first?.id)
+        case .stage where !WhatWeUse.on(.stage): return .themes(s.themes.first?.id)
         case .look(nil): return .look(Store.shared.currentLook.id)
         case .themes(nil): return .themes(s.themes.first?.id)
         case .stage(nil): return .stage(s.stageLayouts.first?.id)
@@ -54,19 +66,19 @@ struct DesignView: View {
                 switch design.pick {
                 case .look(let id):
                     if let i = store.show.looks.firstIndex(where: { $0.id == id }) {
-                        LookEditor(look: store.showBinding.looks[i])
+                        LookEditor(look: store.item(\.looks, i))
                     } else { empty("Choose a look, or add one with +") }
                 case .themes(let id):
                     if let i = store.show.themes.firstIndex(where: { $0.id == id }) {
-                        ThemeEditor(theme: store.showBinding.themes[i])
+                        ThemeEditor(theme: store.item(\.themes, i))
                     } else { empty("Choose a theme, or add one with +") }
                 case .stage(let id):
                     if let i = store.show.stageLayouts.firstIndex(where: { $0.id == id }) {
-                        StageDesigner(layout: store.showBinding.stageLayouts[i])
+                        StageDesigner(layout: store.item(\.stageLayouts, i))
                     } else { empty("Choose a stage layout, or add one with +") }
                 case .lowerThird(let id):
                     if let i = store.show.lowerThirds.firstIndex(where: { $0.id == id }) {
-                        LowerThirdEditor(design: store.showBinding.lowerThirds[i])
+                        LowerThirdEditor(design: store.item(\.lowerThirds, i))
                     } else { empty("Add a lower third with +, then choose it on a screen in a look") }
                 }
             }
@@ -78,6 +90,8 @@ struct DesignView: View {
         .font(Signal.body)
         .tint(Signal.accent)
         .onAppear { design.pick = design.pick.resolved }
+        .onChange(of: DesignWindow.name) { design.pick = design.pick.resolved }
+        .background(WindowTitle(title: DesignWindow.name, tick: DesignWindow.name))
     }
 
     private func empty(_ text: String) -> some View {
@@ -95,7 +109,7 @@ struct DesignSidebar: View {
 
     var body: some View {
         List(selection: Binding<DesignWindow.Pick?>(get: { design.pick }, set: { if let p = $0 { design.pick = p } })) {
-            Section {
+            IfUsed(.looks) { Section {
                 ForEach(store.show.looks) { l in
                     HStack(spacing: 6) {
                         Image(systemName: "rectangle.3.group").foregroundStyle(Signal.inkSubtle)
@@ -112,7 +126,7 @@ struct DesignSidebar: View {
                     }
                 }
                 .onMove { from, to in store.editShow { s in s.looks.move(fromOffsets: from, toOffset: to) } }
-            } header: { header("Looks") { addLook() } }
+            } header: { header("Looks") { addLook() } } }
 
             Section {
                 ForEach(store.show.themes) { t in
@@ -143,7 +157,7 @@ struct DesignSidebar: View {
                 .onMove { from, to in store.editShow { s in s.themes.move(fromOffsets: from, toOffset: to) } }
             } header: { header("Themes") { addTheme() } }
 
-            Section {
+            IfUsed(.stage) { Section {
                 ForEach(store.show.stageLayouts) { l in
                     HStack(spacing: 6) {
                         Image(systemName: "music.mic").foregroundStyle(Signal.inkSubtle)
@@ -164,9 +178,10 @@ struct DesignSidebar: View {
                     }
                 }
                 .onMove { from, to in store.editShow { s in s.stageLayouts.move(fromOffsets: from, toOffset: to) } }
-            } header: { header("Stage layouts") { addStage() } }
+            } header: { header("Stage layouts") { addStage() } } }
 
-            Section {
+            // A lower third is chosen in a look, so it goes with them, unless this library has some already.
+            if WhatWeUse.on(.looks) || !store.show.lowerThirds.isEmpty { Section {
                 ForEach(store.show.lowerThirds) { l in
                     HStack(spacing: 6) {
                         Image(systemName: "rectangle.bottomthird.inset.filled").foregroundStyle(Signal.inkSubtle)
@@ -195,7 +210,7 @@ struct DesignSidebar: View {
                     } label: { Image(systemName: "plus").font(.system(size: 10, weight: .semibold)) }
                     .menuStyle(.borderlessButton).fixedSize().foregroundStyle(Signal.inkMuted).help("New from a design")
                 }
-            }
+            } }
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
@@ -654,7 +669,7 @@ struct LookEditor: View {
             Picker("Song credits", selection: sl.credits) {
                 ForEach(ScreenCredits.allCases, id: \.self) { Text($0.title).tag($0) }
             }
-            .help("Whether this screen shows song credits, and with which license number. Turn credits on in Settings, General.")
+            .help("Whether this screen shows song credits, and with which license number. Turn credits on in Settings, Words and backgrounds.")
             .accessibilityLabel("\(screen.name) song credits")
         }
         .dropDestination(for: String.self) { items, _ in

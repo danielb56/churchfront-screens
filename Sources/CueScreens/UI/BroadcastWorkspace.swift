@@ -12,7 +12,7 @@ struct BroadcastWorkspace: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            PageNav(title: "Stream", footnote: b.enabled ? nil : "Stream is off on this Mac. Turn it on in Setup, Video in.") {
+            PageNav(title: "Stream", footnote: b.enabled ? nil : "Stream is off on this Mac. Turn it on in Settings, What we use.") {
                 NavRow(icon: "dot.radiowaves.left.and.right", title: "Live", selected: ui.broadcastPage == .live) { ui.broadcastPage = .live }
                 NavRow(icon: "slider.horizontal.3", title: "Setup", selected: ui.broadcastPage == .setup) { ui.broadcastPage = .setup }
                 NavRow(icon: "film", title: "Recordings", selected: false) { revealRecordings() }
@@ -298,7 +298,7 @@ struct BroadcastSetupPage: View {
                         ForEach(inputs, id: \.path) { m in Text((m.kind == .ndi ? "NDI · " : "") + m.name).tag(m.path) }
                     }.labelsHidden()
                 }
-                Text("Pick a screen with no output of its own, or make one. Its look decides what goes over the input: set it under Edit, Looks. The input's port is patched in Setup.")
+                Text("Pick a screen with no output of its own, or make one. Its look decides what goes over the input: set it under Edit, Looks. The input's port is patched in Settings.")
                     .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -383,7 +383,7 @@ struct BroadcastSetupPage: View {
                         ForEach(Broadcast.audioDevices, id: \.uniqueID) { Text($0.localizedName).tag($0.uniqueID) }
                     }.labelsHidden()
                 }
-                Text("Usually the console's stream mix, over Dante or USB. The same choice is on Setup, Audio.")
+                Text("Usually the console's stream mix, over Dante or USB. The same choice is in Settings, Sound.")
                     .font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
             }
         }

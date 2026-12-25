@@ -30,6 +30,10 @@ extension ServiceItems {
         if case .presentation(let pid) = pl.items[i].kind {
             ui.presentationID = pid
             ui.itemIndex = i
+        } else if ui.simpleEditing {
+            // A picture or video has no slides for the keys to work on.
+            ui.itemIndex = i
+            ui.selectedSlideID = nil
         }
         ui.itemPanel = item
         return true
@@ -266,7 +270,7 @@ struct ItemPanelQuestion {
 }
 
 /// Shows a panel's question. The question is kept while the dialog closes, so its button still has it to run.
-private struct AsksFirst: ViewModifier {
+struct AsksFirst: ViewModifier {
     @Binding var asking: Bool
     var question: ItemPanelQuestion?
 

@@ -10,21 +10,26 @@ struct Sidebar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Segments(items: UIState.SidebarMode.visible.map { ($0, $0.rawValue) }, selection: $ui.sidebar,
-                     spacing: UIState.SidebarMode.visible.count > 2 ? 10 : 20, size: UIState.SidebarMode.visible.count > 2 ? 10 : 11)
-                .padding(.horizontal, UIState.SidebarMode.visible.count > 2 ? 12 : 16).padding(.top, 4)
-                .background(Signal.surfaceHeader)
+            if ui.simpleEditing {
+                // Edit opens on the service. The whole library, to tidy it, is a press away, with a way back.
+                if ui.sidebar != .playlists { backToService }
+            } else {
+                Segments(items: UIState.SidebarMode.visible.map { ($0, $0.rawValue) }, selection: $ui.sidebar,
+                         spacing: UIState.SidebarMode.visible.count > 2 ? 10 : 20, size: UIState.SidebarMode.visible.count > 2 ? 10 : 11)
+                    .padding(.horizontal, UIState.SidebarMode.visible.count > 2 ? 12 : 16).padding(.top, 4)
+                    .background(Signal.surfaceHeader)
+            }
             GateChips(gates: [.serviceTab, .libraryTab])
 
             // The CueStack panel shares the column, below a switch.
-            if ui.simpleEditing { content } else if ui.cueStackPanel {
+            if ui.simpleEditing { content } else if ui.cuesShown {
                 VSplitView {
                     content.frame(minHeight: 150)
                     CueStackPanel().frame(minHeight: 240, idealHeight: 460)
                 }
             } else {
                 content
-                if ui.showExtras { CueStackBar() }
+                if ui.showExtras, WhatWeUse.on(.services) { CueStackBar() }
             }
         }
         .background(Brand.panel)
@@ -32,11 +37,12 @@ struct Sidebar: View {
             guard let request else { return }
             ui.serviceRequest = nil
             lastAdded = nil
-            filling = nil
+            filling = ui.simpleEditing ? EditAdd.spot()?.slot : nil
             switch request {
             case .pick(let kind): addRequest = kind
             case .scripture: addScripture()
             case .files: addNew { ui.showImport = true }
+            case .new(let kind): addNew { NewItems.presentation(kind) }
             }
         }
         .alert("Rename playlist", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -54,7 +60,7 @@ struct Sidebar: View {
             Button("Delete playlist", role: .destructive) {
                 if let id = deleting?.id, ui.playlistID != id || DraftExit.allow() {
                     store.editShow { $0.playlists.removeAll { $0.id == id } }
-                    if ui.playlistID == id { ui.playlistID = nil; ui.itemIndex = nil }
+                    if ui.playlistID == id { ui.playlistID = nil; ui.itemIndex = nil; ui.presentationID = nil }
                 }
                 deleting = nil
             }
@@ -88,8 +94,18 @@ struct Sidebar: View {
                 store.show.playlists.filter { pl in pl.items.contains { if case .presentation(p.id) = $0.kind { return true }; return false } }.map(\.name)
             } ?? []
             Text(inside.isEmpty ? "It moves to the Trash."
-                 : "It moves to the Trash and comes out of \(inside.count == 1 ? "the playlist" : "these playlists"): \(inside.joined(separator: ", ")).")
+                 : "It moves to the Trash and comes out of \(inside.count == 1 ? "the service" : "these services"): \(inside.joined(separator: ", ")).")
         }
+    }
+
+    private var backToService: some View {
+        HStack {
+            EditButton("Back to the service", icon: "chevron.left", height: 30, quiet: true) { ui.sidebar = .playlists }
+            Spacer()
+            Text("Library").font(Signal.sans(13, .bold)).foregroundStyle(Signal.inkMuted)
+        }
+        .padding(.horizontal, 10).frame(height: 44)
+        .background(Signal.surfaceHeader)
     }
 
     @ViewBuilder private var content: some View {
@@ -106,10 +122,7 @@ struct Sidebar: View {
     private var filtered: [Presentation] {
         let q = ui.search.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return store.presentations }
-        return store.presentations.filter {
-            $0.name.localizedCaseInsensitiveContains(q) ||
-            $0.groups.contains { g in g.slides.contains { $0.plainText.localizedCaseInsensitiveContains(q) } }
-        }
+        return LibrarySearch.hits(store.presentations, q).map(\.presentation)
     }
 
     private var filteredPlaylists: [Playlist] {
@@ -324,6 +337,7 @@ struct Sidebar: View {
     @ViewBuilder private func playlistMenu(_ pl: Playlist) -> some View {
         Button("Run in Service") { runPlaylist(pl.id) }
         Button("Rename…") { if ui.allows(.editLibrary) { renameText = pl.name; renaming = pl } }
+        Button("Start next week…") { ui.nextWeek = pl.id }
         Button("Duplicate") {
             guard ui.allows(.editLibrary) else { return }
             var c = pl; c.id = UUID(); c.name += " copy"; c.directorSetlistID = nil
@@ -507,11 +521,14 @@ struct Sidebar: View {
 
     private var playlists: some View {
         VStack(spacing: 0) {
-            ServiceHeader(current: currentPlaylist,
-                          pick: { v in if ui.allows(.switchPlaylist), DraftExit.allow() { ui.playlistID = v; ui.itemIndex = nil } })
-                .showGate(.switchPlaylist, compact: true)
-                .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 14)   // room to breathe
-            if ui.playlistBinOpen {
+            // In Edit the service's name is in the top bar, and opens the list of services.
+            if !ui.simpleEditing {
+                ServiceHeader(current: currentPlaylist,
+                              pick: { v in if ui.allows(.switchPlaylist), DraftExit.allow() { ui.playlistID = v; ui.itemIndex = nil } })
+                    .showGate(.switchPlaylist, compact: true)
+                    .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 14)   // room to breathe
+            }
+            if ui.playlistBinOpen, !ui.simpleEditing {
                 PlaylistBin(current: currentPlaylist?.id,
                             pick: { v in if ui.allows(.switchPlaylist), DraftExit.allow() { ui.playlistID = v; ui.itemIndex = nil } },
                             addHeader: { editPlaylist { $0.items.append(PlaylistItem(kind: .header("Header"))) } },
@@ -519,22 +536,23 @@ struct Sidebar: View {
                             delete: { pl in if ui.allows(.editLibrary) { deleting = pl } })
                     .transition(.opacity)
             }
-            Hairline()
+            if !ui.simpleEditing { Hairline() }
 
             if let pl = currentPlaylist {
                 // Native selection, not a tap handler: in a reorderable list a
                 // tap can be taken for the start of a drag and lost.
+                ScrollViewReader { list in
                 List(selection: Binding<UUID?>(
                     get: { Self.selectedItem(in: pl, ui) },
                     set: { id in
                         guard let i = pl.items.firstIndex(where: { $0.id == id }) else { return }
                         tapItem(pl, i, pl.items[i])
                     })) {
-                    ForEach(ServiceSections.rows(pl.items, folded: ui.foldedHeaders).map { (offset: $0, element: pl.items[$0]) }, id: \.element.id) { i, item in
+                    let rows = ForEach(ServiceSections.rows(pl.items, folded: ui.foldedHeaders).map { (offset: $0, element: pl.items[$0]) }, id: \.element.id) { i, item in
                         // No numbers; sections as a coloured dot and caps, items with a type icon.
                         playlistRow(pl, i, item)
-                        .padding(.top, item.isHeader ? 8 : 0)
-                        .listRowBackground(isLive(pl, i) || foldedMark(pl, i) == .live ? RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.program.opacity(0.16)).padding(.horizontal, 6) : nil)
+                        .padding(.top, item.isHeader && !ui.simpleEditing ? 8 : 0)
+                        .listRowBackground(rowGround(pl, i, item))
                             .tag(item.id)
                             .contextMenu {
                                 if case .header = item.kind {
@@ -582,13 +600,17 @@ struct Sidebar: View {
                                 Button("Duplicate") {
                                     if ui.allows(.editPlaylist), ui.allows(.editLibrary) { ServiceItems.duplicate(item.id, in: pl.id) }
                                 }
-                                Button("Remove from playlist", role: .destructive) {
-                                    guard ui.itemIndex != i || DraftExit.allow() else { return }
+                                Button("Remove from service", role: .destructive) {
+                                    if ui.simpleEditing { EditItems.remove(item.id, from: pl.id); return }
+                                    let picked = ui.itemIndex == i
+                                    guard ui.allows(.editPlaylist), !picked || DraftExit.allow() else { return }
                                     let id = item.id
                                     // What was under a header taken out is under the one before it now, and shows.
                                     let under = ServiceSections.section(at: i, in: pl.items).dropFirst().map { pl.items[$0].id }
                                     editPlaylist { $0.items.removeAll { $0.id == id } }
                                     ServiceSections.reveal(under, in: pl.id)
+                                    if picked { ui.itemIndex = nil }
+                                    ServiceItems.letGo(item, of: pl.id)
                                 }
                             }
                     }
@@ -599,30 +621,41 @@ struct Sidebar: View {
                             editPlaylist { $0.items = ServiceSections.moved($0.items, folded: folded, from: from, to: to, alone: alone) }
                         }
                     }
+                    // In Edit a song, picture or video from the right goes in where it is let go.
+                    if ui.simpleEditing {
+                        rows.dropDestination(for: ServiceDrop.self) { dropped, row in EditAdd.drop(dropped, at: row, in: pl.id) }
+                    } else { rows }
                 }
                 .listStyle(.sidebar)
                 .scrollContentBackground(.hidden)
                 .contentMargins(.top, 8, for: .scrollContent)
                 .showGate(.editPlaylist, disables: false)
-                .dropDestination(for: String.self) { strings, _ in
+                .modifier(DropsAtEnd(on: !ui.simpleEditing) { strings in
                     guard ui.allows(.editPlaylist) else { return false }
                     let ids = strings.compactMap(UUID.init(uuidString:)).filter { store.presentation($0) != nil }
                     let new = ids.map { PlaylistItem(kind: .presentation($0)) }
                     editPlaylist { $0.items += new }
                     ServiceSections.reveal(new.map(\.id), in: pl.id)
                     return !ids.isEmpty
+                })
+                .onChange(of: ui.serviceScroll) { _, id in
+                    guard let id else { return }
+                    withAnimation { list.scrollTo(id, anchor: .center) }
+                    ui.serviceScroll = nil
                 }
-                if pl.items.isEmpty {
+                }
+                if pl.items.isEmpty, !ui.simpleEditing {
                     Text("Drag songs here from the Library").font(Brand.font(11)).foregroundStyle(Brand.dim).padding(8)
                 }
             } else {
                 Spacer()
             }
+            if ui.simpleEditing { editFoot }
             if !ui.simpleEditing && ServiceItems.addShows(in: ui.mode, gate: ui.gate(.editPlaylist)) { serviceBar }
         }
         .background {
             if ui.simpleEditing {
-                Color.clear.popover(item: $addRequest, arrowEdge: .trailing) { addPopover($0) }
+                Color.clear.popover(item: Binding(get: { addAt == nil ? addRequest : nil }, set: { addRequest = $0 }), arrowEdge: .trailing) { addPopover($0) }
             }
         }
         .onAppear { if ui.playlistID == nil { ui.playlistID = store.currentPlaylist?.id } }
@@ -676,7 +709,7 @@ struct Sidebar: View {
         Button(action: action) {
             Image(systemName: "pencil").font(.system(size: 12)).frame(width: 20, height: 18).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).foregroundStyle(on ? Signal.accent : Signal.inkMuted).help(help)
+        .buttonStyle(.plain).foregroundStyle(on ? Signal.accent : Signal.inkMuted).help(help).accessibilityLabel(help)
     }
 
     private func hover(_ id: UUID, _ inside: Bool) {
@@ -687,10 +720,79 @@ struct Sidebar: View {
     @State private var lastAdded: UUID?
     @State private var filling: UUID?
 
-    private func fill(_ id: UUID, with what: ServiceAdd) {
+    /// The heading whose + asked for a name, so the box to type it in opens beside it.
+    @State private var addAt: UUID?
+
+    /// What can go under a heading, or at the end of the service. The first four open the right column on what there
+    /// is; the rest are made here.
+    @ViewBuilder private func addMenu(to heading: UUID?) -> some View {
+        Button("Song…", systemImage: "music.note") { EditAdd.open(.songs, for: heading) }
+        Button("Reading…", systemImage: "book") { EditAdd.open(.bible, for: heading) }
+        Button("Picture or video…", systemImage: "photo") { EditAdd.open(.pictures, for: heading) }
+        Button("Notes or slides…", systemImage: "rectangle.on.rectangle") { EditAdd.open(.notes, for: heading) }
+        Divider()
+        Button("Heading…", systemImage: "rectangle.topthird.inset.filled") { ask(.header, at: heading) }
+        Button("Empty slot…", systemImage: "rectangle.dashed") { ask(.placeholder, at: heading) }
+        Divider()
+        Button("Import files…", systemImage: "square.and.arrow.down") {
+            ui.addTarget = heading
+            lastAdded = nil
+            filling = nil
+            addNew { ui.showImport = true }
+        }
+    }
+
+    private func ask(_ what: ServiceAdd, at heading: UUID?) {
+        ui.addTarget = heading
         lastAdded = nil
-        filling = id
+        // Asked beside the heading; for the end of a service with no headings, under the list.
+        addAt = heading == currentPlaylist?.id ? nil : heading
         addRequest = what
+    }
+
+    /// Under the list in Edit: a + for the end of the service, which also starts one with nothing in it, and the way
+    /// back to every item's slides in one scroll.
+    private var editFoot: some View {
+        HStack(spacing: 4) {
+            Menu { if let pl = currentPlaylist { addMenu(to: EditAdd.end(of: pl)) } else { Button("New service") { newPlaylist() } } } label: {
+                EditButtonFace(title: currentPlaylist == nil ? "New service" : "Add to the end", icon: "plus", height: 30, quiet: true)
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            Spacer(minLength: 0)
+            if let pl = currentPlaylist, Self.selectedItem(in: pl, ui) != nil {
+                EditButton("Whole service", icon: "list.bullet.below.rectangle", height: 30, quiet: true) {
+                    guard DraftExit.allow() else { return }
+                    ui.editing = false
+                    ui.itemPanel = nil
+                    ui.itemIndex = nil
+                    ui.addTarget = nil
+                }
+                .help("Every slide in this service")
+            }
+        }
+        .padding(.horizontal, 8).frame(height: 44)
+        .overlay(alignment: .top) { Hairline() }
+    }
+
+    private func rowGround(_ pl: Playlist, _ i: Int, _ item: PlaylistItem) -> AnyView? {
+        let on = isLive(pl, i) || foldedMark(pl, i) == .live
+        if ui.simpleEditing {
+            let picked = item.isHeader || item.isPlaceholder ? ui.addTarget == item.id : Self.selectedItem(in: pl, ui) == item.id
+            return AnyView(EditRowGround(picked: picked && !item.isHeader, live: on))
+        }
+        return on ? AnyView(RoundedRectangle(cornerRadius: Signal.rSM).fill(ScreenUse.liveInk.opacity(0.16)).padding(.horizontal, 6)) : nil
+    }
+
+    /// A row of the list while editing: what it is, its name, and for a video how it ends. A click opens its page.
+    private func editRow(_ pl: Playlist, _ i: Int, _ item: PlaylistItem) -> some View {
+        var media: MediaRef?, p: Presentation?
+        if case .media(let m) = item.kind { media = m }
+        if case .presentation(let id) = item.kind { p = store.presentation(id) }
+        let on = isLive(pl, i)
+        let cue = on ? live.slide ?? live.announcement : nil
+        return EditServiceRow(name: store.itemName(item), icon: media.map { Self.icon($0.kind) } ?? Self.icon(p), media: media,
+                              picked: Self.selectedItem(in: pl, ui) == item.id, mark: on ? .live : nextItem(pl) == i ? .next : nil,
+                              count: ScreenUse.unseen() ? nil : p.flatMap { p in cue.map { "\($0.index + 1)/\(p.ordered().count)" } })
     }
 
     @ViewBuilder private func addPopover(_ what: ServiceAdd) -> some View {
@@ -768,8 +870,10 @@ struct Sidebar: View {
     /// presentations there were before, so the new ones can be told apart.
     @State private var adding: (playlist: UUID, after: UUID?, before: Set<UUID>)?
 
-    /// The selected item of the service on show, which new items go under.
+    /// The selected item of the service on show, which new items go under. In Edit, the last item of the section
+    /// being added to.
     private var selectedItem: UUID? {
+        if ui.simpleEditing { return EditAdd.spot()?.after }
         guard let pl = currentPlaylist, ui.playlistID == pl.id || ui.playlistID == nil,
               let i = ui.itemIndex, pl.items.indices.contains(i) else { return nil }
         return pl.items[i].id
@@ -777,6 +881,14 @@ struct Sidebar: View {
 
     private func addItem(_ kind: PlaylistItemKind) {
         guard let pl = currentPlaylist, ui.allows(.editPlaylist) else { return }
+        if ui.simpleEditing {
+            // A new heading or slot fills nothing. A new heading is what is added to next.
+            var spot = EditAdd.spot()
+            spot?.slot = nil
+            let placed = EditAdd.add([PlaylistItem(kind: kind)], at: spot)
+            if case .header = kind { ui.addTarget = placed.first }
+            return
+        }
         ServiceItems.insert([PlaylistItem(kind: kind)], into: pl.id, after: lastAdded ?? selectedItem)
     }
 
@@ -800,6 +912,7 @@ struct Sidebar: View {
         if let first = placed.first, let i = store.playlist(a.playlist)?.items.firstIndex(where: { $0.id == first }) {
             ui.playlistID = a.playlist
             ui.itemIndex = i
+            if ui.simpleEditing, placed.count > 1 { EditAdd.landed(placed, in: a.playlist) }
         }
     }
 
@@ -821,13 +934,20 @@ struct Sidebar: View {
     }
 
     private func tapItem(_ pl: Playlist, _ i: Int, _ item: PlaylistItem) {
-        if ui.simpleEditing, case .media = item.kind {
-            ServiceItems.openPanel(item.id, in: pl.id)
-            return
+        ui.addedUnder = nil
+        if ui.simpleEditing {
+            switch item.kind {
+            // A heading or an empty slot has no page of its own: picked, it is where the right column adds to.
+            case .header, .placeholder: ui.addTarget = item.id; return
+            case .media: if ServiceItems.openPanel(item.id, in: pl.id) { ui.addTarget = nil; ui.addTab = .pictures }; return
+            case .presentation: break
+            }
         }
         if case .presentation(let pid) = item.kind, !select(pid, playlist: pl.id, item: i) { return }
         // Another item clicked closes the panel that was open on one.
-        if ui.itemPanel != item.id { ui.itemPanel = nil }
+        if ui.itemPanel != item.id || ui.simpleEditing { ui.itemPanel = nil }
+        ui.addTarget = nil
+        if ui.simpleEditing, case .presentation(let pid) = item.kind, let p = store.presentation(pid) { ui.addTab = .of(p.kind) }
         if !item.isPlaceholder { ui.playlistScroll = item.id }   // placeholders aren't in the slide area
         switch item.kind {
         case .presentation: break
@@ -838,6 +958,25 @@ struct Sidebar: View {
 
     @ViewBuilder private func playlistRow(_ pl: Playlist, _ i: Int, _ item: PlaylistItem) -> some View {
         switch item.kind {
+        case .header(let name) where ui.simpleEditing:
+            HStack(spacing: 0) {
+                HeaderBand(name: Binding(get: { name }, set: { v in editItem(item.id) { $0.kind = .header(v) } }), color: item.color,
+                           folded: ui.foldedHeaders.contains(item.id), count: ServiceSections.section(at: i, in: pl.items).count - 1,
+                           mark: foldedMark(pl, i), plain: true) {
+                    let on = !ui.foldedHeaders.contains(item.id), all = NSEvent.modifierFlags.contains(.option)
+                    withAnimation(.easeOut(duration: 0.15)) { ServiceSections.fold(item.id, on, all: all) }
+                }
+                Menu { addMenu(to: item.id) } label: {
+                    Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(Signal.accent)
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
+                }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .help("Add here").accessibilityLabel("Add to \(name)")
+                .popover(item: Binding(get: { addAt == item.id ? addRequest : nil }, set: { addRequest = $0 }), arrowEdge: .trailing) { addPopover($0) }
+            }
+            .frame(height: 34)
+        case .media where ui.simpleEditing, .presentation where ui.simpleEditing:
+            editRow(pl, i, item)
         case .header(let name):
             // Its arrow folds the section; right-click to move the section or change the color.
             HeaderBand(name: Binding(get: { name }, set: { v in editItem(item.id) { $0.kind = .header(v) } }), color: item.color,
@@ -848,18 +987,16 @@ struct Sidebar: View {
             }
         case .placeholder(let name):
             HStack(spacing: 6) {
-                PlaceholderRow(name: Binding(get: { name }, set: { v in editItem(item.id) { $0.kind = .placeholder(v) } })) { ids in
-                    // A presentation dropped on a placeholder takes its place.
-                    guard let id = ids.first else { return false }
-                    editItem(item.id) { $0.kind = .presentation(id) }
-                    return true
+                PlaceholderRow(name: Binding(get: { name }, set: { v in editItem(item.id) { $0.kind = .placeholder(v) } })) { dropped in
+                    // Something dropped on a placeholder takes its place.
+                    EditAdd.fill(dropped, slot: item.id, in: pl.id)
                 }
                 if ui.simpleEditing {
                     Menu("Fill") {
-                        Button("Song…") { fill(item.id, with: .song) }
-                        Button("Scripture…") { addScripture(filling: item.id) }
-                        Button("Pictures and video…") { fill(item.id, with: .media) }
-                        Button("Slides…") { fill(item.id, with: .slides) }
+                        Button("Song…") { EditAdd.open(.songs, for: item.id) }
+                        Button("Reading…") { EditAdd.open(.bible, for: item.id) }
+                        Button("Picture or video…") { EditAdd.open(.pictures, for: item.id) }
+                        Button("Notes or slides…") { EditAdd.open(.notes, for: item.id) }
                     }.menuStyle(.borderlessButton).fixedSize().help("Fill empty slot")
                 }
             }
@@ -870,12 +1007,14 @@ struct Sidebar: View {
             let p = store.presentation(pid)
             HStack(spacing: 9) {
                 Image(systemName: Self.icon(p)).font(.system(size: 12))
-                    .foregroundStyle(on ? Signal.program : next ? Signal.success : Signal.inkSubtle).frame(width: 16)
-                Text(item.label ?? p?.name ?? "Missing presentation")
+                    .foregroundStyle(on ? ScreenUse.liveInk : next ? Signal.success : Signal.inkSubtle).frame(width: 16)
+                Text(store.itemName(item))
                     .font(Signal.sans(13, selected || on ? .semibold : .regular))
                     .foregroundStyle(selected ? Signal.accent : Signal.ink).lineLimit(1)
                 Spacer(minLength: 4)
-                if on, let p, let cue = live.slide ?? live.announcement {
+                if on, ScreenUse.unseen() {
+                    Text(ScreenUse.liveWord).font(Signal.sans(11, .semibold)).foregroundStyle(ScreenUse.liveInk)
+                } else if on, let p, let cue = live.slide ?? live.announcement {
                     Text("\(cue.index + 1)/\(p.ordered().count)").font(Signal.mono(10, .semibold)).foregroundStyle(Self.counterInk(selected: selected))
                 } else if next {
                     Text("Next").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.success)
@@ -897,12 +1036,12 @@ struct Sidebar: View {
             let panelOpen = ui.itemPanel == item.id
             HStack(spacing: 9) {
                 Image(systemName: Self.icon(m.kind)).font(.system(size: 12))
-                    .foregroundStyle(on ? Signal.program : next ? Signal.success : Signal.inkSubtle).frame(width: 16)
-                Text(m.name).font(Signal.sans(13, panelOpen || on ? .semibold : .regular))
+                    .foregroundStyle(on ? ScreenUse.liveInk : next ? Signal.success : Signal.inkSubtle).frame(width: 16)
+                Text(store.itemName(item)).font(Signal.sans(13, panelOpen || on ? .semibold : .regular))
                     .foregroundStyle(panelOpen ? Signal.accent : Signal.ink).lineLimit(1)
                 Spacer(minLength: 4)
                 if on {
-                    Text(m.kind == .audio ? "Playing" : "On air").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.program)
+                    Text(m.kind == .audio ? "Playing" : ScreenUse.liveWord).font(Signal.sans(11, .semibold)).foregroundStyle(m.kind == .audio ? Signal.program : ScreenUse.liveInk)
                 } else if next {
                     Text("Next").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.success)
                 }
@@ -980,6 +1119,15 @@ struct Sidebar: View {
     }
 }
 
+/// Songs dropped anywhere on the service list go at its end.
+private struct DropsAtEnd: ViewModifier {
+    var on: Bool
+    var drop: ([String]) -> Bool
+    func body(content: Content) -> some View {
+        if on { content.dropDestination(for: String.self) { strings, _ in drop(strings) } } else { content }
+    }
+}
+
 /// The service at the top of the sidebar: its date, what it is, arrows to the services before
 /// and after, and the date as a menu of upcoming and past services (and playlists with no date).
 struct ServiceHeader: View {
@@ -992,9 +1140,7 @@ struct ServiceHeader: View {
     private var today: Date { Calendar.current.startOfDay(for: Date()) }
 
     static func dateText(_ d: Date) -> String {
-        let f = DateFormatter(); f.dateFormat = "EEE, MMM d"
-        if !Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year) { f.dateFormat = "EEE, MMM d, yyyy" }
-        return f.string(from: d)
+        NextWeek.dayText(d)
     }
 
     private func when(_ d: Date) -> String? {
@@ -1075,7 +1221,7 @@ enum HeaderColors {
 /// Drop a presentation from the Library on it to fill it.
 struct PlaceholderRow: View {
     @Binding var name: String
-    var fill: ([UUID]) -> Bool
+    var fill: ([ServiceDrop]) -> Bool
     @State private var targeted = false
 
     var body: some View {
@@ -1088,9 +1234,7 @@ struct PlaceholderRow: View {
         .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(targeted ? Signal.accentSoft : .clear))
         .overlay(RoundedRectangle(cornerRadius: Signal.rSM)
             .strokeBorder(targeted ? Signal.accent : Signal.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
-        .dropDestination(for: String.self) { strings, _ in
-            fill(strings.compactMap(UUID.init(uuidString:)).filter { Store.shared.presentation($0) != nil })
-        } isTargeted: { targeted = $0 }
+        .dropDestination(for: ServiceDrop.self) { dropped, _ in fill(dropped) } isTargeted: { targeted = $0 }
         .help(UIState.shared.simpleEditing ? "Empty slot" : "Placeholder")
     }
 }
@@ -1157,6 +1301,8 @@ struct HeaderBand: View {
     var folded = false
     var count = 0
     var mark: Mark? = nil
+    /// In Edit: the name as it was typed, larger, with how many items it holds always beside it.
+    var plain = false
     var toggle: () -> Void = {}
     @State private var editing = false
     @State private var draft = ""
@@ -1180,7 +1326,7 @@ struct HeaderBand: View {
                 Text(name.isEmpty ? "Header" : name).lineLimit(1)
             }
         }
-        .font(Signal.sans(10, .bold)).tracking(0.8).textCase(.uppercase).foregroundStyle(editing ? Signal.ink : Signal.inkMuted)
+        .font(Signal.sans(plain ? 13 : 10, .bold)).tracking(plain ? 0 : 0.8).textCase(plain ? nil : .uppercase).foregroundStyle(editing ? Signal.ink : Signal.inkMuted)
         .padding(.leading, 18).padding(.trailing, folded ? 52 : 22).padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
         // The arrow, in the header's color: folds the section, or opens it.
@@ -1197,10 +1343,10 @@ struct HeaderBand: View {
         }
         // Folded: how many items it holds, or that one of them is on or next.
         .overlay(alignment: .trailing) {
-            if folded, !editing, !(hovering && UIState.shared.gate(.editPlaylist) == .open) {
-                Text(mark == .live ? "On air" : mark == .next ? "Next" : "\(count)")
-                    .font(mark == nil ? Signal.mono(10) : Signal.sans(10, .semibold))
-                    .foregroundStyle(mark == .live ? Signal.program : mark == .next ? Signal.success : Signal.inkSubtle)
+            if folded || plain, !editing, !(hovering && UIState.shared.gate(.editPlaylist) == .open) {
+                Text(mark == .live ? ScreenUse.liveWord : mark == .next ? "Next" : "\(count)")
+                    .font(mark == nil ? (plain ? Signal.sans(12) : Signal.mono(10)) : Signal.sans(10, .semibold))
+                    .foregroundStyle(mark == .live ? ScreenUse.liveInk : mark == .next ? Signal.success : Signal.inkSubtle)
             }
         }
         // Under the pointer, a pencil at its right starts the rename, as a double-click does.
@@ -1223,7 +1369,8 @@ struct HeaderBand: View {
     private func finish() {
         guard editing else { return }
         editing = false
-        name = Self.renamed(draft, from: name)
+        let new = Self.renamed(draft, from: name)
+        if new != name { name = new }
     }
 
     /// The name a rename leaves: what was typed without the spaces around it, or the old name when nothing was.
@@ -1272,7 +1419,7 @@ enum NewItems {
 
     static func playlist() {
         guard ui.allows(.editLibrary), DraftExit.allow() else { return }
-        let pl = Playlist(name: "Playlist \(store.show.playlists.count + 1)", date: Date())
+        let pl = Playlist(name: ui.simpleEditing ? "New service" : "Playlist \(store.show.playlists.count + 1)", date: Date())
         store.editShow { $0.playlists.append(pl) }
         ui.playlistID = pl.id; ui.itemIndex = nil
         ui.sidebar = .playlists
@@ -1337,6 +1484,15 @@ enum ServiceItems {
         }
         ServiceSections.reveal(new.map(\.id), in: playlist)
         return new.map(\.id)
+    }
+
+    /// Closes a presentation just taken out of a service, unless the service has it somewhere else, so NEXT doesn't
+    /// put it up as the one that was opened last.
+    static func letGo(_ item: PlaylistItem, of playlist: UUID) {
+        let ui = UIState.shared
+        guard case .presentation(let id) = item.kind, ui.presentationID == id,
+              Live.shared.itemIndex(of: id, in: playlist, near: nil) == nil else { return }
+        ui.presentationID = nil
     }
 
     /// Whether the + that adds to the service shows: while editing, and in Show mode when it leaves the
@@ -1480,15 +1636,13 @@ struct ServiceAddPicker: View {
         }.map(\.name)
     }
 
-    /// The presentations of these types whose name or words hold the search, by name.
+    /// The presentations of these types that the search finds: by name first, then by the words on their slides.
     static func matches(_ all: [Presentation], kinds: [PresentationKind], query: String) -> [Presentation] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        return all.filter { p in
-            guard kinds.contains(p.kind) else { return false }
-            if q.isEmpty || p.name.localizedCaseInsensitiveContains(q) { return true }
-            return p.groups.contains { g in g.slides.contains { $0.plainText.localizedCaseInsensitiveContains(q) } }
-        }
-        .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        hits(all, kinds: kinds, query: query).map(\.presentation)
+    }
+
+    static func hits(_ all: [Presentation], kinds: [PresentationKind], query: String) -> [LibrarySearch.Hit] {
+        LibrarySearch.hits(all.filter { kinds.contains($0.kind) }, query)
     }
 
     private var title: String {
@@ -1499,21 +1653,25 @@ struct ServiceAddPicker: View {
     }
 
     var body: some View {
-        let found = Self.matches(store.presentations, kinds: what.kinds, query: query)
+        let found = Self.hits(store.presentations, kinds: what.kinds, query: query)
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(Brand.font(13, .semibold))
             TextField(prompt, text: $query).textFieldStyle(.roundedBorder).focused($searching)
                 // Return adds the first match, ready for the next search.
-                .onSubmit { if let first = found.first { add(first); query = "" } }
+                .onSubmit { if let first = found.first?.presentation { add(first); query = "" } }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(found) { p in
+                    ForEach(found, id: \.presentation.id) { hit in
+                        let p = hit.presentation
                         // The row adds; under the pointer it also offers the pencil and the bin at its right.
                         HStack(spacing: 2) {
                             Button { add(p) } label: {
                                 HStack(spacing: 8) {
                                     Image(systemName: Sidebar.icon(p)).font(.system(size: 12)).foregroundStyle(Brand.dim).frame(width: 16)
-                                    Text(p.name).font(Brand.font(13)).lineLimit(1)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(p.name).font(Brand.font(13)).lineLimit(1)
+                                        if let line = hit.line { Text(line).font(Brand.font(11)).foregroundStyle(Brand.dim).lineLimit(1) }
+                                    }
                                     Spacer(minLength: 6)
                                     if what.kinds.count > 1 { Text(p.kind.title).font(Brand.font(10)).foregroundStyle(Brand.dim) }
                                     if inService.contains(p.id) {

@@ -16,9 +16,6 @@ struct ShowMultiview: View {
     /// Every screen all the time, as it was before only the working ones showed.
     @AppStorage("multiviewEvery") private var everyScreen = false
     @Bindable private var ui = UIState.shared
-    @Environment(\.openWindow) private var openWindow
-    /// Counts displays coming and going, so a projector that is unplugged is noticed while nothing else changes.
-    @State private var displaysChanged = 0
     @AppStorage("multiviewFollowOpen") private var followOpen = false
     @AppStorage("mixerOpen") private var mixerOpen = false
     /// Classic scroll bars (a mouse plugged in) take width; overlay ones don't (as in the Outputs grid).
@@ -43,7 +40,11 @@ struct ShowMultiview: View {
                 GeometryReader { inner in
                     let all = shown.map { ($0, ScreenUse.of($0)) }
                     let pictures = ScreenUse.pictures(all, everyScreen: everyScreen)
-                    let notices = all.filter { $0.1.problem != nil }.count + (live.showScreens ? 0 : 1)
+                    // Hiding a screen's picture doesn't hide that it has stopped working.
+                    let problems = screens.map { ($0, ScreenUse.of($0)) }.filter { $0.1.problem != nil }
+                    let room = store.show.screens.filter { $0.role == .audience && $0.content == nil && $0.output != .none }
+                    let roomOff = room.contains(where: \.enabled) ? nil : room.first
+                    let notices = problems.count + (live.showScreens ? 0 : 1) + (roomOff == nil ? 0 : 1)
                     let column = max(0, inner.size.width - scrollerGutter - 14 - max(4, 14 - scrollerGutter))
                     // Padding above and below, then a name and a gap for each picture.
                     let wide = ScreenUse.pictureWidth(column: column, height: inner.size.height, ratios: pictures.map { CGFloat($0.0.height) / CGFloat(max(1, $0.0.width)) },
@@ -55,15 +56,31 @@ struct ShowMultiview: View {
                                     live.showScreens = true; OutputWindows.shared.sync()
                                 }
                             }
-                            ForEach(all.filter { $0.1.problem != nil }, id: \.0.id) { s, use in
-                                notice(s.name, use.problem ?? "", button: s.content == nil ? "Choose a display" : nil) { openWindow(id: "screens") }
+                            if live.showScreens, !screens.isEmpty, let roomOff {
+                                notice("\(roomOff.name) is turned off", "The room sees nothing until it is turned on.", button: "Turn it on") { ScreenOff.turnOn(roomOff.id) }
+                            }
+                            ForEach(problems, id: \.0.id) { s, use in
+                                if s.content == nil {
+                                    notice(s.role == .audience && ScreenUse.unseen() ? "Nothing is reaching the room" : s.name, use.problem ?? "", button: "Choose a display") { ui.showSettings(.screens) }
+                                } else {
+                                    let made = ScreenUse.liveSplit(for: s)
+                                    notice(s.name, use.problem ?? "", button: made == nil ? nil : "Split it for the stream") {
+                                        if let made, DraftExit.allow() { store.update(made) }
+                                    }
+                                }
                             }
                             ForEach(pictures, id: \.0.id) { s, use in tile(s, use).frame(width: wide) }
-                            if shown.isEmpty {
+                            if screens.isEmpty {
+                                let _ = store.undoTurn
+                                let undo = store.screenUndoWords != nil
+                                notice("Every screen is turned off", "Nothing is reaching the room or the stream.", button: undo ? "Undo" : "Turn one on") {
+                                    if undo { store.undo() } else { ui.showSettings(.screens) }
+                                }
+                            } else if shown.isEmpty, problems.isEmpty {
                                 Text("Every screen is hidden. Pick screens from the menu above.")
                                     .font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle).padding(.top, 20)
-                            } else if live.showScreens, pictures.isEmpty, !all.contains(where: { $0.1.problem != nil }) {
-                                notice("No screen is set up", "Choose the display the room looks at.", button: "Choose a display") { openWindow(id: "screens") }
+                            } else if live.showScreens, pictures.isEmpty, problems.isEmpty, room.isEmpty {
+                                notice("No screen is set up", "Choose the display the room looks at.", button: "Choose a display") { ui.showSettings(.screens) }
                             }
                         }
                         .padding(.leading, 14).padding(.trailing, max(4, 14 - scrollerGutter)).padding(.vertical, 12)
@@ -73,8 +90,8 @@ struct ShowMultiview: View {
                 .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
                     scrollerStyle = NSScroller.preferredScrollerStyle
                 }
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in displaysChanged += 1 }
-                .id(displaysChanged)
+                // The Next monitor above the slides shows the same picture, when that is open.
+                if !ui.monitorsVisible { NextUp() }
                 PlayheadStrip()     // what is timed on the outputs, just above the meter
                 Hairline()
                 meterBar
@@ -82,9 +99,17 @@ struct ShowMultiview: View {
                 Hairline()
                 // One drawer open at a time, so the screens keep their room.
                 if UIState.Tool.visible.contains(.follow) {
-                    drawerHeader("Follow", icon: "person.crop.rectangle", open: followOpen, help: "How OBS follows the speaker") {
-                        followOpen.toggle(); if followOpen { macrosOpen = false }
-                    } trailing: { Text(SpeakerFollow.shared.shot.title).font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle) }
+                    HStack(spacing: 0) {
+                        drawerHeader("Follow", icon: "person.crop.rectangle", open: followOpen, help: "How OBS follows the speaker") {
+                            followOpen.toggle(); if followOpen { macrosOpen = false }
+                        } trailing: { if SpeakerFollow.shared.engaged { Text(SpeakerFollow.shared.shot.title).font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle) } }
+                        // In reach without opening anything: it is for when the picture has gone wrong.
+                        if !followOpen {
+                            FollowSwitch().padding(.trailing, 10)
+                                .disabled(UIState.shared.gate(.follow) == .locked)
+                        }
+                    }
+                    .background(Signal.surfaceHeader)
                     if followOpen {
                         ScrollView { FollowTool().padding(.horizontal, 14).padding(.vertical, 12) }
                             .frame(height: min(340, geo.size.height * 0.5))
@@ -92,7 +117,7 @@ struct ShowMultiview: View {
                     }
                     Hairline()
                 }
-                drawerHeader("Macros", icon: "bolt.fill", open: macrosOpen, help: "One button for something you do every week") {
+                IfUsed(.macros) { drawerHeader("Macros", icon: "bolt.fill", open: macrosOpen, help: "One button for something you do every week") {
                     macrosOpen.toggle(); if macrosOpen { followOpen = false }
                 } trailing: {
                     // The keys work while the drawer is open, so that is when it says so.
@@ -101,8 +126,8 @@ struct ShowMultiview: View {
                     } else {
                         Text("\(store.show.macros.count)").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                     }
-                }
-                if macrosOpen {
+                } }
+                if macrosOpen, WhatWeUse.on(.macros) {
                     OperatorPanel()
                         .frame(height: OperatorPanel.height(store.show, room: geo.size.height))
                 }
@@ -174,7 +199,7 @@ struct ShowMultiview: View {
             Image(systemName: "rectangle.stack").font(.system(size: 11, weight: .semibold)).foregroundStyle(Signal.inkMuted)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .help("Screens shown here")
+        .help("Screens shown here").accessibilityLabel("Screens shown here")
     }
 
     private func toggle(_ s: ScreenConfig) {
@@ -207,7 +232,7 @@ struct ShowMultiview: View {
                 Image(systemName: "slider.vertical.3").font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(mixerOpen ? Signal.accent : Signal.inkMuted).frame(width: 22, height: 22).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help(mixerOpen ? "Hide the mixer" : "Show the mixer")
+            .buttonStyle(.plain).help(mixerOpen ? "Hide the mixer" : "Show the mixer").accessibilityLabel(mixerOpen ? "Hide the mixer" : "Show the mixer")
         }
         .padding(.horizontal, 14).frame(height: 34)
         .onAppear { deck.startMeter() }

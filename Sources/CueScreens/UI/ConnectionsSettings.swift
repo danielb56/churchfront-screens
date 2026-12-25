@@ -1,13 +1,14 @@
 import SwiftUI
 import AppKit
 
-/// Settings, Connections. Claude works in CueScreens from the Claude app through the
+/// Settings, Claude. Claude works in CueScreens from the Claude app through the
 /// connector (there is no chat inside CueScreens any more). Two optional keys: OpenAI for
 /// generated graphics, and Claude for making slides from a song's audio.
 struct ConnectionsSettings: View {
     @State private var connectorNote: String?
     @State private var claudeKey = Keychain.get(Keychain.anthropic) != nil
     @State private var advanced = false
+    @State private var more = false
     @State private var model = AssistantPrefs.claudeModel
     @State private var saved = false
     @AppStorage(Connector.actsWithoutAskingKey) private var actsWithoutAsking = false
@@ -22,21 +23,31 @@ struct ConnectionsSettings: View {
                     PillButton(title: "Add to Claude", height: Signal.controlMD) { addToClaude() }
                     Button("Show the file") { revealConnector() }.buttonStyle(.link)
                 }
-                if let n = connectorNote { Text(n).font(.caption).foregroundStyle(.secondary) }
+                if let n = connectorNote { Text(n).font(Signal.sans(12)).foregroundStyle(.secondary) }
                 Text("Run Churchfront Screens from the Claude app on your own Claude account. Claude opens an install window; choose Install. Then ask Claude things like \"build Sunday's service\" and it works in Churchfront Screens. When Claude wants to delete something, Churchfront Screens asks you first.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } header: { Text("Claude") }
+                    .font(Signal.sans(12)).foregroundStyle(.secondary)
+            } header: { Text("The Claude app") }
 
-            Section {
-                Toggle("Let the agent act without asking", isOn: $actsWithoutAsking)
-                Text("Off, you are asked before an agent starts a stream or sets a new stream address, follows a new playback computer, reads a file outside your usual folders, adds a new place on the network the show sends to, or moves anything to the Trash. On, it does those without asking and notes each one in the activity log. Remote control, its password, the allowed computers and the network API stay yours alone to change either way. Turn this on only when you trust what is driving the connector, and only on this Mac: it is not kept in the library.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } header: { Text("Unattended") }
+            Section { MoreRow(open: $more) }
+            if more { deeper }
+        }
+        .formStyle(.grouped)
+    }
 
-            Section {
-                OpenAIKeyCard()
-            } header: { Text("Graphics, with an OpenAI API key") }
+    /// The keys and the switches most churches never need.
+    @ViewBuilder private var deeper: some View {
+        Section {
+            Toggle("Let Claude act without asking", isOn: $actsWithoutAsking)
+            Text("Off, you are asked before Claude starts a stream or sets a new stream address, follows a new playback computer, reads a file outside your usual folders, adds a new place on the network the show sends to, or moves anything to the Trash. On, it does those without asking and notes each one in the activity log. Remote control, its password, the allowed computers and the network API stay yours alone to change either way. Turn this on only when you trust what is driving the connector, and only on this Mac: it is not kept in the library.")
+                .font(Signal.sans(12)).foregroundStyle(.secondary)
+        } header: { Text("When Claude asks you first") }
 
+        Section {
+            OpenAIKeyCard()
+        } header: { Text("Graphics, with an OpenAI API key") }
+
+        // Songs written from their sound come with the backing tracks.
+        if WhatWeUse.on(.tracks) || claudeKey {
             Section {
                 if claudeKey {
                     LabeledContent("Claude API key") { Badge(text: "Connected", tone: .success, dot: true) }
@@ -45,7 +56,7 @@ struct ConnectionsSettings: View {
                     ClaudeKeyCard { claudeKey = true }
                 }
                 Text("Optional. When Churchfront Tracks plays a song Churchfront Screens doesn't have, Churchfront Screens can write its slides from the song's audio. That uses a Claude API key, billed to the church's Anthropic account.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(Signal.sans(12)).foregroundStyle(.secondary)
             } header: { Text("Slides from audio") }
 
             Section {
@@ -61,7 +72,6 @@ struct ConnectionsSettings: View {
                 }
             }
         }
-        .formStyle(.grouped)
     }
 
     private func addToClaude() {

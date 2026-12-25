@@ -32,6 +32,7 @@ struct AddActionMenu: View {
     var add: (Action) -> Void
     var store = Store.shared
     var body: some View {
+        let show = WhatWeUse.offered(store.show)
         Menu("Add action") {
             Section("Slides") {
                 Button("Next slide") { add(.next) }
@@ -45,16 +46,18 @@ struct AddActionMenu: View {
                 Button("Clear all") { add(.clearAll) }
                 ForEach(Layer.allCases) { l in Button("Clear \(l.title.lowercased())") { add(.clear(l)) } }
                 Button("Clear to logo") { add(.clearToLogo) }
-                if let l = store.show.looks.first { Button("Change look") { add(.setLook(l.id)) } }
-                if let l = store.show.stageLayouts.first { Button("Stage layout") { add(.setStageLayout(screen: nil, layout: l.id)) } }
-                if let p = store.show.props.first { Button("Toggle prop") { add(.toggleProp(p.id)) } }
-                if let m = store.show.messages.first { Button("Show message") { add(.showMessage(m.id, [:])) } }
-                Button("Hide message") { add(.hideMessage) }
-                Button("Stage message") { add(.stageMessage("Two minutes")) }
-                Button("Hide stage message") { add(.hideStageMessage) }
+                if let l = show.looks.first { Button("Change look") { add(.setLook(l.id)) } }
+                if let l = show.stageLayouts.first { Button("Stage layout") { add(.setStageLayout(screen: nil, layout: l.id)) } }
+                if let p = show.props.first { Button("Toggle prop") { add(.toggleProp(p.id)) } }
+                if let m = show.messages.first { Button("Show message") { add(.showMessage(m.id, [:])) } }
+                IfUsed(.messages) { Button("Hide message") { add(.hideMessage) } }
+                IfUsed(.stage) {
+                    Button("Stage message") { add(.stageMessage("Two minutes")) }
+                    Button("Hide stage message") { add(.hideStageMessage) }
+                }
             }
             Section("Timers and media") {
-                if let t = store.show.timers.first {
+                if let t = show.timers.first {
                     Button("Start timer") { add(.startTimer(t.id)) }
                     Button("Stop timer") { add(.stopTimer(t.id)) }
                     Button("Reset timer") { add(.resetTimer(t.id)) }
@@ -62,10 +65,10 @@ struct AddActionMenu: View {
                 if let m = store.show.media.first { Button("Play media") { add(.playMedia(m)) } }
                 Button("Pause media") { add(.pauseMedia) }
                 Button("Resume media") { add(.resumeMedia) }
-                if let m = store.show.macros.first { Button("Run macro") { add(.macro(m.id)) } }
+                if let m = show.macros.first { Button("Run macro") { add(.macro(m.id)) } }
                 Button("Wait") { add(.wait(1)) }
             }
-            Section("Send to other gear") {
+            IfUsed(.control) { Section("Send to other gear") {
                 Button("MIDI") { add(.sendMIDI(port: "", kind: .noteOn, channel: 1, number: 60, value: 127)) }
                 Button("RossTalk") { add(.sendRossTalk(host: "", port: 7788, command: "GPI 1")) }
                 Button("OSC") { add(.sendOSC(host: "", port: 8000, address: "/cue/go", args: [])) }
@@ -73,7 +76,7 @@ struct AddActionMenu: View {
                 Button("TCP text") { add(.sendTCP(host: "", port: 9000, text: "")) }
                 Button("UDP text") { add(.sendUDP(host: "", port: 9000, text: "")) }
                 Button("HTTP request") { add(.http(method: "GET", url: "http://", body: "")) }
-            }
+            } }
         }
         .fixedSize()
     }

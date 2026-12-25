@@ -122,13 +122,14 @@ struct MacrosTool: View {
     var showClear = true
     var quickEdit = false
     @State private var editingMacro: UUID?
-    @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            lookSection.padding(.top, 4).padding(.bottom, 16)
-            Hairline()
+            IfUsed(.looks) {
+                lookSection.padding(.top, 4).padding(.bottom, 16)
+                Hairline()
+            }
             macroSection.padding(.vertical, 16)
             if showClear { Hairline(); clearSection.padding(.top, 16) }
         }
@@ -136,11 +137,10 @@ struct MacrosTool: View {
         .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, w in width = w } })
     }
 
-    private func settings(_ page: SettingsView.Page, macro: UUID? = nil) {
+    private func settings(_ page: SetupPlace, macro: UUID? = nil) {
         if quickEdit, page == .macros, let macro { editingMacro = macro; return }
         if let macro { UserDefaults.standard.set(macro.uuidString, forKey: "macroToEdit") }
-        UserDefaults.standard.set(page.rawValue, forKey: "settingsPage")
-        openSettings()
+        UIState.shared.showSettings(page)
     }
 
     private func header(_ title: String, help: String, add: (() -> Void)? = nil, addHelp: String = "", edit: @escaping () -> Void) -> some View {

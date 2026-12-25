@@ -178,7 +178,9 @@ struct CanvasPartView: View {
                 LoopVideo(path: media.path)
             }
         case .image:
-            if let img = ImageCache.shared.image(media.path) { Image(nsImage: img).resizable().aspectRatio(contentMode: .fill) }
+            if let img = media.adjust?.changesPicture == true ? AdjustedImages.shared.image(media, size: canvasSize, scale: 2) : ImageCache.shared.image(media.path) {
+                Image(nsImage: img).resizable().aspectRatio(contentMode: .fill)
+            }
         case .color:
             (RGBA(hex: media.path) ?? .black).color
         case .camera:

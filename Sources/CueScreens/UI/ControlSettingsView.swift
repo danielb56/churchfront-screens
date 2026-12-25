@@ -22,34 +22,23 @@ struct SettingsCard<Content: View>: View {
     }
 }
 
-/// Automation and Control: everything that drives CueScreens from outside, or that it follows.
-/// Read top to bottom: what's listening now, the playback apps it follows, MIDI,
-/// the network ports, then the mappings that turn a trigger into an action. The Sync tool in the
-/// main window keeps the live status and the on and off switches; their setup is here.
+/// What drives this app from outside, or that it follows: one card for each, on the MIDI and Backing tracks pages.
+/// The Sync tool in the main window keeps the live status and the on and off switches; their setup is here.
 struct ControlSettingsView: View {
     var store = Store.shared
     var services = ControlServices.shared
     var midi = MIDIService.shared
     @State private var learningID: UUID?
     @State private var showMap = false
-    /// Engineer shows one part per page: what the app follows (Sync and timecode), MIDI, or the network.
-    enum Part { case follow, midi, network }
-    var part: Part? = nil
-    @Environment(\.embeddedPage) private var embedded
-    private func shows(_ p: Part) -> Bool { part == nil || part == p }
     /// One card on its own, for a Setup page's inspector.
-    enum Piece { case playback, midiIn, cuesMap, network, triggers, guide, sections, proPresenter }
-    var piece: Piece? = nil
+    enum Piece { case playback, midiIn, cuesMap, triggers, guide, sections, proPresenter }
+    var piece: Piece
 
     var body: some View {
-        if let piece {
-            pieceView(piece)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .foregroundStyle(Signal.ink)
-                .onChange(of: store.show.control) { services.settingsChanged() }
-        } else {
-            full
-        }
+        pieceView(piece)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .foregroundStyle(Signal.ink)
+            .onChange(of: store.show.control) { services.settingsChanged() }
     }
 
     @ViewBuilder private func pieceView(_ p: Piece) -> some View {
@@ -57,87 +46,11 @@ struct ControlSettingsView: View {
         case .playback: playback
         case .midiIn: midiIn
         case .cuesMap: midiMapCard
-        case .network: network
         case .triggers: mappings
-        case .guide: SettingsCard(title: "Guide track", subtitle: "Section calls heard on the guide track put up each section of the open song. Its input is on the Audio page.") { GuideSection() }
+        case .guide: SettingsCard(title: "Guide track", subtitle: "Section calls heard on the guide track put up each section of the open song. Its input is on the Sound page.") { GuideSection() }
         case .sections: SettingsCard(title: "Sections and tempo from MIDI", subtitle: "A note or program change from the track app at each section puts up that section of the open song.") { MIDISectionsSection() }
         case .proPresenter: SettingsCard(title: "Follow ProPresenter", subtitle: ProPresenterFollowSection.about) { ProPresenterFollowSection() }
         }
-    }
-
-    private var full: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                if !embedded {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Caps("System", color: Signal.accent)
-                        Text("Automation and control").font(Signal.title).tracking(-0.28)
-                    }
-                }
-                if part == nil { status }
-                if shows(.follow) {
-                    if part == nil { Caps("Follow").padding(.top, 6) }
-                    playback
-                    SettingsCard(title: "Guide track", subtitle: "Section calls heard on the guide track put up each section of the open song. Its input is on the Audio page.") {
-                        GuideSection()
-                    }
-                }
-                if shows(.midi) {
-                    if part == nil { Caps("MIDI").padding(.top, 6) }
-                    midiIn
-                    SettingsCard(title: "Sections and tempo from MIDI", subtitle: "A note or program change from the track app at each section puts up that section of the open song.") {
-                        MIDISectionsSection()
-                    }
-                    midiMapCard
-                }
-                if shows(.network) {
-                    if part == nil { Caps("Network").padding(.top, 6) }
-                    network
-                }
-                if part == nil || part == .midi {
-                    Caps("Mappings").padding(.top, 6)
-                    mappings
-                }
-            }
-            .padding(embedded ? 20 : 32)
-            .frame(maxWidth: 980, alignment: .leading)
-        }
-        .background(Signal.bg)
-        .foregroundStyle(Signal.ink)
-        .onChange(of: store.show.control) { services.settingsChanged() }
-    }
-
-    // MARK: Status
-
-    private func statusLine(_ name: String, _ text: String, on: Bool) -> some View {
-        HStack(spacing: 10) {
-            Circle().fill(on ? Signal.success : Signal.inkSubtle).frame(width: 7, height: 7)
-            Text(name).font(Signal.sans(13, .semibold)).frame(width: 150, alignment: .leading)
-            Text(text).font(Signal.mono(12)).foregroundStyle(Signal.inkMuted).lineLimit(1)
-            Spacer(minLength: 0)
-        }
-    }
-
-    private var status: some View {
-        let peers = PlaybackSync.shared.peers + PlaybackSync.shared.directors
-        return VStack(alignment: .leading, spacing: 6) {
-            ForEach(["MIDI", "RossTalk", "TCP", "UDP", "OSC", "HTTP"], id: \.self) { k in
-                let s = services.status[k] ?? "Off"
-                statusLine(k, s, on: s != "Off")
-            }
-            statusLine("Playback", peers.isEmpty ? PlaybackSync.shared.status : "Following " + peers.joined(separator: ", "), on: !peers.isEmpty)
-            if let url = services.remoteURL, let u = URL(string: url) {
-                HStack(spacing: 10) {
-                    Circle().fill(Signal.success).frame(width: 7, height: 7)
-                    Text("Phone remote").font(Signal.sans(13, .semibold)).frame(width: 150, alignment: .leading)
-                    Link(url, destination: u).font(Signal.mono(12))
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-        .padding(.vertical, 12).padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Signal.rMD).fill(Signal.surface))
     }
 
     // MARK: Playback and Director
@@ -188,23 +101,6 @@ struct ControlSettingsView: View {
                     Text("Last received").font(Signal.sans(11)).foregroundStyle(Signal.inkMuted)
                     ForEach(midi.recent.suffix(5), id: \.self) { Text($0).font(Signal.mono(11)).foregroundStyle(Signal.inkSubtle) }
                 }
-            }
-        }
-    }
-
-    // MARK: Network
-
-    private var network: some View {
-        SettingsCard(title: "Network control", subtitle: "Companion, Stream Deck, a switcher's RossTalk, or another Cue app. TCP, UDP, RossTalk, OSC and HTTP take the same words: next, previous, clear all, look <name>, macro <name>, group <name>, slide <n>, item <n>, stage <text>. OSC addresses work the same way, like /next or /look/Service.") {
-            port("RossTalk", \.rossTalkEnabled, \.rossTalkPort)
-            port("TCP text", \.tcpEnabled, \.tcpPort)
-            port("UDP text", \.udpEnabled, \.udpPort)
-            port("OSC", \.oscEnabled, \.oscPort)
-            port("HTTP and phone remote", \.httpEnabled, \.httpPort)
-            port("Presentation API (for apps built to drive ProPresenter's published API)", \.proPresenterAPIEnabled, \.proPresenterAPIPort)
-            HStack(spacing: 10) {
-                Text("Remote password").foregroundStyle(Signal.inkMuted).frame(width: 140, alignment: .leading)
-                SecureField("Needed for the phone remote", text: bind(\.remotePassword)).textFieldStyle(.roundedBorder).frame(width: 220)
             }
         }
     }

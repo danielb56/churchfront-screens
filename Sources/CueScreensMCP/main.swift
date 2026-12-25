@@ -185,7 +185,7 @@ while let line = readLine(strippingNewline: true) {
         var result: [String: Any] = [
             "protocolVersion": version,
             "capabilities": ["tools": ["listChanged": false]],
-            "serverInfo": ["name": "churchfront-screens", "version": "0.2.3"],
+            "serverInfo": ["name": "churchfront-screens", "version": "0.2.4"],
         ]
         if let ins = Catalog.current()?["instructions"] as? String {
             result["instructions"] = ins

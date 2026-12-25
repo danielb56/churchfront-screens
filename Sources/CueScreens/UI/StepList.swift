@@ -191,7 +191,7 @@ struct AddStepMenu: View {
     var store = Store.shared
 
     var body: some View {
-        let s = store.show
+        let s = WhatWeUse.offered(store.show)
         Menu {
             if !s.looks.isEmpty { Section("Look") { ForEach(s.looks) { l in Button("Every screen to \(l.name)") { add(.setLook(l.id)) } } } }
             let lights = s.macros.filter { $0.name.lowercased().hasPrefix("lights") && $0.id != excludeMacro }
@@ -208,11 +208,11 @@ struct AddStepMenu: View {
                 }
             }
             if !s.stageLayouts.isEmpty { Menu("Stage") { ForEach(s.stageLayouts) { l in Button("Stage shows \(l.name)") { add(.setStageLayout(screen: nil, layout: l.id)) } } } }
-            Menu("Music") {
+            IfUsed(.music) { Menu("Music") {
                 ForEach(s.audioPlaylists) { p in Button("Play \(p.name)") { add(.playAudioPlaylist(p.id)) } }
                 Button("Fade out the music") { add(.stopAudio) }
                 Button("Next song") { add(.nextTrack) }
-            }
+            } }
             if !s.timers.isEmpty {
                 Menu("Timer") { ForEach(s.timers) { t in
                     Button("Start \(t.name)") { add(.startTimer(t.id)) }

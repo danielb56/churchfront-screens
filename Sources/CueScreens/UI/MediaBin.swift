@@ -558,7 +558,7 @@ struct MediaPane: View {
                     Button(sc.name) { playOnScreen(m, sc.id) }
                 }
             }
-            if !store.show.canvases.isEmpty {
+            if !store.show.canvases.isEmpty, WhatWeUse.on(.walls) {
                 Menu("Play on a canvas") {
                     ForEach(store.show.canvases) { c in Button(c.name) { live.perform(.canvasMedia(canvas: c.id, media: m)) } }
                 }

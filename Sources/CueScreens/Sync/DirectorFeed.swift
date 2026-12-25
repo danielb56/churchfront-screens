@@ -147,7 +147,7 @@ final class DirectorFeed {
         connections = [:]; endpoints = [:]; heard = [:]; trusted = []; pinned = []; refused = [:]; songs = [:]; loadedID = nil; mappedID = nil; linkedPresentation = nil; linkedTitle = nil
     }
 
-    /// `pinned`: Director on this Mac, or the address the operator typed in Setup. Anything else is judged
+    /// `pinned`: Director on this Mac, or the address the operator typed in Settings. Anything else is judged
     /// once connected, by the address it reached.
     private func connect(_ c: NWConnection, name: String, pinned: Bool) {
         connections[name] = c

@@ -9,7 +9,7 @@ struct ShowExtrasToggle: View {
     }
 }
 
-/// The View menu and General settings always show the same choice.
+/// Every editing tool, or the simple Edit.
 struct EditingToolsToggle: View {
     @Bindable var ui = UIState.shared
 

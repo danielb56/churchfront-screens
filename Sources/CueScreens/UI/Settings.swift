@@ -2,121 +2,24 @@ import SwiftUI
 import AppKit
 import AVFoundation
 
-/// Settings is about getting sound, pictures and control into and out of the app, in a
-/// sidebar like the Mac's System Settings. What's built for a show (looks, themes, macros,
-/// timers, messages, overlays) sits below, on its way to its own windows.
+/// The Settings window (Command-comma), to have open beside the service.
 struct SettingsView: View {
-    enum Page: String, CaseIterable, Identifiable {
-        case video, audio, automation, connections, library, general, looks, macros, items
-        var id: String { rawValue }
-        var title: String {
-            switch self {
-            case .video: "Video Outputs"
-            case .audio: "Audio"
-            case .automation: "Automation and Control"
-            case .connections: "Connections"
-            case .library: "Library and Backups"
-            case .general: "General"
-            case .looks: "Looks and Themes"
-            case .macros: "Macros"
-            case .items: "Timers, Messages, Overlays"
-            }
-        }
-        var icon: String {
-            switch self {
-            case .video: "display.2"
-            case .audio: "hifispeaker.2"
-            case .automation: "dot.radiowaves.left.and.right"
-            case .connections: "link"
-            case .library: "externaldrive"
-            case .general: "gearshape"
-            case .looks: "square.3.layers.3d"
-            case .macros: "bolt"
-            case .items: "timer"
-            }
-        }
-        static let system: [Page] = [.video, .audio, .automation, .connections, .library, .general]
-        static let show: [Page] = [.looks, .macros, .items]
-    }
-
-    /// Opens on the page last shown (Video Outputs at first), or the one a "Change in Settings" link asks
-    /// for; the window says Settings whatever the page.
-    @AppStorage("settingsPage") private var pageName = Page.video.rawValue
-    private var page: Page {
-        get { Page(rawValue: pageName) ?? .video }
-        nonmutating set { pageName = newValue.rawValue }
-    }
+    /// Opens on the page last shown, or the one a link asks for; the window says Settings whatever the page.
+    @Bindable var ui = UIState.shared
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            Rectangle().fill(Signal.line).frame(width: 1)
-            Group {
-                switch page {
-                case .video: ScreenSetupView()
-                case .audio: AudioSettings()
-                case .automation: ControlSettingsView()
-                case .connections: ConnectionsSettings()
-                case .library: LibrarySettings()
-                case .general: GeneralSettings()
-                case .looks: DesignWindowLink()
-                case .macros: MacrosSettings()
-                case .items: ItemsSettings()
-                }
-            }
-            // The page takes what's left beside the sidebar and never pushes it off the window.
-            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .clipped()
-            .layoutPriority(1)
-        }
-        .font(Brand.font(13))
-        .background(Signal.bg)
-        .background(WindowTitle(title: "Churchfront Screens Settings", tick: page.rawValue))
-    }
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Caps("System").padding(.horizontal, 12).padding(.top, 18).padding(.bottom, 6)
-            ForEach(Page.system) { row($0) }
-            Caps("Show").padding(.horizontal, 12).padding(.top, 20).padding(.bottom, 6)
-            ForEach(Page.show) { row($0) }
-            Spacer()
-        }
-        .padding(.horizontal, 8)
-        .frame(width: 220)
-        .background(Signal.surface)
-    }
-
-    private func row(_ p: Page) -> some View {
-        let on = page == p
-        return Button { page = p } label: {
-            HStack(spacing: 10) {
-                Image(systemName: p.icon).font(.system(size: 13)).frame(width: 18)
-                    .foregroundStyle(on ? Signal.accent : Signal.inkMuted)
-                // A long title ("Timers, Messages, Overlays") wraps to a second line instead of being cut off.
-                Text(p.title).font(Signal.sans(13, on ? .semibold : .regular)).lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .foregroundStyle(on ? Signal.ink : Signal.inkMuted)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 6).frame(minHeight: 30)
-            .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(on ? Signal.accentSoft : .clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        SetupView(place: $ui.setupPlace)
+            .font(Brand.font(13))
+            .background(WindowTitle(title: "Churchfront Screens Settings", tick: ui.setupPlace.rawValue))
     }
 }
 
 /// A small link that opens Settings on one page, for a tool whose setup lives there.
 struct OpenSettingsButton: View {
     var title: String
-    var page: SettingsView.Page
-    @Environment(\.openSettings) private var openSettings
+    var place: SetupPlace
     var body: some View {
-        Button(title) {
-            UserDefaults.standard.set(page.rawValue, forKey: "settingsPage")
-            openSettings()
-        }
+        Button(title) { UIState.shared.showSettings(place) }
         .buttonStyle(.link).font(Signal.sans(11))
     }
 }
@@ -130,10 +33,9 @@ struct AudioSettings: View {
     var broadcast = Broadcast.shared
     @State private var inputs: [AudioInputs.Device] = []
     @State private var captureDevices: [AVCaptureDevice] = []
-    @Environment(\.embeddedPage) private var embedded
-    /// One part on its own, for a Setup page's inspector.
+    /// One part on its own.
     enum Piece { case output, guide, vocal, record }
-    var piece: Piece? = nil
+    var piece: Piece
 
     private func editGuide(_ body: @escaping (inout ControlSettings) -> Void) {
         store.editShow { body(&$0.control) }
@@ -142,7 +44,7 @@ struct AudioSettings: View {
 
     private func row<Content: View>(_ label: String, @ViewBuilder _ content: () -> Content) -> some View {
         let c = content()
-        // Side by side where there's room, stacked in Setup's narrower inspector.
+        // Side by side where there's room, stacked in Settings's narrower inspector.
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
                 Text(label.uppercased()).font(Signal.label).tracking(12 * 0.09).foregroundStyle(Signal.inkMuted)
@@ -156,20 +58,6 @@ struct AudioSettings: View {
             }
         }
     }
-
-    private var inputsSection: some View {
-        let c = store.show.control
-        return VStack(alignment: .leading, spacing: 14) {
-            Caps("Inputs")
-            guideCard(c)
-
-            vocalCard(c)
-
-            recordCard
-        }
-        .onAppear { inputs = AudioInputs.inputs(); captureDevices = Broadcast.audioDevices }
-    }
-
 
     private var outputCard: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -188,8 +76,8 @@ struct AudioSettings: View {
             if out.missing {
                 Notice(tone: .warning, title: "\(out.chosenName) isn't connected",
                        text: "The sound is playing through the Mac's default output. It moves back on its own when the device returns.")
-            } else {
-                Text("Dante Virtual Soundcard's channels 1 and 2 are left and right. The Audio tab at the bottom of the main window has the same choice.")
+            } else if out.devices.contains(where: { $0.name.contains("Dante") }) {
+                Text("Dante Virtual Soundcard's channels 1 and 2 are left and right.")
                     .font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)
             }
         }
@@ -205,7 +93,7 @@ struct AudioSettings: View {
                 Toggle("Follow the guide track", isOn: Binding(get: { c.guideEnabled }, set: { v in editGuide { $0.guideEnabled = v } }))
                     .toggleStyle(.switch).controlSize(.small)
             }
-            Text("A track app's guide (cue) output, routed into this Mac. Churchfront Screens hears the section calls and puts up each section of the open song. When a section starts is set in Automation and Control.")
+            Text("A track app's guide (cue) output, routed into this Mac. Churchfront Screens hears the section calls and puts up each section of the open song. When a section starts is set in What we use, under Backing tracks.")
                 .font(Signal.bodySm).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
             row("Input") {
                 Picker("", selection: Binding(get: { c.guideDevice }, set: { v in editGuide { $0.guideDevice = v } })) {
@@ -307,40 +195,17 @@ struct AudioSettings: View {
     }
 
     var body: some View {
-        if let piece {
-            Group {
-                switch piece {
-                case .output: outputCard
-                case .guide: guideCard(store.show.control)
-                case .vocal: vocalCard(store.show.control)
-                case .record: recordCard
-                }
+        Group {
+            switch piece {
+            case .output: outputCard
+            case .guide: guideCard(store.show.control)
+            case .vocal: vocalCard(store.show.control)
+            case .record: recordCard
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .foregroundStyle(Signal.ink)
-            .onAppear { inputs = AudioInputs.inputs(); captureDevices = Broadcast.audioDevices }
-        } else {
-            full
         }
-    }
-
-    private var full: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                if !embedded {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Caps("System", color: Signal.accent)
-                        Text("Audio").font(Signal.title).tracking(-0.28)
-                    }
-                }
-                outputCard
-                inputsSection
-            }
-            .padding(embedded ? 20 : 32)
-            .frame(maxWidth: 980, alignment: .leading)
-        }
-        .background(Signal.bg)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(Signal.ink)
+        .onAppear { inputs = AudioInputs.inputs(); captureDevices = Broadcast.audioDevices }
     }
 }
 
@@ -558,13 +423,13 @@ struct MacrosSettings: View {
                 if let id = selected, let i = store.show.macros.firstIndex(where: { $0.id == id }) {
                     HStack(alignment: .top, spacing: 0) {
                         VStack(alignment: .leading, spacing: 0) {
-                            editorHeader(store.showBinding.macros[i]).padding(.horizontal, 18).padding(.vertical, 14)
+                            editorHeader(store.item(\.macros, i)).padding(.horizontal, 18).padding(.vertical, 14)
                             Rectangle().fill(Signal.line).frame(height: 1)
-                            ScrollView { editor(store.showBinding.macros[i]).padding(18) }
+                            ScrollView { editor(store.item(\.macros, i)).padding(18) }
                         }
                         .frame(minWidth: 380, maxWidth: .infinity)
                         Rectangle().fill(Signal.line).frame(width: 1)
-                        ScrollView { addPanel(store.showBinding.macros[i]).padding(14) }.frame(width: 250)
+                        ScrollView { addPanel(store.item(\.macros, i)).padding(14) }.frame(width: 250)
                     }
                 } else {
                     Text("Make a macro with + on the left").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -585,7 +450,7 @@ struct MacrosSettings: View {
                         RoundedRectangle(cornerRadius: 2).fill(m.color.color).frame(width: 4, height: 26)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(m.name).lineLimit(1)
-                            Text("\(m.actions.count) step\(m.actions.count == 1 ? "" : "s")").font(.caption).foregroundStyle(.secondary)
+                            Text("\(m.actions.count) step\(m.actions.count == 1 ? "" : "s")").font(Signal.sans(12)).foregroundStyle(.secondary)
                         }
                     }
                     .tag(m.id)
@@ -745,13 +610,18 @@ struct MacrosSettings: View {
 // MARK: - Timers, messages, props
 
 struct ItemsSettings: View {
+    /// Timers (0), or messages (1) and overlays (2).
+    var tabs: [Int]
     var store = Store.shared
     @Bindable private var ui = UIState.shared
+    private var tab: Int { tabs.contains(ui.itemsTab) ? ui.itemsTab : tabs.first ?? 0 }
     var body: some View {
         VStack {
-            Picker("", selection: $ui.itemsTab) { Text("Timers").tag(0); Text("Messages").tag(1); Text("Overlays").tag(2) }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 320).padding(.top, 8)
-            switch ui.itemsTab {
+            if tabs.count > 1 {
+                Picker("", selection: Binding(get: { tab }, set: { ui.itemsTab = $0 })) { Text("Messages").tag(1); Text("Overlays").tag(2) }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 240).padding(.top, 8)
+            }
+            switch tab {
             case 0:
                 MasterDetail(title: "a timer", items: store.showBinding.timers, name: \.name, make: { TimerDef(name: "New Timer") }) { $t in
                     Form {
@@ -763,7 +633,7 @@ struct ItemsSettings: View {
                             Text("Count down to the next service").tag(TimerKind.toNextService)
                         }
                         if t.kind == .toNextService {
-                            Text(store.show.serviceTimes.isEmpty ? "Add your service times under General first." : "Counts to the next service time (General > Service times), picked when it starts or resets. Cued up to 20 minutes late, it still counts to that service and runs past zero.")
+                            Text(store.show.serviceTimes.isEmpty ? "Add your service times below first." : "Counts to the next service time (Service times, below), picked when it starts or resets. Cued up to 20 minutes late, it still counts to that service and runs past zero.")
                                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                         if t.kind == .countdown {
@@ -785,7 +655,7 @@ struct ItemsSettings: View {
                                 }
                             }
                         }
-                    }.formStyle(.grouped)
+                    }.formStyle(.grouped).scrollContentBackground(.hidden).frame(maxWidth: 740)
                 }
             case 1:
                 MasterDetail(title: "a message", items: store.showBinding.messages, name: \.name,
@@ -851,60 +721,7 @@ struct PropCanvasEditor: View {
     }
 }
 
-// MARK: - General
-
-struct GeneralSettings: View {
-    var store = Store.shared
-    @AppStorage(LyricParser.importLinesPerSlideKey) private var importLinesPerSlide = 0
-    var body: some View {
-        Form {
-            Section("Editing") { EditingToolsToggle(); ShowExtrasToggle() }
-            Section("Service times") { ServiceTimesEditor() }
-            Section("Transitions") {
-                ShowTransitions()
-            }
-            Section("Songs") {
-                Picker("Lines per slide for imported songs", selection: Binding(
-                    get: { (0...6).contains(importLinesPerSlide) ? importLinesPerSlide : 0 },
-                    set: { importLinesPerSlide = $0 }
-                )) {
-                    Text("As written").tag(0)
-                    ForEach(1...6, id: \.self) { Text("\($0)").tag($0) }
-                }
-                Text("Used for imported text, ChordPro and Planning Center songs, and as the starting choice when pasting lyrics. Kept on this Mac.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            SongCreditsSettings()
-            HStack {
-                Text("Logo: \(store.show.logo?.name ?? "none")")
-                Button("Choose") { if let p = pickFile(), let m = MediaRef.from(url: URL(fileURLWithPath: p)) { store.editShow { $0.logo = m } } }
-                if store.show.logo != nil { Button("Remove") { store.editShow { $0.logo = nil } } }
-            }
-            LabeledContent("Library folder") {
-                Button(store.root.path) { NSWorkspace.shared.activateFileViewerSelecting([store.root]) }.buttonStyle(.link)
-            }
-            Text("Backups and missing media: Library and Backups.").font(.caption).foregroundStyle(.secondary)
-            PlanningCenterSettings()
-            PraiseChartsSettings()
-            Section("About") {
-                Text(Notices.text).font(Signal.sans(11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                // The license and notices travel inside the app (Apache 2.0, section 4).
-                HStack(spacing: 16) {
-                    ForEach(["LICENSE", "NOTICE"], id: \.self) { f in
-                        if let url = Bundle.main.url(forResource: f, withExtension: "txt") {
-                            Button(f == "LICENSE" ? "License (Apache 2.0)" : "Notices") { NSWorkspace.shared.open(url) }.buttonStyle(.link)
-                        }
-                    }
-                }
-            }
-            Section("Keys") {
-                Text("Right, down or space: next slide. Left or up: previous. F1 clear all, F2 slide, F3 media, F4 overlays, F5 messages, F6 logo. C, V, B, P, T, E, I jump to Chorus, Verse, Bridge, Pre-Chorus, Tag, Ending, Intro. Command up and down change playlist item. Command 1 shows or hides screens.")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-    }
-}
+// MARK: - Words, services and the rest
 
 /// Song credits on screen and the church's license numbers.
 struct SongCreditsSettings: View {
@@ -941,10 +758,10 @@ struct SongCreditsSettings: View {
             }
             .disabled(c.shows == .off)
             if c.shows != .off {
-                LabeledContent("Reads as") { Text(sample).font(.caption).multilineTextAlignment(.trailing) }
+                LabeledContent("Reads as") { Text(sample).font(Signal.sans(12)).multilineTextAlignment(.trailing) }
             }
             Text("A song shows its name and writers, its copyright owner, its CCLI song number and your license number, in the font and color of its theme. A song's details are under Credits in the song editor; a song with none shows nothing. Each screen can use the streaming number or leave credits out, under Song credits in its look. A screen with the words as a lower third puts a bottom credit at the top.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(Signal.sans(12)).foregroundStyle(.secondary)
         }
     }
 }
@@ -1072,7 +889,7 @@ struct PraiseChartsSettings: View {
     }
 }
 
-/// Trademark notices, shown in Settings, General.
+/// Trademark notices, shown in Library and backups, under More.
 enum Notices {
     static let text = """
         Churchfront Screens is an independent project by Churchfront. It isn't affiliated with, endorsed by or sponsored by \
@@ -1084,17 +901,20 @@ enum Notices {
         """
 }
 
-/// Settings points to the Looks, Themes and Stage window.
-struct DesignWindowLink: View {
+/// What the app is, its licence, and the notices that travel with it.
+struct AboutSettings: View {
     var body: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "square.3.layers.3d").font(.system(size: 34)).foregroundStyle(Signal.accent)
-            Text("Looks, themes and stage layouts have their own window").font(Signal.sans(15, .semibold))
-            Text("Keep it open beside the main window: switch between them, drag a theme onto a look's screen, and drag a stage layout onto a slide.")
-                .multilineTextAlignment(.center).foregroundStyle(Signal.inkMuted).frame(maxWidth: 420)
-            PrimaryButton(title: "Open Looks, Themes and Stage", icon: "macwindow") { DesignWindow.open() }.fixedSize()
-            Text("Shift-Command-L").font(Signal.mono(11)).foregroundStyle(Signal.inkSubtle)
+        Section("About this app") {
+            Button("Keys and help") { DesignWindow.shared.opener?(id: "help") }.buttonStyle(.link)
+            Text(Notices.text).font(Signal.sans(11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            // The license and notices travel inside the app (Apache 2.0, section 4).
+            HStack(spacing: 16) {
+                ForEach(["LICENSE", "NOTICE"], id: \.self) { f in
+                    if let url = Bundle.main.url(forResource: f, withExtension: "txt") {
+                        Button(f == "LICENSE" ? "License (Apache 2.0)" : "Notices") { NSWorkspace.shared.open(url) }.buttonStyle(.link)
+                    }
+                }
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

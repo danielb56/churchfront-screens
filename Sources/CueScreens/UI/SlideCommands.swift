@@ -49,11 +49,11 @@ extension Store {
     /// Applies dropped commands to one slide of a presentation, found by its id.
     @discardableResult
     func drop(_ items: [SlideCommand], onSlide slideID: UUID, in presentationID: UUID) -> Bool {
-        guard !items.isEmpty, var p = presentation(presentationID) else { return false }
+        guard !items.isEmpty, var p = shown(presentationID) else { return false }
         for gi in p.groups.indices {
             if let si = p.groups[gi].slides.firstIndex(where: { $0.id == slideID }) {
                 for item in items { item.apply(to: &p.groups[gi].slides[si]) }
-                update(p)
+                edit(p, slide: nil)             // joins the changes that slide has waiting for Save
                 // A file dropped from Finder also lands in the media bin, ready for the next slide.
                 let files = items.compactMap(\.media).filter { m in [.image, .video, .audio].contains(m.kind) && !show.media.contains { $0.path == m.path } }
                 if !files.isEmpty { editShow { s in for m in files where !s.media.contains(where: { $0.path == m.path }) { s.media.append(m) } } }

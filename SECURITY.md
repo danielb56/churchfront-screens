@@ -15,7 +15,7 @@ informed while we fix it, and credit you in the release notes if you would like.
 ## How the app is protected
 
 - Network control (RossTalk, TCP, UDP, OSC, HTTP and the presentation API) is off in a new library. Other computers
-  are refused unless the operator allows them in Setup > Network, optionally by address.
+  are refused unless the operator allows them in Setup (What we use, MIDI and other controllers), optionally by address.
 - Churchfront Sync and the Churchfront Tracks feed follow the same rule: an app found on the network by Bonjour is
   connected only when its address passes that check (apps on this Mac always do). Changing the setting closes
   connections it no longer allows.

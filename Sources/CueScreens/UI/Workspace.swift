@@ -10,19 +10,18 @@ import SwiftUI
 struct MainView: View {
     @Bindable var ui = UIState.shared
     var store = Store.shared
+    private var verse: VerseEntry { .shared }
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(spacing: 0) {
-            if ui.simpleEditing { EditToolbar() } else { Toolbar() }
+            Group { if ui.simpleEditing { EditToolbar() } else { Toolbar() } }
             Hairline()
-            // What runs by itself, for a church that wants it: everywhere but Engineer (which is only the I/O).
-            if ui.clockBar && !ui.simpleEditing && ui.mode != .engineer && !ui.customizingShow { ClockStrip() }
+            // What runs by itself, for a church that wants it.
+            if ui.clockBar && !ui.simpleEditing && !ui.customizingShow { ClockStrip() }
             CustomizeShowBanner()
-            if ui.mode == .engineer {
-                EngineerWorkspace()
-            } else if ui.mode == .broadcast {
+            if ui.mode == .broadcast {
                 BroadcastWorkspace()
             } else if ui.mode == .program && !ui.sidebar.showsSlides {
                 // Programmer's Looks and Canvases pages, beside the same sidebar.
@@ -69,7 +68,7 @@ struct MainView: View {
                 // One column for both (a real container: a Group would hand its frame to each, and make
                 // two columns of them), so its width stays where it was dragged when the mode changes.
                 ZStack {
-                    if ui.simpleEditing { EditRail { SlidePanel() } }
+                    if ui.simpleEditing { if ui.editing { EditRail { SlidePanel() } } else { EditColumn() } }
                     else if ui.mode == .program && !ui.customizingShow { ProgrammerInspector() }
                     else { Inspector() }
                 }
@@ -78,17 +77,36 @@ struct MainView: View {
             }
             }
         }
+        // The verse found for what is typed in the top bar, over the slides and beside its box.
+        .overlay(alignment: .topLeading) {
+            if ui.mode == .operate, !verse.typed.trimmingCharacters(in: .whitespaces).isEmpty {
+                GeometryReader { geo in
+                    VerseCard().offset(x: max(12, min(verse.x, geo.size.width - VerseCard.width - 12)), y: 52)
+                }
+            }
+        }
         .background(Signal.bg)
         .foregroundStyle(Signal.ink)
         .font(Signal.body)
         .tint(Signal.accent)
         .onChange(of: store.show.screens) { OutputWindows.shared.sync() }
+        // The open service's files that are still only online come down now, not when they are played.
+        .task(id: "\(ui.playlistID?.uuidString ?? "") \(store.playlist(ui.playlistID)?.items.count ?? 0)") {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let pl = store.playlist(ui.playlistID) ?? store.currentPlaylist else { return }
+            OnlineFiles.shared.fetch(MediaCheck.files(in: pl))
+        }
         .onAppear { SidebarWidth.openNarrow(); DesignWindow.shared.opener = openWindow; AppTools.settingsOpener = openSettings; Versions.tidyCopies(); FolderSync.shared.start() }
         .sheet(isPresented: $ui.showLyricPaste) { LyricPasteSheet() }
         .sheet(isPresented: $ui.showImport) { ImportSheet() }
         .sheet(isPresented: $ui.showTiming) { if let id = ui.presentationID { TimingEditor(presentationID: id) } }
         .sheet(isPresented: $ui.showBible) { BibleSheet() }
         .sheet(item: $ui.newSlideAfter) { NewSlideSheet(request: $0) }
+        .sheet(isPresented: $ui.showReady) { ReadySheet() }
+        .sheet(isPresented: Binding(get: { ui.nextWeek != nil }, set: { if !$0 { ui.nextWeek = nil } })) {
+            if let id = ui.nextWeek { NextWeekSheet(playlist: id) }
+        }
+        .task(id: Readiness.shared.key) { if ui.mode == .operate || ui.showReady { await Readiness.shared.keepLooking() } }
     }
 }
 
@@ -98,7 +116,6 @@ struct Toolbar: View {
     var store = Store.shared
     var live = Live.shared
     var ui = UIState.shared
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         // A small window has no room for all of it. What goes first is what the operator needs least: the
@@ -141,11 +158,11 @@ struct Toolbar: View {
                     ModeSwitch()
                 }
                 if ui.mode == .operate, !ui.plainShow { CustomizeShowButton() }
-                lookMenu(caption: fit.words).showGate(.lookMenu, compact: true)
+                IfUsed(.looks) { lookMenu(caption: fit.words).showGate(.lookMenu, compact: true) }
             }
             .fixedSize()
             Spacer(minLength: fit.words ? 16 : (fit == .tight ? 4 : 8))
-            transport(clearWords: fit.clearWords)
+            transport(fit)
             Spacer(minLength: fit.words ? 16 : (fit == .tight ? 4 : 8))
             HStack(spacing: fit.gap) {
                 if !ui.plainShow {
@@ -155,6 +172,7 @@ struct Toolbar: View {
                 }
                 screensButton(word: fit.words).showGate(.screensButton, compact: true)
                 outputs(word: fit != .tight).showGate(.outputsSwitch, compact: true)
+                if ui.mode == .operate { ReadyPill(words: fit.words) }
                 if fit.clock { ToolbarClock() }
                 SettingsLink { Image(systemName: "slider.horizontal.3").foregroundStyle(Brand.dim) }
                     .buttonStyle(.plain).help("Settings").accessibilityLabel("Settings").padding(.trailing, fit.edge)
@@ -188,12 +206,12 @@ struct Toolbar: View {
         HStack(spacing: 2) {
             paneButton("list.bullet.rectangle", on: ui.serviceVisible, help: "Service (Command Option 1)") { ui.serviceOff.toggle() }
             if ui.mode == .program {
-                paneButton("square.grid.2x2", on: ui.browserVisible && ui.bottom == .macros, help: "Macros") { ui.toggleBrowser(.macros) }
+                IfUsed(.macros) { paneButton("square.grid.2x2", on: ui.browserVisible && ui.bottom == .macros, help: "Macros") { ui.toggleBrowser(.macros) } }
                 if ui.clockBar { paneButton("clock", on: ui.browserVisible && ui.bottom == .clock, help: "By the clock") { ui.toggleBrowser(.clock) } }
             }
             if ui.shows(.bottomDock) {
                 paneButton("photo.on.rectangle", on: ui.browserVisible && ui.bottom == .media, help: "Media (Command Option 2)") { ui.toggleBrowser(.media) }
-                paneButton("music.note.list", on: ui.browserVisible && ui.bottom == .audio, help: "Audio (Command Option 3)") { ui.toggleBrowser(.audio) }
+                if UIState.Bottom.visible.contains(.audio) { paneButton("music.note.list", on: ui.browserVisible && ui.bottom == .audio, help: "Audio (Command Option 3)") { ui.toggleBrowser(.audio) } }
             }
         }
     }
@@ -223,11 +241,11 @@ struct Toolbar: View {
     }
 
     private func screensButton(word: Bool) -> some View {
-        Button { openWindow(id: "screens") } label: {
+        Button { ui.showSettings(.screens) } label: {
             HStack(spacing: 6) {
                 Image(systemName: "display.2").font(.system(size: 12)).centeredOnCaps(12)
-                // The word goes when four modes need the room; the icon and its help stay.
-                if word, UIState.Mode.visible.count < 4 { LabelText("Screens", size: 11) }
+                // The word goes when Stream needs the room; the icon and its help stay.
+                if word, UIState.Mode.visible.count < 3 { LabelText("Screens", size: 11) }
                 if !hasPresentationScreen || DisplayCheck.needsLook { Circle().fill(Signal.warning).frame(width: 6, height: 6) }
             }
             .foregroundStyle(Signal.inkMuted)
@@ -236,23 +254,27 @@ struct Toolbar: View {
         .help(!hasPresentationScreen ? "Choose your presentation screen"
               : !DisplayCheck.missing.isEmpty ? "Not connected: \(DisplayCheck.missing.map(\.name).joined(separator: ", "))"
               : !DisplayCheck.swappable.isEmpty ? "Check identical displays"
-              : "Screen setup")
+              : "Screens")
     }
 
     private var hasPresentationScreen: Bool {
         store.show.screens.contains { $0.role == .audience && $0.enabled && $0.output != .none }
     }
 
-    private func transport(clearWords: Bool) -> some View {
+    private func transport(_ fit: Fit) -> some View {
         HStack(spacing: 4) {
             transportButton("backward.end.fill", "Previous slide") { live.perform(.previous) }
-            PrimaryButton(title: "Next", icon: "play.fill", height: Signal.controlSM) { live.perform(.next) }
+            PrimaryButton(title: "Next", icon: "play.fill", height: Signal.controlSM) { live.pressNext() }
                 // Says that announcement loops are stepped over, which surprised a tester.
                 .help("Next slide (Space)")
                 .accessibilityLabel("Next slide")
             transportButton("forward.end.fill", "Next item") { live.perform(.nextItem) }
             Hairline(vertical: true).frame(height: 16).padding(.horizontal, 8)
-            ClearBar(labels: clearWords)
+            ClearBar(labels: fit.clearWords)
+            if ui.mode == .operate {
+                BackButton(words: fit.words).padding(.leading, 8)
+                VerseBox(width: fit.words ? 200 : 110).showGate(.fireSlides, compact: true).padding(.leading, 8)
+            }
         }
     }
 
@@ -312,22 +334,7 @@ struct Monitors: View {
                 }
             }
             monitor(title: "Next", detail: nextDetail, isProgram: false) {
-                switch live.upNext {
-                case .slide(let cue)?:
-                    if let ps = live.playSlide(cue), let p = store.presentation(cue.presentationID) {
-                        CanvasFit(transparent: true) { SlideCanvas(slide: ps.slide, theme: store.theme(for: p)) }
-                    } else {
-                        Brand.well
-                    }
-                case .media(let m, _)?:
-                    if MediaThumb.shows(m.kind) {
-                        CanvasFit(transparent: true) { SlideMediaStill(media: m).environment(\.isThumbnail, true) }
-                    } else {
-                        Brand.well.overlay(Image(systemName: "waveform").font(.system(size: 28)).foregroundStyle(Signal.inkSubtle))
-                    }
-                case nil:
-                    Brand.well
-                }
+                NextPicture(next: live.nextPress)
             }
         }
     }
@@ -335,11 +342,11 @@ struct Monitors: View {
     private var onAir: Bool { live.slide != nil || live.media != nil || live.announcement != nil || live.audio != nil }
 
     private var nextDetail: String {
-        switch live.upNext {
+        switch live.nextPress {
         case .slide(let cue)?:
-            guard let ps = live.playSlide(cue) else { return "Nothing next" }
+            guard let ps = live.comingSlide(cue) else { return "Nothing next" }
             return "\(ps.group.name) · \(ps.index + 1)"
-        case .media(let m, _)?: return m.name
+        case .media(let m, let at)?: return live.name(m, at: at)
         case nil: return "Nothing next"
         }
     }
@@ -488,7 +495,7 @@ struct ServiceStrip: View {
         case .media(let m):
             HStack(spacing: 6) {
                 Image(systemName: m.kind == .audio ? "waveform" : "film").font(.system(size: 10)).foregroundStyle(Signal.inkSubtle)
-                Text(m.name).font(Signal.sans(12)).lineLimit(1)
+                Text(store.itemName(item)).font(Signal.sans(12)).lineLimit(1)
             }
             .foregroundStyle(live.itemOnAir(i, in: pl) ? Signal.ink : Signal.inkMuted)
             .padding(.horizontal, 10).frame(height: 26)
@@ -595,7 +602,7 @@ struct ServiceTimeline: View {
             .help("Placeholder")
         case .media(let m):
             VStack(alignment: .leading, spacing: 4) {
-                Text(m.name).font(Brand.font(11, .semibold)).lineLimit(1)
+                Text(store.itemName(item)).font(Brand.font(11, .semibold)).lineLimit(1)
                 RoundedRectangle(cornerRadius: 3).fill(Brand.raised).frame(height: 22)
                     .overlay(Image(systemName: m.kind == .audio ? "waveform" : "film").font(.system(size: 10)).foregroundStyle(Brand.dim))
             }
@@ -669,7 +676,7 @@ struct ClearBar: View {
         var title: String, icon: String, key: String?, action: Action, on: Bool
     }
 
-    private var items: [Item] { Self.shown(all, extras: UIState.shared.showExtras) }
+    private var items: [Item] { Self.shown(all, extras: UIState.shared.showExtras && WhatWeUse.on(.messages)) }
 
     /// To logo always. Overlays and Messages only while one is up, unless every button is asked for.
     static func shown(_ items: [Item], extras: Bool) -> [Item] {
@@ -684,7 +691,9 @@ struct ClearBar: View {
         ]
     }
 
-    private var anythingLive: Bool {
+    private var anythingLive: Bool { Self.anythingLive(live) }
+
+    static func anythingLive(_ live: Live) -> Bool {
         live.currentSlide != nil || live.media != nil || live.audio != nil || !live.props.isEmpty || live.message != nil || live.announcement != nil
     }
 
@@ -737,7 +746,7 @@ struct ClearBar: View {
                 .accessibilityLabel(item.title == "To logo" ? "Clear to logo" : "Clear \(item.title.lowercased())")
                 .popover(isPresented: Binding(get: { noLogo && item.action == .clearToLogo }, set: { if !$0 { noLogo = false } }),
                          arrowEdge: .bottom) {
-                    Text("No logo is set, so the screens were cleared to black. Choose a logo in Settings, General.")
+                    Text("No logo is set, so the screens were cleared to black. Choose a logo in Settings, Words and backgrounds.")
                         .font(Signal.sans(12)).frame(width: 260).padding(12)
                 }
                 .help("Clear \(item.title == "To logo" ? "to the logo" : item.title.lowercased())" + (item.key.map { " (\($0))" } ?? ""))
@@ -812,11 +821,16 @@ enum SidebarWidth {
         return (left, right)
     }
 
-    static var sidebar: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "sidebarWidth") as? Double ?? Double(opening)) }
-    static var inspector: CGFloat { CGFloat(UserDefaults.standard.object(forKey: "inspectorWidth") as? Double ?? Double(inspectorDefault)) }
+    /// Edit's columns hold other things than Show's, so each keeps its own widths.
+    private static var keys: (left: String, right: String) {
+        UIState.shared.simpleEditing ? ("editListWidth", "editColumnWidth") : ("sidebarWidth", "inspectorWidth")
+    }
+    static var sidebar: CGFloat { CGFloat(UserDefaults.standard.object(forKey: keys.left) as? Double ?? (UIState.shared.simpleEditing ? 330 : Double(opening))) }
+    static var inspector: CGFloat { CGFloat(UserDefaults.standard.object(forKey: keys.right) as? Double ?? (UIState.shared.simpleEditing ? 372 : Double(inspectorDefault))) }
 
     /// A change of mode lays the columns out again, and may build them again. What that does to their widths
     /// is not a drag, so it is not saved; the columns are put back where they were dragged.
+    static var settling: Bool { Date() < quietUntil }
     static func modeChanged() {
         quietUntil = Date().addingTimeInterval(0.8)
         openNarrow(after: 0.05)
@@ -845,8 +859,8 @@ enum SidebarWidth {
             let left = Double(s.arrangedSubviews[0].frame.width), right = Double(s.arrangedSubviews[2].frame.width)
             MainActor.assumeIsolated {
                 guard Date() > quietUntil, s === mainSplit() else { return }
-                UserDefaults.standard.set(left, forKey: "sidebarWidth")
-                UserDefaults.standard.set(right, forKey: "inspectorWidth")
+                UserDefaults.standard.set(left, forKey: keys.left)
+                UserDefaults.standard.set(right, forKey: keys.right)
             }
         }
     }

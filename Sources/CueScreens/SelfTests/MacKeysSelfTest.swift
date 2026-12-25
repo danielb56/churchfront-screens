@@ -65,6 +65,7 @@ enum MacKeysSelfTest {
             let window = NSApp.windows.first { $0.title == "Churchfront Screens" }
             if let p = store.presentations.first(where: { $0.groups.contains { $0.slides.count >= 2 } }), let window {
                 ui.editing = false
+                ui.mode = .program
                 ui.presentationID = p.id
                 let g = p.groups.first { $0.slides.count >= 2 }!
                 let count = p.groups.flatMap(\.slides).count
@@ -76,6 +77,12 @@ enum MacKeysSelfTest {
                 store.undo()
                 check("undo brings slide back", store.presentation(p.id)?.groups.flatMap(\.slides).count == count)
                 await settle()
+                // In Show a click both picks a slide and puts it up, so the key leaves the song alone.
+                ui.mode = .operate; ui.presentationID = p.id; ui.selectedSlideID = g.slides[0].id
+                _ = KeyControl.shared.slideCommand("delete", in: window)
+                check("delete does nothing in Show", store.presentation(p.id)?.groups.flatMap(\.slides).count == count)
+                check("the delete question tells of undo", p.ordered().first.map { SlideGrid.deleteWords($0, in: p).contains("Undo") && !SlideGrid.deleteWords($0, in: p).contains("on the screens") } == true)
+                ui.mode = .program; ui.presentationID = p.id
                 ui.selectedSlideID = g.slides[0].id
                 _ = KeyControl.shared.slideCommand("x", in: window)
                 check("cut removes", store.presentation(p.id)?.groups.flatMap(\.slides).count == count - 1)

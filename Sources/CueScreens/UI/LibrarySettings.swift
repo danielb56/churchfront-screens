@@ -1,14 +1,16 @@
 import SwiftUI
 import AppKit
 
-/// Settings, Library and Backups: where the library is, its automatic backups (slides and
-/// settings only, never media), and media that's missing or kept somewhere temporary.
+/// Settings, Library and backups: its automatic backups (slides and settings only, never media), media that's missing or
+/// kept somewhere temporary, and under More where the library is.
 struct LibrarySettings: View {
     @State private var backups = Backups.shared
     @State private var restoring: Backups.Entry?
     @State private var missing: [MediaCheck.Item] = []
     @State private var temporary: [MediaCheck.Item] = []
     @State private var note: String?
+    @State private var earlier = false
+    @State private var more = false
     var store = Store.shared
 
     private static let when: DateFormatter = {
@@ -17,71 +19,85 @@ struct LibrarySettings: View {
 
     var body: some View {
         Form {
-            Section("Library") {
-                LabeledContent("Folder") {
-                    Button(store.root.path) { NSWorkspace.shared.activateFileViewerSelecting([store.root]) }.buttonStyle(.link)
-                }
+            Section {
                 if Store.openedWithoutSaving {
                     Label("Opened without saving: another Mac had this library open. Changes here aren't saved.", systemImage: "lock")
                         .foregroundStyle(Signal.warning)
                 }
-                HStack {
-                    Button("Move Library…") { moveLibrary() }
-                    Button("Open Another Library…") { openLibrary() }
-                    if LibraryLocation.isCustom { Button("Use \(LibraryLocation.defaultName)") { switchTo(nil, why: "use the library in \(LibraryLocation.defaultName)") } }
-                }
-                Text("Slides and settings live here. Pictures, videos and sounds stay where they are (your media folders) and are linked, so the library stays small. A library in a OneDrive or Dropbox folder is copied off this Mac too; open it on one Mac at a time (Churchfront Screens warns if another has it open).")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-
-            Section {
                 LabeledContent("Last backup") {
                     Text(backups.entries.first.map { Self.when.string(from: $0.date) } ?? "None yet")
                 }
                 HStack {
-                    Button("Back up now") { backups.backUp(note: "by hand"); note = "Backed up." }
+                    Button("Back up now") {
+                        note = backups.backUp(note: "by hand") != nil ? "Backed up." : Store.readOnly ? "Not backed up: this library is open without saving." : "Not backed up."
+                    }
                     Button("Show backups in Finder") {
                         try? FileManager.default.createDirectory(at: backups.folder, withIntermediateDirectories: true)
                         NSWorkspace.shared.activateFileViewerSelecting([backups.folder])
                     }.buttonStyle(.link)
                 }
-                if let e = backups.lastError { Text(e).font(.caption).foregroundStyle(Signal.warning) }
-                ForEach(backups.entries.prefix(10)) { e in
-                    HStack {
-                        Text(Self.when.string(from: e.date))
-                        Text("\(e.presentations) presentations" + (e.note.isEmpty || e.note == "daily" ? "" : ", \(e.note)"))
-                            .font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Restore…") { restoring = e }
+                if let e = backups.lastError { Text(e).font(Signal.sans(12)).foregroundStyle(Signal.warning) }
+                if !backups.entries.isEmpty {
+                    MoreRow(title: "Earlier copies", open: $earlier)
+                    if earlier {
+                        ForEach(backups.entries.prefix(10)) { e in
+                            HStack {
+                                Text(Self.when.string(from: e.date))
+                                Text("\(e.presentations) presentations" + (e.note.isEmpty || e.note == "daily" ? "" : ", \(e.note)"))
+                                    .font(Signal.sans(12)).foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Restore…") { restoring = e }
+                            }
+                        }
+                        if backups.entries.count > 10 { Text("\(backups.entries.count - 10) older in Finder.").font(Signal.sans(12)).foregroundStyle(.secondary) }
                     }
                 }
-                if backups.entries.count > 10 { Text("\(backups.entries.count - 10) older in Finder.").font(.caption).foregroundStyle(.secondary) }
                 Text("Every day Churchfront Screens saves a copy of your slides and settings (not media), keeping the last \(Backups.keep). Restoring makes a backup of now first, and Edit > Undo takes it back. Screens keep their outputs.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(Signal.sans(12)).foregroundStyle(.secondary)
             } header: { Text("Backups") }
 
             Section {
                 if missing.isEmpty {
-                    Label("Every media file is where the library expects it.", systemImage: "checkmark.circle").foregroundStyle(Signal.success)
+                    Label("Every picture, video and sound is where it should be.", systemImage: "checkmark.circle").foregroundStyle(Signal.success)
                 } else {
                     ForEach(missing) { m in row(m, missing: true) }
                 }
                 if !temporary.isEmpty {
-                    Text("In Downloads or on the Desktop, where they're easy to clean up by mistake:").font(.caption).foregroundStyle(.secondary)
+                    Text("In Downloads or on the Desktop, where they're easy to clean up by mistake:").font(Signal.sans(12)).foregroundStyle(.secondary)
                     ForEach(temporary) { m in row(m, missing: false) }
                 }
                 HStack {
                     Button("Check again") { check() }
-                    if let n = note { Text(n).font(.caption).foregroundStyle(.secondary) }
+                    if let n = note { Text(n).font(Signal.sans(12)).foregroundStyle(.secondary) }
                 }
-            } header: { Text("Media" + (missing.isEmpty ? "" : ": \(missing.count) missing")) }
+            } header: { Text("Pictures, videos and sounds" + (missing.isEmpty ? "" : ": \(missing.count) missing")) }
+
+            Section { MoreRow(open: $more) }
+            if more {
+                Section("Library") {
+                    LabeledContent("Folder") {
+                        Button(store.root.path) { NSWorkspace.shared.activateFileViewerSelecting([store.root]) }.buttonStyle(.link)
+                    }
+                    HStack {
+                        Button("Move Library…") { moveLibrary() }
+                        Button("Open Another Library…") { openLibrary() }
+                        if LibraryLocation.isCustom { Button("Use \(LibraryLocation.defaultName)") { switchTo(nil, why: "use the library in \(LibraryLocation.defaultName)") } }
+                    }
+                    Text("Slides and settings live here. Pictures, videos and sounds stay where they are (your media folders) and are linked, so the library stays small. A library in a OneDrive or Dropbox folder is copied off this Mac too; open it on one Mac at a time (Churchfront Screens warns if another has it open).")
+                        .font(Signal.sans(12)).foregroundStyle(.secondary)
+                }
+                AboutSettings()
+            }
         }
         .formStyle(.grouped)
         .onAppear { backups.refresh(); check() }
         .confirmationDialog("Restore the backup from \(restoring.map { Self.when.string(from: $0.date) } ?? "")?",
                             isPresented: Binding(get: { restoring != nil }, set: { if !$0 { restoring = nil } }), presenting: restoring) { e in
             Button("Restore") {
-                do { try backups.restore(e); note = "Restored. Edit > Undo takes it back." } catch { note = "Couldn't read that backup: \(error.localizedDescription)" }
+                do {
+                    let lost = try backups.restore(e)
+                    note = (lost == 0 ? "Restored." : "Restored, but \(lost) of its presentations couldn't be read and \(lost == 1 ? "is" : "are") left out.") + " Edit > Undo takes it back."
+                } catch { note = "Nothing was restored: \(error.localizedDescription)" }
                 check()
             }
         } message: { e in
@@ -97,7 +113,7 @@ struct LibrarySettings: View {
                 Text((m.path as NSString).lastPathComponent).lineLimit(1)
                 Text("Used by " + m.usedBy.prefix(3).joined(separator: ", ") + (m.usedBy.count > 3 ? " and \(m.usedBy.count - 3) more" : "")
                      + " · " + (m.path as NSString).deletingLastPathComponent)
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .font(Signal.sans(12)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer()
             if missing {

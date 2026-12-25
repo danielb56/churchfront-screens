@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "churchfront-screens",
   "display_name": "Churchfront Screens",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Build Sunday and run the screens in Churchfront Screens by talking to Claude: songs, sermon slides, the service order, looks and live control.",
   "long_description": "Churchfront Screens must be installed on this Mac. Claude reaches it through a private connection on this computer only; the connector itself sends nothing to other computers. Deleting, starting a stream, and anything that would make a macro or slide send to another device or web address ask for confirmation in Churchfront Screens first. Churchfront Screens is an independent Churchfront project, not affiliated with or endorsed by Renewed Vision; ProPresenter is a trademark of Renewed Vision, LLC.",
   "author": {
@@ -47,6 +47,14 @@
     {
       "name": "follow_speaker",
       "description": "Set how close OBS frames the speaker beside live notes, and how quickly it moves"
+    },
+    {
+      "name": "ready_check",
+      "description": "What is ready for a service, and what to fix first"
+    },
+    {
+      "name": "start_next_week",
+      "description": "Carry a weekly service on to its next date, keeping last time's in Past services"
     },
     {
       "name": "search_library",
@@ -121,7 +129,7 @@
       "description": "Read sermon notes and scripts on this Mac: Pages, Word, PDF, text, or Google Docs"
     }
   ],
-  "tools_generated": false,
+  "tools_generated": true,
   "compatibility": {
     "claude_desktop": ">=0.10.0",
     "platforms": [

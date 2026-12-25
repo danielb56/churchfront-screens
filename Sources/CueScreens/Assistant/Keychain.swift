@@ -31,6 +31,18 @@ enum Keychain {
         return s
     }
 
+    /// Whether something is saved under this name, without reading it: reading can bring up a question from the Mac.
+    static func has(_ account: String) -> Bool {
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        return SecItemCopyMatching(q as CFDictionary, nil) == errSecSuccess
+    }
+
     static func set(_ account: String, _ value: String) {
         let base: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,

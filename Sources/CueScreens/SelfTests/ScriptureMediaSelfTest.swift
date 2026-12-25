@@ -255,6 +255,12 @@ extension BugfixSelfTest {
         live.perform(.clearAll, source: "test"); playing()
         live.perform(.playMedia(MediaRef(path: "/tmp/one-at-a-time-missing.mp3", kind: .audio)), source: "test")
         check("sound.missing", live.audio == nil)
+        // Nor does a music playlist whose files are all gone go round for ever.
+        let lost = AudioPlaylist(name: "Reading check lost", tracks: [sound, MediaRef(path: "/tmp/one-at-a-time-gone.mp3", kind: .audio)])
+        store.editShow { $0.audioPlaylists.append(lost) }
+        live.perform(.playAudioPlaylist(lost.id), source: "test")
+        check("sound.playlistMissing", live.audio == nil && AudioDeck.shared.playing == nil && AudioDeck.shared.playlistID == nil)
+        store.editShow { $0.audioPlaylists.removeAll { $0.id == lost.id } }
 
         // Slides and announcements take each other's place.
         live.perform(.triggerSlide(presentation: notice.id, index: 0), source: "test")
@@ -297,6 +303,47 @@ extension BugfixSelfTest {
         }
         live.perform(.next, source: "test")
         check("walk.followsReorder", live.media?.path == picture.path)
+
+        // The same film cleared and put on again at once is a new showing, and one cleared again doesn't run on unseen.
+        live.perform(.clearAll, source: "test"); live.perform(.playMedia(film), source: "test")
+        let firstShowing = live.media?.id
+        live.run([.clearAll, .playMedia(film)])
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        check("video.againIsNew", live.media?.path == film.path && live.media?.id != firstShowing)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        live.perform(.clearAll, source: "test"); live.perform(.playMedia(film), source: "test"); live.perform(.clearAll, source: "test")
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        check("video.noneRunsOn", MediaDeck.shared.slots.allSatisfy { $0.media == nil })
+        // A video resting on its last picture starts over when it is played again.
+        let once = MediaRef(path: file.path, kind: .video, loop: false)
+        live.perform(.playMedia(once), source: "test")
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        check("video.held", live.media?.path == once.path && MediaDeck.shared.heldAtEnd)
+        live.perform(.playMedia(once), source: "test")
+        check("video.playsAgain", live.media?.path == once.path && !MediaDeck.shared.heldAtEnd && live.player.rate > 0)
+        // Looping, then played as one that stops: it stops.
+        live.perform(.playMedia(film), source: "test"); live.perform(.playMedia(once), source: "test")
+        check("video.newEnding", live.media?.endBehavior == .hold)
+        live.perform(.clearAll, source: "test")
+        // A slide's own transition holds when the slide also does something.
+        var quick = Slide.text("la la"); quick.transition = .cut; quick.actions = [.hideStageMessage]
+        let cutting = made("cutting", .song, [quick], theme: blue.id)
+        live.perform(.triggerSlide(presentation: cutting.id, index: 0), source: "test")
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        check("reading.ownTransitionHolds", live.slideTransitionNow == .cut)
+        live.perform(.clearAll, source: "test"); store.delete(cutting.id)
+        // A video cut in on a player that was fading another out keeps its sound.
+        live.perform(.clearAll, source: "test")
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        live.playMedia(film, transition: .cut)
+        live.playMedia(MediaRef(path: binFile.path, kind: .video), transition: Transition(kind: .dissolve, duration: 0.8))
+        live.playMedia(film, transition: .cut)
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        check("video.cutKeepsSound", MediaDeck.shared.gain == 0 || live.player.volume > 0)
+        live.perform(.clearAll, source: "test")
+        live.perform(.playMedia(MediaRef(path: "/tmp/one-at-a-time-none.mov", kind: .video)), source: "test")
+        check("video.missingSaid", live.activity.last?.contains("Couldn't play one-at-a-time-none.mov") == true)
+        live.perform(.clearAll, source: "test")
 
         // Put the library back as it was.
         comp.stop()

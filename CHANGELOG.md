@@ -6,17 +6,83 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 ## Unreleased
 
 ### Added
-- Add Notes for OBS, in Screen Setup, sends the live notes slide over NDI as a panel down the left of the picture, for
+- A whole list of verses can be pasted into the Bible box in Edit: a reading on each line, each with its own translation
+  beside it (Psalm 103:8 NKJV). It shows what every line was read as before anything is added, says what is wrong with one
+  it can't read, and adds the rest in one press, in order, an item each. One Undo takes them all out. A line it couldn't
+  read stays in the box to be put right.
+- Songs are found by name first, then by their words. The best match is at the top, the line that matched shows under the
+  name, and capitals, accents and punctuation don't matter. Claude's search_library answers in the same order.
+- Leaving a slide with words not saved yet always asks, in Show as well as in Edit: Save, Discard Changes or Keep
+  Editing. Opening another song, changing the service, closing the editor and quitting all ask. In Show, words typed
+  into a slide used to go without a word when another song was opened.
+- Pictures, videos and sounds can be used straight from Google Drive, Dropbox, OneDrive or iCloud. Ready says when one the
+  service needs is still only online, with a Download button, and when such a folder is signed out. The open service's are
+  brought down ahead by themselves.
+- Show has a box to put up a verse: type it in a hurry (jn 3 16, 1 cor 13 4 7), read it as it will appear, and press
+  Return. Command-B goes to it. The service's place is kept: Next carries on from where it was up to. The box can add the
+  verse to the service instead, after its last reading. Spaces in place of the colon now work wherever a verse is typed.
+  A version can be typed with it (john 5:6 AMP) and is used for that verse only, so the one that is picked stays. Its
+  first letters are enough once they fit one version. The bible command, from Claude or a remote, takes one too.
+- Back, beside To logo, puts back what was on before, at the slide it was up to and with its background, and pressed
+  again goes the other way. After Clear all it puts back what was cleared. It is there only when there is something to go
+  back to.
+- A picture of what Next puts up, in the column beside the slides. NEXT, Space and the picture always agree. A song left
+  open from before the live one went up no longer takes Next; one opened after it does.
+- The slides in the middle follow a picture or video that goes on, as they follow a slide, and a jump to the far end of a
+  long service always ends with the live slide in view, whatever size the window has been.
+- When the room's display is gone, the live slide says NOT SEEN in amber, not ON AIR, and one notice says what to check. A
+  video says what happens when it ends. A live note or verse too long for the stream has a button that splits it.
+- Ready check, in the bar in Show: green when a service can start, amber with how many things to fix. It looks at the
+  screens, whether today's service is open, empty slots, missing files, a graphic dated for another day, what goes to OBS,
+  notes and verses too long for the stream, the speaker follower and the sound output. Each has a button that puts it
+  right or goes to it. It changes nothing by itself. It is also in the menus, with a way to
+  see which display is which and a test sound.
+- Edit is simpler: the service on the left, what was picked in the middle, and songs, pictures and videos, Bible passages
+  and notes to add on the right, or with the + beside each heading. A slide's words are typed straight into its box and
+  save by themselves, and a song that is on the screens doesn't change until Save is pressed.
+- A picture or video has a page of its own in Edit: its name in the list, what a video does when it ends, its sound, and
+  swapping it for another in one press. The list says which videos loop and which play once.
+- Undo says in words what it will take back, one spell of typing is one step, and files dropped or chosen in the Open
+  window can be undone.
+- NEXT carries on from the right place after a verse, a picture or a video from outside the service comes and goes, and
+  Undo no longer sometimes does nothing after a call from Claude that changed nothing.
+- Settings is six pages: Screens, Words and backgrounds, Sound, Library and backups, Claude, and What we use. What is
+  rarely needed is under More on each.
+- Its Screens page shows everything that leaves this Mac with its live picture, says whether each one is working, and
+  warns when the words are going to a tablet or to a display that isn't connected, with one button to move them. A
+  service's own verses and notes can be checked there for ones that are too long.
+- Turning off or deleting a screen asks first, and Undo brings it back as it was, with a notice where the screens are
+  listed that says which one and has an Undo button. Undo used to leave a screen off, and gave a deleted one back with
+  nowhere to go. Undoing any other change still never touches a screen, and Command-1 still hides every screen at once
+  without asking. When every screen is off, Show says so instead of calling them hidden.
+- Each screen in Settings has a switch. Turned off, it moves to a Turned off list at the bottom that is always open, and its
+  switch there puts it back as it was. It used to be folded away, and turning one off was under More. Turn it on, in Show
+  and in Ready, turns the room's screen on instead of opening a window to find it in.
+- What we use: switch off the parts a church doesn't need, and they go from every window, menu and key. Nothing is
+  deleted, anything running stays until it is stopped and says so, and after updating whatever the library already uses
+  stays on.
+- Claude, through the connector (0.2.4), can check what is ready (ready_check), start next week's service
+  (start_next_week), and go back to what was on (live: back to last). A verse it puts up sits beside the service, which
+  keeps its place, and get_now says what NEXT and Back put up and whether the room can see what is live.
+- Start next week: keeps a service as it is, dated, in a Past services folder, and carries the same service on to its next
+  date with the kinds of thing you tick (headings, pictures and videos, and other slides to begin with). The service keeps
+  its name and its place in the list, one Undo takes it back, and nothing changes while any of it is on the screens.
+- Add Notes for OBS, on the Screens page, sends the live notes slide over NDI as a panel down the left of the picture, for
   OBS to put beside a camera. It has the slide's heading, its points as large as fits, and each point's opening phrase in
-  gold. A verse that goes live shows in the same panel. Notes still never reach the Scripture Wave bar. Screen Setup lists
+  gold. A verse that goes live shows in the same panel. Notes still never reach the Scripture Wave bar. The Screens page lists
   the services' notes that are too long to read on a phone, and splits them between points.
 - While a Notes screen is going out, the app says on this Mac when notes go live and when they come down
-  (org.hshw.stream-notes, yes or no and nothing else), so a camera follower running beside OBS can bring up the notes
+  (org.hshw.stream-notes, yes or no and how to frame the speaker, never words or pictures), so a camera follower running beside OBS can bring up the notes
   layout and frame the speaker at once. Verses, songs and titles of a few words don't count as notes.
 - Follow, a drawer beside Macros in Show mode and a tab in the tools, for a library with a Notes screen. It sets how
   OBS frames the speaker beside live notes: wide, full body, torso up or face, a zoom on top of it, and how quickly
   the picture moves. It says whether the follower beside OBS is running and following, and when the camera is enlarged
-  enough to look soft. The settings are kept on this Mac. The camera stays in OBS and never comes into the app.
+  enough to look soft. The settings are kept on this Mac. The camera stays in OBS.
+- Stop following, on the Follow drawer's own bar (Option-Command-F), puts the camera beside the notes straight back to
+  its plain picture, not zoomed and not moving, and Follow again goes back to the speaker. The notes stay up. It is on
+  again each time the app opens, and Ready check says when it is stopped. Claude can do both (follow_speaker).
+- Who to follow can be chosen: the Follow drawer shows a still from the camera with a box around each person, and a click
+  picks one. Automatic goes back to finding the speaker by itself. The still is only asked for while choosing.
 - Claude, through the connector (0.2.3), can use what is new: follow_speaker sets the shot, zoom and speed, check_notes
   finds and splits notes too long for the stream, and edit_playlist moves a whole section or folds it. It is told that one
   thing is on at a time and how the Scripture Wave and Notes screens reach OBS.
@@ -54,10 +120,24 @@ All notable changes to Churchfront Screens are recorded here. The format follows
   around it. A click on it plays the item. A video's still frame is read off the main thread.
 
 ### Changed
+- In Edit, what is added goes right under the item that is picked, and what is added next goes under that. It used to go
+  to the end of the section, to be found and dragged up. The + beside a heading still adds to the end of its section, and
+  Add to the end to the end of the service.
+- Left out of the menus unless every button or every editing tool is on: Customise Show Mode, Program and Next, Service and
+  Media Browser. The two switches for those are only in Settings > What we use > More. File > Bible is gone: verses are
+  added in Edit or put up from Show, and a translation is added in Settings > Words and backgrounds.
+- The fades aren't under the slides in Show, where they were easy to change by accident. They are as they were set, and in
+  Settings > Words and backgrounds, with one screen's own fades beside them.
+- There is one Screens page, in Settings. The Screen Setup window and the All screen settings page are gone, and what only
+  they had (adding a screen, swapping two displays of the same model) is on it. Canvases and Blackmagic outputs have a
+  page of their own when Video walls and capture cards is on in What we use. Every button that opened the old window opens
+  this page.
+- Setup is no longer a mode beside Show, Edit and Stream. It was the same six pages as Settings, so the settings button and
+  Command-comma are the one way in. The setup command and the connector's screen_setup window open Settings.
 - Show mode shows only what runs a service. The toolbar keeps Next, the item arrows, Clear all, To logo, the clock and
   Settings. Overlays and Messages appear there only while one is up. The switch for the cue lists, each song's settings
-  button and the pane buttons are gone, and Edit shows on the song that is live. "Show every button in Show mode", in the
-  View menu and General settings, brings it all back (preference show_extras). Nothing was taken out of the View menu.
+  button and the pane buttons are gone, and Edit shows on the song that is live. "Show every button in Show mode", in
+  Settings > What we use > More, brings it all back (preference show_extras).
 - The pictures beside the slides in Show mode are of the screens that are working. A display shows while it is connected.
   A feed for OBS joins it only while something is on it: the Scripture Wave for a verse, Notes for notes. Two pictures
   are drawn small enough to be seen whole. A display that is unplugged is said in words, with a button to choose another,
@@ -99,6 +179,60 @@ All notable changes to Churchfront Screens are recorded here. The format follows
   themselves are stored as they were. A lower third keeps the reference with the verse.
 
 ### Fixed
+- Quitting with a panel open (Import, Bible, a question) works. Command-Q and Quit in the Dock used to do nothing, with
+  no word why. The question before quitting now says that the open panel will be lost.
+- The operator window's red close button asks before the window goes, and Cancel leaves everything as it was. Cancel used
+  to bring the same question back for ever, with the window already closed.
+- Going over everything in this update turned up faults in it, put right here:
+  - NEXT. After Clear all it carries on from where the service was, where it used to start the service again. It never
+    puts up a song that was only looked at in Edit, one taken out of the service, or one whose slides are all hidden. An
+    item taken out while it is on leaves its place, so Next goes on from there. A song opened in the window starts with
+    the first slide of its own arrangement, and Back returns to a music playlist and to an announcement's background.
+  - Typing. Words waiting for Save stay with their slide when it is copied, duplicated, dragged or dropped on, when a
+    slide beside it is added or taken away, and when Claude is asked to change it, which it now refuses. A library that
+    can't be saved is tried again every 30 seconds, and Setup and Quit say so.
+  - A song that is in a service twice and corrected while its second copy is live: the screens go over to the corrected one
+    on Save. They used to keep the old words while the page said Saved.
+  - A reading the church has changed is never made over by asking for the same verses again. The verse box shows the
+    church's own words when it has them, reads "jn 3:16, 18" and a full stop at the end, and refuses a range typed
+    backwards instead of dropping half of it.
+  - What the screens are doing. A display held back because this window is on it, a screen left in a window, and a room's
+    screen that is turned off are no longer called working. An unplugged second monitor's picture no longer goes over the
+    operator's own display. Plugging in a display no longer shows the desktop in the room for a moment.
+  - In Show the Delete and Cut keys no longer take the slide out of the song. A click there both picks a slide and puts it
+    up, so the key took words off the screens and out of the library. The slide's own menu still deletes it, asks
+    first, and says that Undo puts it back.
+  - Turning a screen's output to nothing, turning it off with its switch, or taking away its last part asks first, as the
+    other ways of turning one off do. Undo and Redo keep the order things were done in when Claude changes something between.
+  - Two quick presses of a + are two steps for Undo. Several files dropped on an empty slot all go in, are kept in the
+    media list, and can be undone. A file the app can't show is named instead of being passed over.
+  - A picture or video saved again under the same name by another app is read again when this app comes to the front, and a
+    graphic Claude makes again shows at once. It used to need the app reopened.
+  - Notes for the stream. A numbered list keeps its title, a heading can be a question, bullets set as a list show, and
+    splitting a slide keeps the look of each word and doesn't play its sound again. A verse's slide reused for other words
+    in a message isn't sent as that verse. Undoing a split while a later piece is live stays on the same words.
+  - Ready check. An empty service and a room's screen in a window count as things to fix, a file on a hidden slide doesn't,
+    and with the outputs off it no longer blames the speaker follower. Opening another service while it works no longer
+    holds the window.
+  - A video that rests on its last picture plays again when it is pressed. The same video cleared and put on again at
+    once no longer goes black in the room, and one cleared, played and cleared again no longer runs on unseen. A music
+    playlist whose files are all missing stops, where it froze the app.
+  - A box still being typed in when its screen, look, theme or macro is deleted writes to nothing. It could crash the app
+    or change the next one in the list.
+  - Setup. A MIDI message set to go to every port no longer crashes its page. The test picture never goes to a feed for
+    OBS, and neither it nor the numbers on the displays can cover something that is live. The name of a feed is taken when
+    Return is pressed; each letter used to close the feed and open another. Two screens can't send under one name.
+  - Moving the library takes its Bibles, and a copy that fails part way is cleared up. A restore says how many
+    presentations it couldn't read, and stops if it can't back up what is there first.
+  - What we use. Another library opened on this Mac keeps the parts it uses, sounds in the media list can always be found, a
+    song with an order of its own can always have it changed, and Claude's page stays while it may act without asking.
+  - Start next week leaves Past services alone, wants a later date, and goes by the day in a service's name. The service in
+    use is never the copy just kept, on the day itself either.
+  - Streaming from the app: the app no longer quits when the streaming program stops by itself, and quitting while
+    recording leaves a file that opens.
+- Claude can't delete something that is on the screens, and deleting anything asks first. It keeps the names and settings
+  of a service's items when it puts them in another order, can add after a picture or video that is on, is told
+  today's date by this Mac's clock, and says when a group, theme, date or service doesn't exist instead of leaving it out.
 - Claude no longer opens the app by starting up or beginning a new chat. The connector (0.2.3) lists its tools from
   the open app, the copy saved last time, or a copy packaged with it; only using a tool opens the app.
 - A slide leaving a display for a picture or video fades out whole. Its background used to vanish at once, a flash of

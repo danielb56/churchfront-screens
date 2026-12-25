@@ -1,6 +1,6 @@
 // Development self-tests: compiled into debug builds only, never into a release.
 #if DEBUG
-import Foundation
+import AppKit
 
 /// Checks the Notes feed (`StreamNotes`) and Claude's make_notes tool. All words here are made up for the test.
 /// Part of the main regression suite (`BugfixSelfTest`).
@@ -20,6 +20,10 @@ extension BugfixSelfTest {
               && StreamNotes.parts("A Title\nWords here.").heading == ["A Title"]
               && StreamNotes.parts("• one\n• two").heading.isEmpty && StreamNotes.parts("Only a title").heading.isEmpty
               && StreamNotes.parts("A sentence first.\nThen more.").heading.isEmpty)
+        let list = StreamNotes.parts("Three truths\n1. God is good\n2. God is near")
+        check("notes.numberedList", list.heading == ["Three truths"] && list.lines == ["1. God is good", "2. God is near"]
+              && StreamNotes.parts("1. God is good\n2. God is near").heading.isEmpty)
+        check("notes.questionHeading", StreamNotes.parts("Who is Jesus?\n\n• one\n\n• two").heading == ["Who is Jesus?"])
 
         // Splitting keeps every word, keeps the heading, and leaves each slide readable.
         let points = (1...11).map { "• Point \($0). " + Array(repeating: "test words", count: 9).joined(separator: " ") + " end\($0)." }
@@ -29,11 +33,17 @@ extension BugfixSelfTest {
         let one = "• Single. " + (1...260).map { "word\($0)" + ($0 % 12 == 0 ? "," : "") }.joined(separator: " "), cut = StreamNotes.split(one)
         check("notes.splitPoint", cut.count > 1 && cut.allSatisfy { $0.hasPrefix("• ") } && cut.map { $0.dropFirst(2) }.joined(separator: " ") == one.dropFirst(2))
         check("notes.splitShort", StreamNotes.split("A Title\n\n• one\n\n• two") == ["A Title\n\n• one\n\n• two"])
+        var cued = Slide.text(long); cued.audio = MediaRef(path: "/none.mp3", kind: .audio)
+        let cuedP = Presentation(name: "Notes Test Cue", kind: .message, groups: [SlideGroup(name: "Notes", color: .white, slides: [cued])])
+        let cuedMade = StreamNotes.splitting(slide: cued.id, in: cuedP)?.groups[0].slides ?? []
+        check("notes.splitSoundOnce", cuedMade.count > 1 && cuedMade[0].audio != nil && cuedMade.dropFirst().allSatisfy { $0.audio == nil })
 
         var p = Presentation(name: "Notes Test", kind: .message, groups: [SlideGroup(name: "Notes", color: .white, slides: [.text("A Title\n\n• First. It is short."), .text(long), .text("")])])
         func shown(_ s: Slide) -> (StreamNotes.Page, Int)? { if case .show(let page, let size) = StreamNotes.state(of: s, in: p) { return (page, size) }; return nil }
         let short = shown(p.groups[0].slides[0])
         check("notes.page", short?.0 == StreamNotes.Page(heading: "A Title", points: [Point(bullet: true, key: "First.", words: "It is short.")]) && short?.1 == StreamNotes.largest)
+        var ticked = Slide.text("one thing\nanother thing"); ticked.elements[0].style = TextStyle(); ticked.elements[0].style?.list = .bullet
+        check("notes.listStyle", StreamNotes.page(of: ticked, in: p).page?.points.map(\.bullet) == [true, true])
         check("notes.noWords", shown(p.groups[0].slides[2]) == nil)
         let found = StreamNotes.check([p])
         check("notes.check", found.total == 2 && found.findings.map(\.id) == [p.groups[0].slides[1].id] && found.findings.first?.splits == true)
@@ -116,7 +126,7 @@ extension BugfixSelfTest {
             check("notes.cueAnswers", heard.map(\.up) == [false])
             await followTab(check, wait: { s, d in await wait(s, until: d) })
             NotesCue.shared.stop(); comp.stop()
-            check("notes.cueTestName", NotesCue.name.hasSuffix(".test"))
+            check("notes.cueTestName", NotesCue.name.contains(".test."))
         }
         DistributedNotificationCenter.default().removeObserver(ear)
 
@@ -144,6 +154,20 @@ extension BugfixSelfTest {
         if let set {
             _ = try? NotesTools.make(["name": "Made Again", "presentation": set.id.uuidString, "slides": [["heading": "A", "points": ["b"]] as [String: Any]]])
             check("notes.toolRedo", store.presentation(set.id)?.name == "Made Again" && store.presentation(set.id)?.groups.count == 1 && store.presentations.count == count)
+            // Not over words the operator hasn't saved.
+            if var typed = store.presentation(set.id), let id = typed.groups.first?.slides.first?.id {
+                typed.groups[0].slides[0].notes = "typed"
+                store.edit(typed, slide: id)
+                let held = store.heldSlides
+                let blocked = (try? NotesTools.make(["name": "x", "presentation": set.id.uuidString, "slides": [["heading": "A", "points": ["b"]] as [String: Any]]])) == nil
+                check("notes.toolKeepsDraft", held != nil && blocked && store.heldSlides == held)
+                store.dropHeldSlides()
+            }
+            // Made again for a service it is already in: still there once.
+            store.editShow { $0.playlists.append(Playlist(name: "Notes Redo Service", items: [PlaylistItem(kind: .presentation(set.id))])) }
+            _ = try? NotesTools.make(["name": "Made Again", "presentation": set.id.uuidString, "playlist": "Notes Redo Service", "slides": [["heading": "A", "points": ["b"]] as [String: Any]]])
+            check("notes.toolRedoOnce", store.show.playlists.first { $0.name == "Notes Redo Service" }?.items.count == 1)
+            store.editShow { $0.playlists.removeAll { $0.name == "Notes Redo Service" } }
             store.delete(set.id)
         }
         check("notes.toolListed", NotesTools.names.allSatisfy { n in AssistantTools.listed.contains { $0["name"] as? String == n } })
@@ -207,9 +231,46 @@ extension BugfixSelfTest {
               && (set?["follower"] as? String)?.hasPrefix("following") == true && set?["note"] != nil)
         let refused = [await ask(["shot": "feet"]), await ask(["shot": "wide", "zoom": 0.7]), await ask(["speed": 2])]
         check("follow.toolRefuses", refused.allSatisfy { $0 == nil } && follow.shot == .full && follow.zoom == 1.2 && follow.speed == 0.75)
-        let plain = await ask(["shot": "standard"]), seen = ConnectorTools.now()["follow"] as? [String: Any]
-        check("follow.toolStandard", plain != nil && follow.isStandard && seen?["shot"] as? String == "wide")
+        let plain = await ask(["shot": "standard"]), shownNow = ConnectorTools.now()["follow"] as? [String: Any]
+        check("follow.toolStandard", plain != nil && follow.isStandard && shownNow?["shot"] as? String == "wide")
+        // Stop is told at once and isn't kept; Follow again undoes it. The tool does the same.
+        told = []; follow.set(engaged: false); await wait(1) { told.last?["engaged"] == "0" }
+        check("follow.stop", told.last?["engaged"] == "0" && told.last?["shot"] == "wide" && follow.isStandard && UserDefaults.standard.dictionary(forKey: key)?["engaged"] == nil && FollowSwitch.title(false) == "Follow again")
+        reply("stopped", "1.00"); await wait(1) { follow.state == .stopped }
+        check("follow.stopped", follow.state == .stopped)
+        follow.set(engaged: true); await wait(1) { told.last?["engaged"] == "1" }
+        check("follow.again", told.last?["engaged"] == "1")
+        let off = await ask(["following": false]), stopped = follow.engaged, on = await ask(["following": true, "who": "automatic"])
+        check("follow.toolStop", off?["following"] as? Bool == false && !stopped && on?["following"] as? Bool == true && on?["who"] as? String == "automatic" && follow.engaged)
+        let nobody = await ask(["who": "the tall one"]); check("follow.toolWho", nobody == nil)
+        // Choosing: the follower is asked who is in view, its still and boxes are shown, and a click is told as a place in
+        // the picture, once and only for a moment, after which nothing more is asked for or kept.
         DistributedNotificationCenter.default().removeObserver(answering)
+        func seen(_ people: String, _ him: String, _ chosen: String = "0") {
+            DistributedNotificationCenter.default().postNotificationName(.init(NotesCue.name + ".follower"), object: nil, userInfo: ["state": "following", "enlarged": "1.00", "chosen": chosen, "people": people, "him": him], deliverImmediately: true)
+        }
+        let dot = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 16, pixelsHigh: 9, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?.representation(using: .jpeg, properties: [:])
+        try? dot?.write(to: SpeakerFollow.stillFile)
+        seen("0.1000 0.2000 0.1000 0.3000", "0"); await wait(0.3) { false }
+        check("follow.notAsked", follow.still == nil && follow.people.isEmpty && told.last?["choose"] == nil)
+        told = []; follow.set(choosing: true); await wait(1) { told.last?["choose"] == "1" }
+        check("follow.asks", told.last?["choose"] == "1")
+        seen("0.1000 0.2000 0.1000 0.3000;0.6000 0.2000 0.1000 0.3000;nonsense", "1"); await wait(1) { follow.people.count == 2 }
+        check("follow.whoIsThere", follow.people.count == 2 && follow.him == 1 && follow.still != nil && abs(follow.people[0].midX - 0.15) < 0.001)
+        check("follow.nearest", SpeakerFollow.nearest(CGPoint(x: 0.15, y: 0.4), of: follow.people) == 0 && SpeakerFollow.nearest(CGPoint(x: 0.73, y: 0.5), of: follow.people) == 1
+              && SpeakerFollow.nearest(CGPoint(x: 0.4, y: 0.4), of: follow.people) == nil && SpeakerFollow.nearest(.zero, of: []) == nil)
+        told = []; follow.set(engaged: false); follow.choose(at: CGPoint(x: 0.15, y: 0.4)); await wait(1) { told.last?["pick"] != nil }
+        let picked = told.last?["pick"]?.split(separator: " ").compactMap { Double($0) } ?? []
+        check("follow.pick", picked.count == 3 && abs(picked[0] - Date().timeIntervalSince1970) < 5 && picked[1] == 0.15 && picked[2] == 0.4 && told.last?["choose"] == nil
+              && told.last?["engaged"] == "1" && follow.chosen && !follow.choosing && follow.still == nil && follow.people.isEmpty)
+        // An answer already on its way doesn't undo the pick; one a little later that says it has let go does.
+        seen("", "", "0"); await wait(0.2) { false }; let held = follow.chosen
+        await wait(1) { false }; seen("", "", "0"); await wait(1) { !follow.chosen }
+        check("follow.pickHeld", held && !follow.chosen)
+        await wait(1.2) { follow.info["pick"] == nil }
+        check("follow.pickOnce", follow.info["pick"] == nil)
+        follow.chooseAutomatically(); check("follow.automatic", follow.info["pick"]?.hasSuffix(" auto") == true && !follow.chosen)
+        try? FileManager.default.removeItem(at: SpeakerFollow.stillFile)
         // Nobody answers here, so while the tab is open it soon says the follower isn't running.
         let looking = Task { await follow.check() }
         await wait(2) { follow.state == .missing }; looking.cancel()

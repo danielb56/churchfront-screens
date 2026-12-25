@@ -88,10 +88,18 @@ enum LibraryLocation {
     static func copyLibrary(from src: URL, to dest: URL) throws {
         let fm = FileManager.default
         try fm.createDirectory(at: dest, withIntermediateDirectories: true)
-        for name in ["show.json", "Presentations", "Backups", "Media"] {
-            let s = src.appendingPathComponent(name), d = dest.appendingPathComponent(name)
-            guard fm.fileExists(atPath: s.path), !fm.fileExists(atPath: d.path) else { continue }
-            try fm.copyItem(at: s, to: d)
+        var made: [URL] = []
+        do {
+            for name in ["show.json", "Presentations", "Backups", "Media", "Bibles"] {
+                let s = src.appendingPathComponent(name), d = dest.appendingPathComponent(name)
+                guard fm.fileExists(atPath: s.path), !fm.fileExists(atPath: d.path) else { continue }
+                made.append(d)
+                try fm.copyItem(at: s, to: d)
+            }
+        } catch {
+            // Half a copy would look like a library the next time this folder is chosen.
+            for d in made { try? fm.removeItem(at: d) }
+            throw error
         }
     }
 
@@ -134,8 +142,18 @@ enum LibraryLock {
     /// minutes, or another running process on this one.
     static func otherHolder(_ root: URL) -> Holder? {
         guard let h = holder(root) else { return nil }
-        if h.host == host { return (h.pid != getpid() && kill(h.pid, 0) == 0) ? h : nil }
+        if h.host == host { return (h.pid != getpid() && kill(h.pid, 0) == 0 && isThisApp(h.pid)) ? h : nil }
         return Date().timeIntervalSince(h.at) < 180 ? h : nil
+    }
+
+    /// Whether a process is a copy of this app. After a crash or a restart its old number can belong to any program.
+    private static func isThisApp(_ pid: Int32) -> Bool {
+        func program(_ pid: Int32) -> String? {
+            var path = [CChar](repeating: 0, count: 4096)
+            return proc_pidpath(pid, &path, UInt32(path.count)) > 0 ? (String(cString: path) as NSString).lastPathComponent : nil
+        }
+        guard let other = program(pid), let mine = program(getpid()) else { return true }
+        return other == mine
     }
 
     /// At launch: warns when another Mac has the library, then holds it. Returns false to open

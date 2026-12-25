@@ -49,7 +49,7 @@ enum PlanningCenter {
         let testToken = Self.testToken
         guard let id = testToken?.first ?? Keychain.get(appIDKey), let secret = (testToken?.count == 2 ? testToken?.last : nil) ?? Keychain.get(secretKey),
               !id.isEmpty, !secret.isEmpty else {
-            throw Problem(message: "Planning Center isn't connected. Add a Personal Access Token in Settings, General, Planning Center.")
+            throw Problem(message: "Planning Center isn't connected. Add a Personal Access Token in Settings, What we use, Planning Center.")
         }
         guard let url = URL(string: path.hasPrefix("http") ? path : base + path) else { throw Problem(message: "Bad address \(path).") }
         var req = URLRequest(url: url)
@@ -202,8 +202,10 @@ enum PlanningCenter {
             }
             if ids.count >= max(1, seq.count / 2) {
                 let arrName = (arrangement["name"] as? String) ?? "Planning Center"
+                // The same id as before, so another service that plays this arrangement still finds it.
+                let was = p.arrangements.first { $0.name == arrName }?.id
                 p.arrangements.removeAll { $0.name == arrName }
-                let a = Arrangement(name: arrName, groupIDs: ids)
+                let a = Arrangement(id: was ?? UUID(), name: arrName, groupIDs: ids)
                 p.arrangements.append(a)
                 p.arrangementID = a.id
                 notes.append("arrangement \(arrName)")
@@ -247,7 +249,7 @@ enum PlanningCenterTools {
             let r = try await PlanningCenter.importPlan(serviceType: input["service_type"] as? String, plan: input["plan"] as? String)
             return Outcome(text: "Made the playlist \(r.playlist).\n" + r.lines.joined(separator: "\n"), summary: "Planning Center: \(r.playlist)")
         default:
-            return Outcome(text: PlanningCenter.signedIn ? "Planning Center is connected." : "Planning Center isn't connected. The church adds a Personal Access Token in Settings, General, Planning Center.")
+            return Outcome(text: PlanningCenter.signedIn ? "Planning Center is connected." : "Planning Center isn't connected. The church adds a Personal Access Token in Settings, What we use, Planning Center.")
         }
     }
 }

@@ -23,6 +23,8 @@ r = json.load(open(path))
 checks = {k: v for k, v in r.items() if isinstance(v, bool)}
 failed = r.get("failed") or [k for k, v in checks.items() if v is False]
 print(f"{name}: {len(checks) - len(failed)} of {len(checks)} passed" + (f"; failed: {', '.join(failed)}" if failed else ""))
+skipped = [k for k in checks if "skipped" in k.lower()]
+if skipped: print(f"{name}: NOT TESTED: {', '.join(skipped)}")
 sys.exit(1 if failed else 0)
 PY
 done

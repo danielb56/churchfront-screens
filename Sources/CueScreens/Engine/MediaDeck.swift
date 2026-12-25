@@ -15,6 +15,7 @@ final class MediaDeck {
         let feed = VideoFeed()
         var media: MediaRef?
         var endObserver: NSObjectProtocol?
+        var ended = false                   // played to its end, and not moved since
     }
 
     let slots = [Slot(), Slot()]
@@ -25,6 +26,9 @@ final class MediaDeck {
     }
 
     var current: Slot { slots[active] }
+
+    /// The front video has played to its end and rests on its last picture.
+    var heldAtEnd: Bool { current.ended && current.player.rate == 0 }
 
     /// The mixer's slides-and-video fader times its main fader. Applied to the front video now.
     var gain: Float = AudioDeck.storedVideoGain() {
@@ -68,9 +72,10 @@ final class MediaDeck {
         s.player.isMuted = m.muted || ScreensEngineLink.outputsElsewhere   // the screens engine plays the sound
         let volume = Float(m.adjust?.volume ?? 1) * gain
         s.player.volume = overlap > 0.05 ? 0 : volume
-        if overlap > 0.05 { ramp(s.player, to: volume, over: overlap) }
+        ramp(s.player, to: volume, over: overlap)      // for a cut too: it ends the fade of what this player had before
         ramp(slots[old].player, to: 0, over: overlap)
         s.media = m
+        s.ended = false
         let start = m.adjust?.inPoint ?? 0
         if start > 0.01 { s.player.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) }
         s.player.defaultRate = Float(m.adjust?.speed ?? 1)
@@ -78,6 +83,7 @@ final class MediaDeck {
         s.endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self, weak s] _ in
             MainActor.assumeIsolated {
                 guard let self, let s, s.media?.id == m.id else { return }
+                s.ended = m.endBehavior != .loop
                 switch m.endBehavior {
                 case .loop:
                     s.player.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)

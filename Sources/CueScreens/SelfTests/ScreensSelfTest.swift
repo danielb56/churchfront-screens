@@ -12,11 +12,16 @@ enum ScreensSelfTest {
     static func run(_ dir: URL) async -> [String: Any] {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var r: [String: Any] = [:]
+        await pictures(dir)
         let all = DisplayInfo.all()
         r["displays"] = all.map { "\($0.number). \($0.name) \($0.id)" }
         if let d = all.first {
-            let saved = DisplayInfo.savedIDs
+            let saved = DisplayInfo.savedIDs, theirs = DisplayInfo.operatorID
+            defer { DisplayInfo.operatorID = theirs }
+            DisplayInfo.operatorID = d.id
             DisplayInfo.savedIDs = []
+            r["gone_id_never_takes_the_operators"] = DisplayInfo.find("00000000-0000-0000-0000-000000000000|\(d.name)") == nil
+            DisplayInfo.operatorID = nil
             r["by_id"] = DisplayInfo.find("\(d.id)|Some Other Name")?.id == d.id
             r["gone_id_unique_name_falls_back"] = DisplayInfo.find("00000000-0000-0000-0000-000000000000|\(d.name)")?.id == d.id
             r["legacy_name_only"] = DisplayInfo.find(d.name)?.id == d.id
@@ -70,6 +75,30 @@ enum ScreensSelfTest {
             r["error"] = error.localizedDescription
         }
         return r
+    }
+
+    /// The Screens pages as they are drawn, so they can be looked at with the Mac locked or nobody at it.
+    private static func pictures(_ dir: URL) async {
+        let pages: [(String, CGSize, AnyView)] = [
+            ("setup-screens", CGSize(width: 1240, height: 1000), AnyView(ScreensPage(open: { _ in }))),
+            ("setup-screens-narrow", CGSize(width: 760, height: 1000), AnyView(ScreensPage(open: { _ in }))),
+            ("settings", CGSize(width: 1220, height: 840), AnyView(SettingsView())),
+            ("walls", CGSize(width: 1040, height: 700), AnyView(WallsPage())),
+            ("show-outputs", CGSize(width: 440, height: 800), AnyView(ShowMultiview())),
+        ]
+        for (name, size, page) in pages {
+            let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false
+            let v = NSHostingView(rootView: page.frame(width: size.width, height: size.height).background(Signal.bg).foregroundStyle(Signal.ink).preferredColorScheme(.dark))
+            w.contentView = v
+            w.orderFront(nil)
+            try? await Task.sleep(for: .seconds(1.2))
+            if let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name + ".png"))
+            }
+            w.close()
+        }
     }
 }
 #endif

@@ -71,7 +71,7 @@ struct SyncTool: View {
                 } message: { Text(orphans.map(\.name).prefix(6).joined(separator: ", ") + (orphans.count > 6 ? ", ..." : "") + ". Songs and slides are not touched.") }
             }
             // The Director address and the guide and MIDI setup are in Settings,
-            // Automation and Control. Here: the switches, and the slide lead, which gets nudged mid-song.
+            // What we use, Backing tracks. Here: the switches, and the slide lead, which gets nudged mid-song.
             HStack(spacing: 6) {
                 Text("Slides come up").font(Signal.sans(11)).foregroundStyle(Signal.inkMuted)
                 Stepper(value: Binding(get: { store.show.control.slideLead }, set: { v in store.editShow { $0.control.slideLead = (v * 10).rounded() / 10 } }),
@@ -91,7 +91,7 @@ struct SyncTool: View {
                 .toggleStyle(.switch).controlSize(.small).font(Signal.bodySm)
             HStack {
                 Spacer()
-                OpenSettingsButton(title: "Set up in Settings", page: .automation)
+                OpenSettingsButton(title: "Set up in Settings", place: .tracks)
             }
             HStack(spacing: 8) {
                 PillButton(title: sync.recording ? "Stop recording" : "Record timing", active: sync.recording) { sync.recording.toggle() }
@@ -177,14 +177,14 @@ struct GuideSection: View {
                 .toggleStyle(.switch).controlSize(.small).font(Signal.bodySm)
                 .help("Follow the guide track")
             if c.guideEnabled {
-                // The input is set in Settings, Audio; here it's shown, with the way there.
+                // The input is set in Settings, Sound; here it's shown, with the way there.
                 HStack(spacing: 6) {
                     Text("Input").font(Signal.sans(11)).foregroundStyle(Signal.inkMuted)
                     Text((c.guideDevice.isEmpty ? "Mac default" : devices.first { $0.uid == c.guideDevice }?.name ?? "Not connected")
                          + (c.guideChannel == 0 ? ", all channels" : ", channel \(c.guideChannel)"))
                         .font(Signal.sans(11, .semibold)).lineLimit(1)
                     Spacer(minLength: 0)
-                    OpenSettingsButton(title: "Change", page: .audio)
+                    OpenSettingsButton(title: "Change", place: .sound)
                 }
                 HStack(spacing: 6) {
                     Text("Section starts").font(Signal.sans(11)).foregroundStyle(Signal.inkMuted)

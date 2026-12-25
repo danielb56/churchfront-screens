@@ -9,16 +9,19 @@ struct WordField: Hashable {
         Binding(get: {
             guard let p = store.shown(presentation), let at = Store.place(of: slide, in: p) else { return "" }
             return p.groups[at.group].slides[at.slide].elements.first { $0.id == box }?.text ?? ""
-        }, set: { text in
-            store.editSlide(slide, in: presentation, held: true) { s in
-                guard let i = s.elements.firstIndex(where: { $0.id == box && $0.kind == .text }) else { return }
-                let old = s.elements[i]
-                if let spans = old.spans {
-                    s.elements[i].spans = RichText.reconcile(RichText.fit(spans, to: old.text), to: text)
-                }
-                s.elements[i].text = text
+        }, set: { text in write(text, in: presentation, held: true, store: store) })
+    }
+
+    /// Puts words in the box, keeping the look of the words that stay. `held`, the change waits for Save.
+    @MainActor func write(_ text: String, in presentation: UUID, held: Bool, store: Store) {
+        store.editSlide(slide, in: presentation, held: held) { s in
+            guard let i = s.elements.firstIndex(where: { $0.id == box && $0.kind == .text }) else { return }
+            let old = s.elements[i]
+            if let spans = old.spans {
+                s.elements[i].spans = RichText.reconcile(RichText.fit(spans, to: old.text), to: text)
             }
-        })
+            s.elements[i].text = text
+        }
     }
 }
 

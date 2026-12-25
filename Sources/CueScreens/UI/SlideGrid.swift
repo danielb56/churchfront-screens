@@ -7,7 +7,7 @@ struct SlideArea: View {
     var body: some View {
         VStack(spacing: 0) {
             content
-            if !ui.editing, panelItem == nil, ui.presentationID != nil || ui.playlistID != nil { SlideSizeBar() }
+            if !ui.editing, panelItem == nil, !pageOpen, ui.presentationID != nil || ui.playlistID != nil { SlideSizeBar() }
         }
     }
 
@@ -18,11 +18,28 @@ struct SlideArea: View {
         return (pl.id, id)
     }
 
+    /// In Edit, the item picked on the left has the middle to itself. With nothing picked, the whole service shows.
+    private var pageItem: (playlist: UUID, item: PlaylistItem)? {
+        guard ui.simpleEditing, ui.sidebar == .playlists, let pl = store.playlist(ui.playlistID),
+              let id = Sidebar.selectedItem(in: pl, ui), let item = pl.items.first(where: { $0.id == id }), ServiceItems.hasPanel(item) else { return nil }
+        return (pl.id, item)
+    }
+
+    /// A page of Edit's is open, or something from the library on its own.
+    private var pageOpen: Bool { ui.simpleEditing && (pageItem != nil || ui.sidebar != .playlists) }
+
     @ViewBuilder private var content: some View {
-        if let open = panelItem {
+        if let open = pageItem, !ui.editing, case .media(let m) = open.item.kind {
+            EditMediaPage(playlist: open.playlist, item: open.item.id, media: m).id(open.item.id)
+        } else if let open = panelItem {
             ItemPanel(playlistID: open.playlist, itemID: open.item).id(open.item)
         } else if ui.editing, let id = ui.presentationID, store.presentation(id) != nil {
             EditorView(presentationID: id).id(id)
+        } else if let open = pageItem, case .presentation(let id) = open.item.kind {
+            // Known by the item, so a song that becomes its own version as it is changed keeps the cursor where it is.
+            EditPage(target: EditPageTarget(presentation: id, playlist: open.playlist, item: open.item.id)).id(open.item.id)
+        } else if ui.simpleEditing, ui.sidebar != .playlists, let id = ui.presentationID, store.presentation(id) != nil {
+            EditPage(target: EditPageTarget(presentation: id)).id(id)
         } else if let plid = ui.playlistID, let pl = store.playlist(plid), inPlaylist(pl) {
             // From a playlist: every item's slides in one scroll.
             PlaylistSlides(playlistID: plid).id(plid)
@@ -33,7 +50,7 @@ struct SlideArea: View {
         } else {
             VStack(spacing: 10) {
                 Image(systemName: "rectangle.stack").font(.system(size: 40)).foregroundStyle(Brand.dim)
-                Text("Choose a presentation from the library or a playlist").font(Brand.font(14)).foregroundStyle(Brand.dim)
+                Text("Choose something from the list on the left").font(Brand.font(14)).foregroundStyle(Brand.dim)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -51,6 +68,9 @@ struct SlideSizeBar: View {
     static func extra(_ step: (word: Bool, slider: CGFloat)) -> CGFloat {
         (step.word ? 66 : 0) + (step.slider > 0 ? step.slider + 8 : 0)
     }
+
+    /// The fades are set once, in Settings. Here they only show with every button of Show mode.
+    static func showsFades(_ ui: UIState) -> Bool { !ui.simpleEditing && !ui.plainShow }
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -70,15 +90,15 @@ struct SlideSizeBar: View {
 extension SlideSizeBar {
     private func row(_ step: (word: Bool, slider: CGFloat)) -> some View {
         HStack(spacing: 8) {
-            if !ui.simpleEditing { ScreenTransitionsBar(word: step.word) }
+            if Self.showsFades(ui) { ScreenTransitionsBar(word: step.word) }
             Spacer(minLength: 0)
             Button { ui.thumbSize = max(140, ui.thumbSize - 40) } label: { Image(systemName: "square.grid.3x3").font(.system(size: 10)) }
-                .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Smaller slides")
+                .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Smaller slides").accessibilityLabel("Smaller slides")
             if step.slider > 0 {
                 Slider(value: $ui.thumbSize, in: 140...420).frame(width: step.slider).controlSize(.mini).help("Slide size")
             }
             Button { ui.thumbSize = min(420, ui.thumbSize + 40) } label: { Image(systemName: "square.grid.2x2").font(.system(size: 12)) }
-                .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Bigger slides")
+                .buttonStyle(.plain).foregroundStyle(Signal.inkSubtle).help("Bigger slides").accessibilityLabel("Bigger slides")
         }
     }
 }
@@ -309,15 +329,16 @@ struct SlideGrid: View {
                                     presenting: confirmDelete) { ps in
                     Button("Delete slide", role: .destructive) { SlideClipboard.delete(ps.slide.id, in: p.id) }
                 } message: { ps in
-                    Text("It comes out of \(ps.group.name) everywhere that group is used. There is no undo.")
+                    Text(Self.deleteWords(ps, in: p))
                 }
                 .onChange(of: live.slide) { _, cue in
+                    if cue == nil { LiveFollow.handled = nil }
                     // The live cell keeps itself in view; this only covers a cell not drawn yet.
                     // Only the slide still live, and by the cell's own id (playlist cells carry
                     // their item), or fast Next presses threw the view back to the top of the song.
                     if let cue, cue.presentationID == presentationID, slides.indices.contains(cue.index) {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                            if Live.shared.slide == cue, LiveFollow.handled != cue { withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo(cellID(slides[cue.index]), anchor: .center) } }
+                            if Live.shared.slide == cue, LiveFollow.handled != AnyHashable(cue) { withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo(cellID(slides[cue.index]), anchor: .center) } }
                         }
                     }
                 }
@@ -362,7 +383,10 @@ struct SlideGrid: View {
                         Divider()
                         Button(ps.slide.enabled ? "Disable slide" : "Enable slide") { if ui.allows(.editSlides) { toggleEnabled(p, ps) } }
                         Button("Edit") { edit(p) }
-                        Button("Delete slide", role: .destructive) { if ui.allows(.editSlides) { confirmDelete = ps } }
+                        Button("Delete slide", role: .destructive) {
+                            // In Edit nothing is asked: Undo puts it back. The slide on the screens stays.
+                            if ui.simpleEditing { EditSlides.delete(ps.slide.id, in: p.id) } else if ui.allows(.editSlides) { confirmDelete = ps }
+                        }
                         if let m = ps.slide.media {
                             Divider()
                             Button("Remove \(m.name)") { if ui.allows(.editSlides) { store.editSlide(ps.slide.id, in: p.id) { $0.media = nil } } }
@@ -416,6 +440,12 @@ struct SlideGrid: View {
         return p.arrangementID
     }
 
+    /// What deleting a slide does, for the question before it.
+    static func deleteWords(_ ps: PlaySlide, in p: Presentation) -> String {
+        (EditSlides.liveSlide(p.id) == ps.slide.id ? "It is on the screens now, and they change to the slide after it. " : "")
+            + "It comes out of \(ps.group.name) everywhere that group is used. Undo (Command Z) puts it back."
+    }
+
     /// One item of a playlist: its header and its slides, no scroll of its own.
     private func section(_ p: Presentation) -> some View {
         let slides = ordered(p)
@@ -430,7 +460,7 @@ struct SlideGrid: View {
                             presenting: confirmDelete) { ps in
             Button("Delete slide", role: .destructive) { SlideClipboard.delete(ps.slide.id, in: p.id) }
         } message: { ps in
-            Text("It comes out of \(ps.group.name) everywhere that group is used. There is no undo.")
+            Text(Self.deleteWords(ps, in: p))
         }
     }
 
@@ -460,7 +490,7 @@ struct SlideGrid: View {
     private func trigger(_ p: Presentation, _ index: Int) {
         if let pl = playlistID, let item {
             live.perform(.triggerPlaylistItem(playlist: pl, item: item, slide: index))
-        } else if let pl = ui.playlistID, let item = live.itemIndex(of: p.id, in: pl, near: ui.itemIndex) {
+        } else if !live.isAside(p.id), let pl = ui.playlistID, let item = live.itemIndex(of: p.id, in: pl, near: ui.itemIndex) {
             live.perform(.triggerPlaylistItem(playlist: pl, item: item, slide: index))
         } else {
             live.perform(.triggerSlide(presentation: p.id, index: index))
@@ -548,28 +578,8 @@ struct SlideGrid: View {
             HStack(spacing: 12) {
                 title(p)
                 Spacer(minLength: 8)
-                PillButton(title: "Edit") { edit(p) }.help("Edit slides")
-                Menu {
-                    Button("New slide…") { ui.newSlideAfter = NewSlideRequest(presentationID: p.id, after: nil) }
-                    Button("Rename") { if focusItem(p) { renamingTitle = p.id } }
-                    if p.kind == .song || !p.arrangements.isEmpty {
-                        Button("Arrangement…") { arranging = true }
-                    }
-                    Menu("Theme") {
-                        ThemePicker(presentation: p) { theme in
-                            guard focusItem(p), var saved = store.presentation(p.id) else { return }
-                            saved.themeID = theme
-                            store.update(saved)
-                        }
-                    }
-                    if p.kind == .song { Button("Timing…") { timing = true } }
-                } label: {
-                    Image(systemName: "ellipsis").frame(width: 26, height: 24).contentShape(Rectangle())
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More options")
-                .accessibilityLabel("More options")
-                .sheet(isPresented: $arranging) { ArrangementSheet(presentationID: p.id) }
-                .sheet(isPresented: $timing) { TimingEditor(presentationID: p.id) }
+                // Its name, theme, order and timing are changed on its page, with its words.
+                PillButton(title: "Edit") { _ = focusItem(p) }.help("Edit slides")
             }
             .padding(.horizontal, 14).frame(height: 46)
         } else { fullHeader(p) }
@@ -646,13 +656,15 @@ struct SlideGrid: View {
             RenamableName(id: p.id, name: p.name, font: Signal.subheading,
                           editing: Binding(get: { renamingTitle == p.id }, set: { renamingTitle = $0 ? p.id : nil }))
                 .contentShape(Rectangle())
-                .onTapGesture(count: 2) { if renamingTitle != p.id, ui.allows(.editLibrary), !ui.simpleEditing || focusItem(p) { renamingTitle = p.id } }
+                .onTapGesture(count: 2) {
+                    if ui.simpleEditing { _ = focusItem(p) } else if renamingTitle != p.id, ui.allows(.editLibrary) { renamingTitle = p.id }
+                }
                 .help("Name")
         }
     }
 
     @ViewBuilder private func controls(_ p: Presentation) -> some View {
-        if p.kind == .song {
+        if p.kind == .song, WhatWeUse.on(.tracks) {
             // When the track plays: its words up from the top, or its blank intro until just before the first line
             //. Automatic: words from the top when the singing starts within 8 s.
             Menu {
@@ -667,12 +679,13 @@ struct SlideGrid: View {
             .menuStyle(.borderlessButton).fixedSize()
             .help("Intro with playback")
         }
-        if p.kind == .song {
+        if p.kind == .song, WhatWeUse.on(.tracks) {
             Button { timing = true } label: { Image(systemName: "timeline.selection") }
                 .buttonStyle(.plain).help("Timing")
                 .sheet(isPresented: $timing) { TimingEditor(presentationID: p.id) }
         }
-        if p.kind == .song || !p.arrangements.isEmpty {
+        // A song that has an order of its own can always have it changed.
+        if !p.arrangements.isEmpty || (p.kind == .song && WhatWeUse.on(.chords)) {
             Button { arranging = true } label: { Image(systemName: "list.bullet.rectangle") }
                 .buttonStyle(.plain).help("Arrangements")
                 .sheet(isPresented: $arranging) { ArrangementSheet(presentationID: p.id) }
@@ -691,7 +704,7 @@ struct SlideGrid: View {
             c.themeID = v; store.update(c)
         }
         .fixedSize()
-        chordsMenu(p)
+        IfUsed(.chords) { chordsMenu(p) }
     }
 }
 
@@ -743,11 +756,11 @@ struct SlideThumb: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 .overlay(RoundedRectangle(cornerRadius: 5)
-                    .stroke(isLive ? Signal.program : (isNext ? Signal.preview : (isSelected ? Signal.accentStrong : (hovering ? Signal.lineStrong : Signal.line))),
+                    .stroke(isLive ? ScreenUse.liveInk : (isNext ? Signal.preview : (isSelected ? Signal.accentStrong : (hovering ? Signal.lineStrong : Signal.line))),
                             lineWidth: isLive || isSelected ? 2 : 1)
                     .padding(-2))
             HStack(spacing: 6) {
-                Text("\(ps.index + 1)").font(Signal.mono(11, .medium)).foregroundStyle(isLive ? Signal.program : Signal.inkSubtle)
+                Text("\(ps.index + 1)").font(Signal.mono(11, .medium)).foregroundStyle(isLive ? ScreenUse.liveInk : Signal.inkSubtle)
                 Circle().fill(ps.group.color.color).frame(width: 6, height: 6)
                 Text(ps.caption).font(Signal.sans(12, .semibold))
                     .foregroundStyle(isLive ? Signal.ink : Signal.inkMuted).lineLimit(1)
@@ -756,7 +769,7 @@ struct SlideThumb: View {
                     Text(SyncTool.time(t)).font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
                         .help("Fires at \(SyncTool.time(t)) in the track")
                 }
-                if isLive { Caps("On air", color: Signal.program) }
+                if isLive { Caps(ScreenUse.liveWord, color: ScreenUse.liveInk) }
                 else if isNext { Caps("Next", color: Signal.preview) }
             }
             .padding(.horizontal, 2)
@@ -794,9 +807,20 @@ struct DropCommands: ViewModifier {
 /// AppKit anchor that asks its scroll view directly, since SwiftUI's frames
 /// lag behind a scroll.
 enum LiveFollow {
-    /// The cue the anchor last brought into view, so a playlist can tell when
-    /// the live cell isn't drawn yet and has to jump to its section first.
-    @MainActor static var handled: Live.Cue?
+    /// What the anchor last brought into view, a slide's cue or the place of a service's picture or video, so a
+    /// playlist can tell when the live cell isn't drawn yet and has to jump to its section first.
+    @MainActor static var handled: AnyHashable?
+    /// The live cell's anchor and what it stands for, to ask where it really is.
+    @MainActor static weak var anchor: NSView?
+    @MainActor static var anchorFor: AnyHashable?
+
+    /// Whether the live cell is drawn and wholly on show now.
+    @MainActor static func isShown(_ target: AnyHashable?) -> Bool {
+        guard anchorFor == target, let v = anchor, v.window != nil, let clip = v.enclosingScrollView?.contentView else { return false }
+        let cell = v.convert(v.bounds, to: clip)
+        return !cell.isEmpty && clip.bounds.insetBy(dx: 0, dy: -4).contains(CGRect(x: clip.bounds.midX, y: cell.minY, width: 0, height: cell.height))
+    }
+
     /// Whether the live cell was in view after the last step, for the self-test.
     @MainActor static var lastInView: Bool?
 
@@ -822,7 +846,7 @@ enum LiveFollow {
 
 /// An invisible AppKit view behind the live cell.
 private struct LiveAnchor: NSViewRepresentable {
-    var cue: Live.Cue?
+    var cue: AnyHashable?
     func makeNSView(context: Context) -> NSView { NSView() }
     func updateNSView(_ v: NSView, context: Context) {
         guard let cue, context.coordinator.cue != cue else { return }
@@ -830,18 +854,19 @@ private struct LiveAnchor: NSViewRepresentable {
         // A slide already brought into view once mustn't pull the view back to itself
         // then, or picking the song beside the live one landed on the live slide.
         let fresh = context.coordinator.cue == nil
+        LiveFollow.anchor = v; LiveFollow.anchorFor = cue
         context.coordinator.cue = cue
         if fresh, LiveFollow.handled == cue { return }
         // After this render's layout, so the cell is where it will be.
         DispatchQueue.main.async { if LiveFollow.bringIntoView(v) { LiveFollow.handled = cue } }
     }
     func makeCoordinator() -> Box { Box() }
-    final class Box { var cue: Live.Cue? }
+    final class Box { var cue: AnyHashable? }
 }
 
 extension View {
     /// The live cell keeps itself in view when it goes live.
-    func followsLive(_ cue: Live.Cue?) -> some View {
+    func followsLive(_ cue: AnyHashable?) -> some View {
         background { if let cue { LiveAnchor(cue: cue) } }
     }
 }

@@ -660,6 +660,8 @@ private final class OverlayRenderer {
         let look = store.liveLook(for: c.screenID)
         let screen = self.screen
         if let screen, screen.content != nil { renderFeed(screen); return }
+        // A feed whose screen has just been deleted, before it is closed: never the words an ordinary screen shows.
+        if screen == nil, isFeed { c.showOnly(nil); return }
 
         // Everything above the media layer, drawn by SwiftUI with the placed
         // videos left out (they are laid in frame by frame underneath).
@@ -700,7 +702,8 @@ private final class OverlayRenderer {
                 if own { CanvasPlayers.shared.prepare(m.path); mediaPicture = c.keying ? nil : .canvas(.loop(m.path), canvas, part) }
                 else if let slot = MediaDeck.shared.slotIfShowing(m) { mediaPicture = c.keying ? nil : .canvas(.feed(slot.feed), canvas, part) }
             case .image:
-                if let img = ImageCache.shared.image(m.path), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                if let img = m.adjust?.changesPicture == true ? AdjustedImages.shared.image(m, size: canvasSize, scale: 2) : ImageCache.shared.image(m.path),
+                   let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) {
                     mediaPicture = .canvas(.still(CIImage(cgImage: cg)), canvas, part)
                 }
             case .color:
@@ -793,6 +796,9 @@ private final class OverlayRenderer {
     /// The bar last drawn for a Scripture Wave screen, kept so a redraw for something else sends nothing new.
     private var lastWave: (content: ScriptureWave.Content, scale: CGFloat, image: CIImage, bitmap: CGImage)?
 
+    /// It has drawn a Scripture Wave or Notes screen.
+    private var isFeed = false
+
     /// The Notes panel last drawn, kept the same way.
     private var lastNotes: (state: StreamNotes.State, scale: CGFloat, image: CIImage, bitmap: CGImage)?
 
@@ -800,6 +806,7 @@ private final class OverlayRenderer {
     /// notes as its panel. Media, overlays, messages, other slides and test patterns never reach either, and each
     /// change replaces the last outright, with no fade to leave one verse showing through the next.
     private func renderFeed(_ screen: ScreenConfig) {
+        isFeed = true
         let c = compositor
         for m in held { ElementPlayers.shared.release(m) }
         held = []

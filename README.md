@@ -25,7 +25,7 @@ It runs on Macs with Apple silicon (M1 or later), macOS 14 or later. Building fr
   screen lyrics. Canvases spread one picture across several LED walls.
 - **Stage displays:** current and next slide, notes, clock and timers for the band and the pastor.
 - **Outputs:** displays, Blackmagic DeckLink and UltraStudio devices (fill and key included), and NDI.
-- **Show, Edit, Stream and Setup modes:** a simple panel of macros for volunteers on Sunday, a full editor during the
+- **Show, Edit and Stream modes, and one Settings window:** a simple panel of macros for volunteers on Sunday, a full editor during the
   week, a stream encoder, and one patch bay for video, audio, MIDI and network.
 - **Following the band:** slides can follow a playback app, MIDI section markers, the guide track or the lead vocal.
 - **Claude:** a connector lets Claude build a Sunday (songs, sermon slides from the pastor's notes, the service order,
@@ -70,7 +70,7 @@ the operator in the app first.
 
 ## Working beside other apps
 
-All of these are off until the operator turns them on in Setup.
+All of these are off until the operator turns them on in Settings.
 
 - **Bringing songs over:** imports a church's own files: ProPresenter 7 and 6 presentations and libraries, Keynote,
   plain text, SongSelect lyrics, ChordPro and OpenLyrics. Planning Center Services plans can be imported too.
@@ -78,7 +78,7 @@ All of these are off until the operator turns them on in Setup.
   the velocity as the number. The default numbers follow the layout in ProPresenter's published MIDI settings.
 - **Presentation API:** answers the documented requests of ProPresenter's published network API on a port of its own,
   so playback and show apps built for that API can drive Churchfront Screens. It has no password, as that API has
-  none: other computers reach it only when Setup > Network allows them.
+  none: other computers reach it only when Settings (What we use, MIDI and other controllers) allows them.
 - **Follow ProPresenter:** reads ProPresenter's live slide through its published API (read only) and shows the same
   slide here, for a stream or stage output beside ProPresenter.
 - **Network control:** RossTalk, TCP, UDP, OSC and HTTP commands, and a web remote for phones.

@@ -10,13 +10,13 @@ import CoreGraphics
 /// Bible made it (`Slide.scripture`), or when it is in a Scripture presentation and carries its own reference;
 /// nothing else is ever read as a verse.
 enum ScriptureWave {
-    /// The screen's name, and its NDI source's, when Screen Setup adds it.
+    /// The screen's name, and its NDI source's, when the Screens page adds it.
     static let screenName = "Scripture Wave"
 
     /// How solid the bar's background is when a screen doesn't say: the look the church approved, which its
     /// chooser called 25% transparency.
     static let defaultOpacity = 0.75
-    /// The strengths Screen Setup offers. 0.25 is for a church that wants the bar a quarter solid instead.
+    /// The strengths the Screens page offers. 0.25 is for a church that wants the bar a quarter solid instead.
     static let opacityChoices: [Double] = [1, 0.75, 0.5, 0.25]
 
     static func opacity(of screen: ScreenConfig?) -> Double {
@@ -57,16 +57,17 @@ enum ScriptureWave {
     static func sidePercent(words: Int) -> Int { words >= 60 ? 85 : words >= 41 ? 90 : words >= 25 ? 95 : 100 }
 
     private static let referencePattern = try? NSRegularExpression(
-        pattern: #"^((?:[1-3] ?)?[A-Za-z][A-Za-z ]*?) +(\d+(?::\d+)?(?: ?[–—-] ?\d+(?::\d+)?)?)$"#)
+        pattern: #"^((?:[1-3] ?)?\p{L}[\p{L}\p{M} ]*?) +(\d+(?::\d+)?(?: ?[–—-] ?\d+(?::\d+)?)?)$"#)
 
     /// A reference in two parts, the book and its numbers: "1 Corinthians 13:4–7" is ("1 Corinthians", "13:4–7").
     /// Nil for anything that isn't a book of the Bible followed by a chapter, a verse or a range.
-    static func parseReference(_ text: String) -> (book: String, passage: String)? {
+    /// `recorded`: the Bible wrote this reference, so its book isn't looked up.
+    static func parseReference(_ text: String, recorded: Bool = false) -> (book: String, passage: String)? {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard let m = referencePattern?.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
               let b = Range(m.range(at: 1), in: t), let n = Range(m.range(at: 2), in: t) else { return nil }
         let book = t[b].trimmingCharacters(in: .whitespaces)
-        guard isBook(book) else { return nil }
+        guard recorded || isBook(book) else { return nil }
         let passage = t[n].replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "-", with: "–").replacingOccurrences(of: "—", with: "–")
         return (book, passage)
     }
@@ -85,7 +86,7 @@ enum ScriptureWave {
     private static func referenceLine(_ line: String, tag: ScriptureSource?) -> (book: String, passage: String, translation: String?)? {
         let t = line.trimmingCharacters(in: .whitespaces)
         if let r = parseReference(t) { return (r.book, r.passage, nil) }
-        if let tag, !tag.translation.isEmpty, t == tag.reference + " " + tag.translation, let r = parseReference(tag.reference) {
+        if let tag, !tag.translation.isEmpty, t == tag.reference + " " + tag.translation, let r = parseReference(tag.reference, recorded: true) {
             return (r.book, r.passage, tag.translation)
         }
         guard let cut = t.lastIndex(of: " ") else { return nil }
@@ -115,6 +116,8 @@ enum ScriptureWave {
         }
         body = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return .problem("This Bible slide has no words.") }
+        // A verse's slide reused for other words, its reference line gone, isn't that verse any more.
+        if found == nil, p.kind != .scripture, let tag, !stillSays(body, tag) { return .notScripture }
 
         // The reference: the slide's own last line when it has one, else what the Bible recorded, else its label.
         let book: String, passage: String
@@ -122,13 +125,21 @@ enum ScriptureWave {
         if let f = found {
             book = f.book; passage = f.passage
             if let t = f.translation { translation = t }
-        } else if let r = parseReference(tag?.reference ?? slide.label) ?? parseReference(slide.label) {
+        } else if let r = parseReference(tag?.reference ?? slide.label, recorded: tag != nil) ?? parseReference(slide.label) {
             book = r.book; passage = r.passage
         } else {
             return .problem("This Bible slide doesn't say which verse it is.")
         }
         let count = wordsOfWholeVerse(slide, in: p) ?? bodyWords(body, tag: tag, passage: passage)
         return .reading(Reading(book: book, passage: passage, translation: translation, body: body, words: count))
+    }
+
+    /// Whether at least half of these words are in the verse a slide was made from. True when that can't be looked up.
+    private static func stillSays(_ body: String, _ tag: ScriptureSource) -> Bool {
+        guard let verses = try? (Bible.named(tag.translation) ?? .kjv).passages(tag.reference).flatMap(\.verses) else { return true }
+        func words(_ s: String) -> [String] { s.lowercased().split { !$0.isLetter }.map(String.init) }
+        let verse = Set(verses.flatMap { words($0.text) }), now = words(body)
+        return now.isEmpty || now.filter(verse.contains).count * 2 >= now.count
     }
 
     /// A slide's own words counted, without the verse numbers the Bible wrote into them.
@@ -425,10 +436,19 @@ enum ScriptureWave {
         let id = slide.scripture?.split ?? UUID()
         let others = (slide.scripture?.parts ?? 1) - 1, first = slide.scripture?.part ?? 1
         var numbers = (slide.scripture?.numbers ?? [])[...]
+        // Each word keeps its own look: the verse's in turn, the reference line's in every piece.
+        let end = wordCount(tail), total = wordCount(whole), same = pieces.reduce(end) { $0 + wordCount($1) } == total
+        var word = 0
         return pieces.enumerated().map { i, piece in
             var s = slide
-            if i > 0 { s.id = UUID(); s.notes = ""; s.actions = []; s.media = nil; s.audio = nil }
+            // The picture stays on every piece, so each has it however it is come to; a sound plays once.
+            if i > 0 { s.id = UUID(); s.notes = ""; s.actions = []; s.audio = nil }
+            // A picture or a loop carries on behind every piece; what plays once would start again.
+            if i > 0, let m = s.media, m.kind == .audio || (m.kind == .video && m.endBehavior != .loop) { s.media = nil }
             s.elements[at].text = piece + tail
+            let n = wordCount(piece)
+            s.elements[at].spans = same ? RichText.cut(slide.elements[at].spans, of: whole, words: Array(word..<(word + n)) + Array((total - end)..<total), to: piece + tail) : nil
+            word += n
             if i > 0 { s.elements[at].id = UUID() }
             var tag = slide.scripture ?? ScriptureSource(reference: r.reference, translation: r.translation)
             tag.words = r.words

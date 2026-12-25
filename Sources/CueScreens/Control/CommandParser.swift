@@ -81,9 +81,8 @@ enum CommandParser {
         case "logo":
             return rest.isEmpty ? [.clearToLogo] : []
         case "bible", "scripture", "verse":
-            // bible John 3:16: make the passage's slides and show the first
-            let bible = Bible.current
-            guard let passages = try? bible.passages(rest) else { return [] }
+            // bible John 3:16, or bible John 3:16 NIV: make the passage's slides and show the first
+            guard let (bible, passages) = try? VerseList.asked(for: rest) else { return [] }
             let p = BibleTools.save(bible.presentation(passages), addToService: false)
             return [.triggerSlide(presentation: p.id, index: 0)]
         case "music", "audio":
@@ -175,7 +174,13 @@ enum CommandParser {
             // show mode [on|off|toggle], edit mode (named as in CueStack).
             // The modes by name, each with an optional page (the older names still work):
             //   show [clock] | edit [slides|macros|tools|service|library|looks|canvases|clock]
-            //   stream [on|off|live|setup] | setup [video out|video in|audio|midi|network|sync]
+            //   stream [on|off|live|setup]
+            // setup [screens|words|sound|library|claude|use, or an older page name] opens Settings there.
+            if words.first != "mode", head == "setup" || head == "engineer" {
+                let page = words.joined(separator: " ")
+                DispatchQueue.main.async { MainActor.assumeIsolated { UIState.shared.showSettings(SetupPlace.starting(page)) } }
+                return [.wait(0)]
+            }
             let mode: UIState.Mode? = words.first == "mode" ? nil : UIState.Mode.named(head)
             if let mode {
                 let page = words.joined(separator: " ")
@@ -195,13 +200,11 @@ enum CommandParser {
                         default:
                             if let m = UIState.SidebarMode.allCases.first(where: { $0.rawValue.lowercased() == page }) { ui.sidebar = m }
                         }
+                        ui.fitToWhatWeUse()     // a page whose feature is off stays shut
                     case .broadcast:
                         if page == "on" || page == "off" { Broadcast.shared.enabled = page == "on"; return }
                         ui.mode = .broadcast
                         if let p = UIState.BroadcastPage.allCases.first(where: { $0.rawValue.lowercased() == page }) { ui.broadcastPage = p }
-                    case .engineer:
-                        ui.mode = .engineer
-                        if !page.isEmpty, let p = UIState.EngineerPage.allCases.first(where: { $0.rawValue.lowercased().hasPrefix(page) }) { ui.engineerPage = p }
                     }
                 } }
                 switch mode {
@@ -250,6 +253,7 @@ enum CommandParser {
             else if words.count != 1 { return [] }
             guard let pl = store.playlist(live.focusPlaylistID) ?? store.numberedPlaylists.first,
                   n <= pl.items.count else { return [] }
+            if words.count == 1, case .presentation(let pid) = pl.items[n - 1].kind { slide = firstShown(store.presentation(pid)) }
             return [.triggerPlaylistItem(playlist: pl.id, item: n - 1, slide: slide - 1)]
         case "presentation", "song":
             return presentation(rest)
@@ -281,6 +285,9 @@ enum CommandParser {
         return find(p.groups, q, name: \.name, id: \.id)?.name
     }
 
+    /// The number of the first slide that isn't hidden, for something put up by name alone.
+    private static func firstShown(_ p: Presentation?) -> Int { (p?.ordered().first { $0.slide.enabled }?.index ?? 0) + 1 }
+
     private static func presentation(_ rest: String) -> [Action] {
         let all = Store.shared.presentations
         let words = rest.split(whereSeparator: \.isWhitespace).map(String.init)
@@ -293,12 +300,12 @@ enum CommandParser {
         }
         let exact = { (q: String) in all.first { $0.name.lowercased() == q.lowercased() } }
         var hit: Presentation? = exact(rest)
-        var slide = 1
+        var slide: Int? = nil
         if hit == nil, number != nil, let h = exact(trimmed) { hit = h; slide = number! }
         if hit == nil, let h = find(all, rest, name: \.name, id: \.id) { hit = h }
         if hit == nil, number != nil, let h = find(all, trimmed, name: \.name, id: \.id) { hit = h; slide = number! }
-        guard let p = hit, slide <= max(1, p.ordered().count) else { return [] }
-        return [.triggerSlide(presentation: p.id, index: slide - 1)]
+        guard let p = hit, (slide ?? 1) <= max(1, p.ordered().count) else { return [] }
+        return [.triggerSlide(presentation: p.id, index: (slide ?? firstShown(p)) - 1)]
     }
 
     /// message <name> key=value;key=value, or message <name> <value> for a

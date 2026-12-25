@@ -216,12 +216,12 @@ enum ToolSelfTest {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             let store = Store.shared
             let only = ProcessInfo.processInfo.environment["CUESCREENS_VIEWONLY"]
-            var views: [(String, AnyView)] = only == "screens" ? [("screens", AnyView(ScreenSetupView()))]
+            var views: [(String, AnyView)] = only == "screens" ? [("screens", AnyView(ScreensPage(open: { _ in })))]
                 : only == "library" ? [("library-settings", AnyView(LibrarySettings())), ("settings-all", AnyView(SettingsView()))] : [
                 ("library-settings", AnyView(LibrarySettings())),
                 ("connections-settings", AnyView(ConnectionsSettings())), ("modes-settings", AnyView(LooksSettings())),
                 ("themes", AnyView(ThemesSettings())), ("stage", AnyView(StageSettings())), ("macros-settings", AnyView(MacrosSettings())),
-                ("items", AnyView(ItemsSettings())), ("general", AnyView(GeneralSettings())), ("screens", AnyView(ScreenSetupView())),
+                ("items", AnyView(ItemsSettings(tabs: [1, 2]))), ("words", AnyView(WordsPage())), ("screens", AnyView(ScreensPage(open: { _ in }))),
                 ("modes-sheet", AnyView(ModesEditorSheet())), ("macros-tool", AnyView(ScrollView { MacrosTool() })),
                 ("settings-all", AnyView(SettingsView())), ("main", AnyView(MainView())),
             ]
@@ -280,20 +280,11 @@ enum ToolSelfTest {
             out.append(["tools_json_valid": JSONSerialization.isValidJSONObject(AssistantTools.definitions)])
             Store.shared.saveNow()
             if ProcessInfo.processInfo.environment["CUESCREENS_SETUPSTRESS"] != nil {
-                // Screen Setup open in a window for a while, with Identify and redraws.
-                // Open it the way the toolbar does: SwiftUI's own Screen Setup window.
-                func findItem(_ menu: NSMenu?) -> (NSMenu, Int)? {
-                    guard let menu else { return nil }
-                    for (i, item) in menu.items.enumerated() {
-                        if item.title == "Screen Setup" { return (menu, i) }
-                        if let r = findItem(item.submenu) { return r }
-                    }
-                    return nil
-                }
-                if let (menu, i) = findItem(NSApp.mainMenu) { menu.performActionForItem(at: i) }
+                // Settings open on its Screens page for a while, with Identify and redraws, the way the toolbar opens it.
+                UIState.shared.showSettings(.screens)
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
-                guard let w = NSApp.windows.first(where: { $0.title == "Screen Setup" }) else {
-                    out.append(["setupstress": "Screen Setup window did not open"]); return
+                guard let w = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.contains("Settings") == true }) else {
+                    out.append(["setupstress": "Settings did not open"]); return
                 }
                 for round in 0..<4 {
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -548,7 +539,7 @@ enum ToolSelfTest {
         // Screen Setup, in its own window for the picture.
         let setup = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 1040, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
         setup.isReleasedWhenClosed = false
-        setup.contentView = NSHostingView(rootView: ScreenSetupView().preferredColorScheme(.dark))
+        setup.contentView = NSHostingView(rootView: ScreensPage(open: { _ in }).preferredColorScheme(.dark))
         setup.orderFront(nil)
         try? await Task.sleep(nanoseconds: 800_000_000)
         if let v = setup.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
@@ -627,7 +618,7 @@ enum ToolSelfTest {
             var m = img; var a = MediaAdjust(); a.zoom = 1.3; a.blur = 8; a.brightness = -0.2; m.adjust = a
             await capture(MediaEditorSheet(media: .constant(m)), CGSize(width: 900, height: 620), "media-editor-image")
         }
-        await capture(ScreenSetupView(), CGSize(width: 1040, height: 1500), "screen-setup")
+        await capture(ScreensPage(open: { _ in }), CGSize(width: 1040, height: 1500), "screen-setup")
         let motion = store.root.appendingPathComponent("Media/Motion")
         if let file = ((try? FileManager.default.contentsOfDirectory(atPath: motion.path)) ?? []).filter({ $0.hasSuffix(".mov") }).sorted().first {
             await capture(MediaEditorSheet(media: .constant(MediaRef(path: motion.appendingPathComponent(file).path, kind: .video))),

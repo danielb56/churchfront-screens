@@ -63,7 +63,7 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
 - Bible translations. The Berean Standard Bible and World English Bible are built in beside the King James
   Version, and the Bible window has a picker; the pick is the default for typed commands and the connector.
   A church adds its own by putting a file in its library's `Bibles` folder, named for its short name
-  (`NIV.json`) and laid out like `Resources/Bibles/KJV.json`: `translation`, `abbreviation`, and `books`, each
+  (`NIV.json`, or Settings > Words and backgrounds > Add a translation, which opens it) and laid out like `Resources/Bibles/KJV.json`: `translation`, `abbreviation`, and `books`, each
   with a `name` and its `chapters` as lists of verses (a verse the translation leaves out is `""`). Add only
   text your church has the right to show. `Tools/fork/make_bibles.py` makes the built in files.
 - The Bible window. A passage is picked from lists (book, chapter and verse, to a chapter and verse; the end
@@ -71,6 +71,8 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   is a slide of its own, in the window, in typed commands and from the connector's `bible` tool (which still
   takes `max_chars` to gather verses by size). Add to service leaves the window open for the next reading.
   `Sources/CueScreens/Bible/BiblePick.swift`.
+- A list of verses, pasted into the Bible box in Edit (`Sources/CueScreens/Bible/VerseList.swift`): each line is a
+  reading with a translation of its own, found by its short name or its full one, before or after the reference.
 - PowerPoint and Google Slides. A `.pptx` file, a Google Slides link (shared as anyone with the link) or a
   `.gslides` shortcut comes in from the Import window, a drop on the Library, or the connector's
   `import_library`, in the way picked in the Import window: as pictures (each slide drawn as it was made) or
@@ -111,7 +113,7 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
 - The side columns drag narrower, down to 220 (`SidebarWidth`), and their tab strips close up, shrink and at
   the last scroll sideways instead of being cut off (`Segments`). The right column is one column for Show and
   Edit, so it keeps its width when the mode changes, and both columns go back to where they were dragged
-  after a visit to Setup or Stream.
+  after a visit to Stream.
 - The middle keeps at least 560 points (`SidebarWidth.middleMinimum`) however wide a side column is dragged,
   and is clipped to its own space, so its strips are not crushed and nothing of it shows under the right
   column. The right column is one real container for Show and Edit (a `ZStack`; a `Group` made two columns
@@ -122,7 +124,8 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   picked. In a short editor the slide gives up height first and then the Layers, Notes and Chords boxes make
   way (`EditorFit`), and the editor is clipped to its own space. The top bar's clock is a view of its own
   (`ToolbarClock`), so the bar is not worked out again every second.
-- The strip under the slides (fades and slide size) folds in a narrow middle: the word "Transitions" gives way
+- The strip under the slides has the slide size, and the fades too with every button of Show mode on. It folds in a
+  narrow middle: the word "Transitions" gives way
   to its picture and the slider to its two buttons, and at the last it scrolls sideways (`SlideSizeBar.steps`).
   A text box's handles are drawn just outside its outline, off the words (`Handle.place`). The editor's header
   has a two-row form with Done at the end of the second row, and a very short editor keeps its row of slides
@@ -151,7 +154,7 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   not a sentence about it (`HoverName` holds the rule). Icon buttons that said nothing now say what they are.
   The grey lines that explained a control under it are gone from the Show and Edit screens, the item panels
   and the editors; what is left is a short line where there is nothing to show yet, where something is locked,
-  where a format has to be typed, and under the words box of a duplicate ("Saves as ..."). The Setup pages and
+  where a format has to be typed, and under the words box of a duplicate ("Saves as ..."). The Settings pages and
   Settings keep their explanations for now.
 - A new message, announcement or set of slides starts as one blank slide in a plain group, and its slides are
   named Slide 1, Slide 2 and on (`PlaySlide.caption`), with no Title and Points sections to fill in. Imported
@@ -200,7 +203,7 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   looks now, or of the app's own window, so an agent can check its work by looking
   (`Sources/CueScreens/Assistant/SightTools.swift`). The pictures are drawn by the app from its own slides and
   windows; nothing else on the Mac is captured.
-- Unattended use. Settings, Connections has "Let the agent act without asking", off by default and kept on
+- Unattended use. Settings, Claude has "Let Claude act without asking" under More, off by default and kept on
   the Mac, outside the library and outside what the tools can read or change. On, the connector's questions
   (starting a stream or a new stream address, a new playback computer to follow, reading a file outside the
   usual folders, a new place on the network the show sends to, moving something to the Trash) are answered
@@ -215,7 +218,7 @@ the `EDITS` list in `Tools/fork/apply_name.py` to match.
   presentation goes to the Trash, as `delete_presentation` does. Left to a person on purpose: moving or
   switching the library, relaunching, a capture card's keying profile, API keys and the unattended switch.
   `Sources/CueScreens/Assistant/AppTools.swift`. It also lists this Mac's audio outputs and inputs and
-  chooses the output, opens and closes the app's windows, sheets and browsers (Screen Setup, the design
+  chooses the output, opens and closes the app's windows, sheets and browsers (the design
   window, Settings on a page, Import, Bible and the rest) so `get_picture` can show them, reads a media
   folder again, and reads or sets the stream's quality and bitrate (`AppToolsMore.swift`).
 - Two connector fixes: `delete_object` takes a macro, prop, media item or playlist out of the groups and

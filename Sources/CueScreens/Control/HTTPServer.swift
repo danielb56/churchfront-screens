@@ -161,7 +161,7 @@ enum RemoteAPI {
         let password = Store.shared.show.control.remotePassword
         let fromThisMac = NetAccess.isLoopback(req.peer)
         if !fromThisMac && password.isEmpty {
-            return .error(401, "set a remote password in Setup > Network to use the remote from another computer")
+            return .error(401, "set a remote password in Settings, What we use, MIDI and other controllers, to use the remote from another computer")
         }
         if !password.isEmpty {
             if PasswordGuard.isLockedOut(req.peer) { return .error(429, "too many wrong passwords; try again in a minute") }
@@ -304,7 +304,7 @@ enum RemoteAPI {
                          if let p = store.presentation(pid) { d["name"] = p.name; d["slides"] = slides(p) }
                      case .header(let h): d["kind"] = "header"; d["name"] = h
                      case .placeholder(let n): d["kind"] = "placeholder"; d["name"] = n
-                     case .media(let m): d["kind"] = "media"; d["name"] = m.name
+                     case .media: d["kind"] = "media"; d["name"] = store.itemName(item)
                      }
                      return d
                  }] as [String: Any]

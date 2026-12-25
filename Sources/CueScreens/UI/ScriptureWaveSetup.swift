@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A Scripture Wave screen's own rows in Screen Setup: what it is sending now, anything stopping it, how solid
+/// A Scripture Wave screen's own rows on the Screens page: what it is sending now, anything stopping it, how solid
 /// its background is, and a check of the services' Bible slides before they go to air.
 struct ScriptureWavePanel: View {
     @Binding var screen: ScreenConfig
@@ -9,13 +9,19 @@ struct ScriptureWavePanel: View {
     /// The last check, kept until a reading or the layout changes: it lays out every Bible slide in the services.
     @State private var result: (findings: [ScriptureWave.Finding], total: Int)?
 
+    /// Only the check, of these presentations, for one service's own page.
+    private var only: [Presentation]?
+
     /// `checking`: opened with the check of the services' Bible slides already showing.
-    init(screen: Binding<ScreenConfig>, checking: Bool = false) {
+    init(screen: Binding<ScreenConfig>, checking: Bool = false, only: [Presentation]? = nil) {
         _screen = screen
+        self.only = only
         _checking = State(initialValue: checking)
     }
 
-    var body: some View {
+    var body: some View { if only != nil { check } else { rows } }
+
+    private var rows: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 label("SENDING")
@@ -124,7 +130,7 @@ struct ScriptureWavePanel: View {
 
     /// The services' Bible slides that won't show, or show tall, each with a way to split it.
     private var check: some View {
-        let readings = ScriptureWave.serviceReadings()
+        let readings = only ?? ScriptureWave.serviceReadings()
         return VStack(alignment: .leading, spacing: 8) { if let result { findings(result) } }
             .onChange(of: CheckKey(readings: readings.map { .init(id: $0.id, modified: $0.modified) }, lines: lines, left: left), initial: true) {
                 result = ScriptureWave.check(readings, lines: lines, left: left)
@@ -134,11 +140,11 @@ struct ScriptureWavePanel: View {
     @ViewBuilder private func findings(_ result: (findings: [ScriptureWave.Finding], total: Int)) -> some View {
         let must = result.findings.filter(\.mustFix).count
         if result.total == 0 {
-            Text("The services have no Bible slides yet.").font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)
+            Text(only == nil ? "The services have no Bible slides yet." : "This service has no Bible slides yet.").font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)
         } else if result.findings.isEmpty {
-            Text("All \(result.total) Bible slides in the services fit the bar.").font(Signal.bodySm).foregroundStyle(Signal.success)
+            Text("All \(result.total) Bible slides in \(only == nil ? "the services" : "this service") fit the bar.").font(Signal.bodySm).foregroundStyle(Signal.success)
         } else {
-            Text("\(result.total) Bible slides in the services: \(must) won't show, \(result.findings.count - must) make a tall bar.")
+            Text("\(result.total) Bible slides in \(only == nil ? "the services" : "this service"): \(must) won't show, \(result.findings.count - must) make a tall bar.")
                 .font(Signal.bodySm).foregroundStyle(must > 0 ? Signal.warning : Signal.inkMuted)
             ForEach(result.findings) { f in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {

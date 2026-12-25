@@ -1,142 +1,26 @@
 import SwiftUI
 import AppKit
 
-/// Screen Setup: which display or Blackmagic output each screen goes to.
-/// Nothing is sent anywhere until a screen is given an output here.
-struct ScreenSetupView: View {
+/// Settings, Screens, Video walls and capture cards: canvases (one picture across several screens) and the Blackmagic
+/// outputs. The screens themselves, and which display each goes to, are on the Screens page.
+struct WallsPage: View {
     var store = Store.shared
-    var live = Live.shared
     var deckLink = DeckLinkOutputs.shared
-    @State private var displays = DisplayInfo.all()
-    @State private var tick = 0
     @Bindable private var connectorUI = UIState.shared
 
-    @Environment(\.embeddedPage) private var embedded
-
-    // Video Outputs: what's going where first, then each screen in the order it sits in the
-    // room, then the canvases, then the hardware (displays and Blackmagic connectors) at the bottom.
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                if !embedded { header }
-                statusNotice
-                screenList
                 canvasList
-                devices
+                blackmagic
             }
-            .padding(embedded ? 20 : 32)
+            .padding(20)
             .frame(maxWidth: 980, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Signal.bg)
         .foregroundStyle(Signal.ink)
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
-            displays = DisplayInfo.all()
-        }
-        .onAppear { displays = DisplayInfo.all(); deckLink.refreshDevices() }
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 4) {
-                Caps("System", color: Signal.accent)
-                Text("Video outputs").font(Signal.title).tracking(-0.28)
-            }
-            Spacer()
-            PillButton(title: "Identify displays", height: Signal.controlMD) { OutputWindows.shared.identify() }
-            Menu {
-                ForEach(store.show.screens.filter(\.enabled)) { sc in
-                    Menu(sc.name) {
-                        ForEach(TestPatterns.Kind.allCases, id: \.self) { k in
-                            Button { TestPatterns.shared.set(sc.id, k) } label: {
-                                if TestPatterns.shared.active[sc.id] == k { Label(k.title, systemImage: "checkmark") } else { Text(k.title) }
-                            }
-                        }
-                        Divider()
-                        Button("Off") { TestPatterns.shared.set(sc.id, nil) }
-                    }
-                }
-                Divider()
-                Button("All screens: grid") { for sc in store.show.screens where sc.enabled && sc.role == .audience { TestPatterns.shared.set(sc.id, .grid) } }
-                Button("All off") { TestPatterns.shared.clear() }.disabled(TestPatterns.shared.active.isEmpty)
-            } label: {
-                Text(TestPatterns.shared.active.isEmpty ? "Test patterns" : "Test patterns (\(TestPatterns.shared.active.count) on)")
-            }
-            .fixedSize()
-            .help("Test pattern")
-            SignalSwitch(label: "Outputs", isOn: Binding(get: { live.showScreens }, set: { v in
-                live.showScreens = v
-                OutputWindows.shared.sync()
-            }))
-        }
-    }
-
-    private var presentationScreens: [ScreenConfig] { store.show.screens.filter { $0.role == .audience && $0.enabled } }
-
-    @ViewBuilder private var statusNotice: some View {
-        let live = presentationScreens.filter { $0.output != .none }
-        if live.isEmpty {
-            Notice(tone: .accent, title: "Choose your presentation screen",
-                   text: "Nothing is sent to a display until you choose one. Click a display below and pick Front Screens, or send it to a Blackmagic output.")
-        } else if !self.live.showScreens {
-            Notice(tone: .warning, title: "Outputs are off",
-                   text: "Your screens are set up but hidden. Turn Outputs on, or press Command 1.")
-        } else {
-            // Every enabled screen with an output, the stage included, one line each.
-            let all = roomOrder(store.show.screens.filter { $0.enabled && $0.output != .none })
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(all) { s in
-                    HStack(spacing: 10) {
-                        Circle().fill(deckLinkProblem(s) || held(s) ? Signal.warning : Signal.success).frame(width: 7, height: 7)
-                        Text(s.name).font(Signal.sans(13, .semibold)).frame(width: 150, alignment: .leading).lineLimit(1)
-                        Text(outputLabel(s.output) + (held(s) ? " (waiting)" : "")).font(Signal.mono(12)).foregroundStyle(Signal.inkMuted).lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                }
-                if let s = all.first(where: held) {
-                    Text("\(s.name) is waiting: it would cover the display you're working on. Choose Screens > Reopen Output Windows to show it anyway.")
-                        .font(Signal.sans(11)).foregroundStyle(Signal.warning).padding(.top, 2)
-                }
-                Text("Command 1 hides or shows every output.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle).padding(.top, 2)
-            }
-            .padding(.vertical, 12).padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Signal.rMD).fill(Signal.successSoft))
-        }
-    }
-
-    /// A Blackmagic screen whose output hasn't opened.
-    /// A screen whose display the outputs left free for the operator.
-    private func held(_ s: ScreenConfig) -> Bool {
-        guard case .display(let stored) = s.output, let id = OutputWindows.shared.spared else { return false }
-        return DisplayInfo.find(stored)?.id == id
-    }
-
-    private func deckLinkProblem(_ s: ScreenConfig) -> Bool {
-        switch s.output {
-        case .decklink, .decklinkFillKey, .decklinkGroup: return deckLink.builtWithSDK && deckLink.running[s.id] == nil
-        default: return false
-        }
-    }
-
-    /// The order screens sit in the room: presentation screens on a canvas left to right, other
-    /// presentation screens, stage screens, then the feeds for switchers and the network (fill and
-    /// key, NDI). Ties keep the order they were added in.
-    func roomOrder(_ screens: [ScreenConfig]) -> [ScreenConfig] {
-        func rank(_ s: ScreenConfig) -> (Int, Double) {
-            switch s.output {
-            case .decklink(_, _, true), .decklinkFillKey, .ndi: return (3, 0)
-            default: break
-            }
-            if s.role == .stage { return (2, 0) }
-            if s.canvasID != nil { return (0, s.canvasPart?.x ?? 0) }
-            return (1, 0)
-        }
-        return screens.enumerated().sorted { a, b in
-            let (ra, rb) = (rank(a.element), rank(b.element))
-            return ra.0 != rb.0 ? ra.0 < rb.0 : (ra.1 != rb.1 ? ra.1 < rb.1 : a.offset < b.offset)
-        }.map(\.element)
+        .onAppear { deckLink.refreshDevices() }
     }
 
     // MARK: Canvases
@@ -153,7 +37,7 @@ struct ScreenSetupView: View {
                 }
             }
             if store.show.canvases.isEmpty {
-                Text("A canvas is one picture stretched across several screens (LED walls side by side, blended projectors), or a screen's own media apart from the rest. Add one, then choose it for each screen below.")
+                Text("A canvas is one picture stretched across several screens (LED walls side by side, blended projectors), or a screen's own media apart from the rest. Add one, then choose it under More on each screen's card.")
                     .font(Signal.bodySm).foregroundStyle(Signal.inkSubtle).fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(store.show.canvases.enumerated()), id: \.element.id) { i, c in
@@ -198,110 +82,6 @@ struct ScreenSetupView: View {
         let idx = store.show.screens.indices.filter { store.show.screens[$0].canvasID == id }
         for (n, k) in idx.enumerated() { store.show.screens[k].canvasPart = .slice(n, of: idx.count) }
         store.showChanged()
-    }
-
-    // MARK: Devices: the hardware, below the screens that use it
-
-    private var devices: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Caps("Devices")
-                Text("The displays and video outputs on this Mac. Click one to send a screen to it.")
-                    .font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)
-            }
-            arrangement
-            blackmagic
-        }
-    }
-
-    // MARK: Display arrangement
-
-    private var arrangement: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Displays").font(Signal.sans(13, .semibold)).foregroundStyle(Signal.inkMuted)
-            GeometryReader { geo in
-                let union = displays.reduce(CGRect.null) { $0.union($1.frame) }
-                let scale = union.isNull ? 1 : min((geo.size.width - 2) / union.width, (geo.size.height - 2) / union.height)
-                let offsetX = (geo.size.width - union.width * scale) / 2
-                ZStack(alignment: .topLeading) {
-                    ForEach(displays) { d in
-                        let r = CGRect(x: (d.frame.minX - union.minX) * scale + offsetX,
-                                       y: (union.maxY - d.frame.maxY) * scale,     // AppKit's y runs up
-                                       width: d.frame.width * scale, height: d.frame.height * scale)
-                        displayTile(d, size: CGSize(width: max(40, r.width - 6), height: max(30, r.height - 6)))
-                            .position(x: r.midX, y: r.midY)
-                    }
-                }
-            }
-            .frame(height: 150)
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: Signal.rMD).fill(Signal.surfaceSunken))
-            .overlay(RoundedRectangle(cornerRadius: Signal.rMD).stroke(Signal.line))
-            Text("Click a display to choose what it shows. Displays are arranged as they are in System Settings, Displays.")
-                .font(Signal.bodySm).foregroundStyle(Signal.inkSubtle)
-            // Identical displays can come up swapped after a restart.
-            ForEach(Array(DisplayCheck.swappable.enumerated()), id: \.offset) { _, pair in
-                let (d1, s1, d2, s2) = pair
-                Notice(tone: .warning, title: "\(d1.name) \(d1.number) and \(d2.number) are the same model",
-                       text: "The Mac can swap identical displays when it starts. Click Identify to see which is which. If \(s1.name) and \(s2.name) are the wrong way round, click Swap.")
-                HStack(spacing: 8) {
-                    PillButton(title: "Identify") { OutputWindows.shared.identify() }
-                    PillButton(title: "Swap \(s1.name) and \(s2.name)") { DisplayCheck.swap(s1.id, s2.id) }
-                }
-                .help("\(d1.name) \(d1.number) shows \(s1.name); \(d2.name) \(d2.number) shows \(s2.name)")
-            }
-        }
-    }
-
-    private func screens(on d: DisplayInfo) -> [ScreenConfig] {
-        store.show.screens.filter { if case .display(let s) = $0.output { return DisplayInfo.find(s)?.id == d.id }; return false }
-    }
-
-    private func displayTile(_ d: DisplayInfo, size: CGSize) -> some View {
-        let assigned = screens(on: d)
-        let isOperator = d.id == OutputWindows.operatorDisplay?.id
-        return Menu {
-            ForEach(store.show.screens) { s in
-                Button((assigned.contains(s) ? "✓ " : "") + "Show \(s.name) here") { assign(s.id, to: d) }
-            }
-            Divider()
-            Button("Don't use this display") {
-                for s in assigned { setOutput(s.id, .none) }
-            }
-            .disabled(assigned.isEmpty)
-        } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: Signal.rSM)
-                    .fill(assigned.isEmpty ? Signal.surface : Signal.surfaceRaised)
-                RoundedRectangle(cornerRadius: Signal.rSM)
-                    .stroke(assigned.isEmpty ? Signal.line : Signal.success, lineWidth: assigned.isEmpty ? 1 : 2)
-                // A tile is as big as its display drawn to scale, often smaller than all its details:
-                // show what fits (everything, then the number and screens, then the number) inside it.
-                let number = Text("\(d.number)").font(Signal.sans(28, .bold)).foregroundStyle(Signal.inkSubtle)
-                let badges = HStack(spacing: 4) {
-                    if isOperator { Badge(text: "Operator") }
-                    ForEach(assigned) { Badge(text: $0.name, tone: .success, dot: true) }
-                }
-                ViewThatFits {
-                    VStack(spacing: 6) {
-                        number
-                        Text(d.name).font(Signal.sans(13, .semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                        Text(verbatim: "\(Int(d.pixels.width)) × \(Int(d.pixels.height))").font(Signal.mono(11)).foregroundStyle(Signal.inkSubtle)
-                        badges
-                    }
-                    VStack(spacing: 4) { number; badges }
-                    number
-                }
-                .padding(8)
-            }
-            .frame(width: size.width, height: size.height)
-            .clipShape(RoundedRectangle(cornerRadius: Signal.rSM))
-            .contentShape(Rectangle())
-            .help("\(d.name) \(d.number), \(Int(d.pixels.width)) × \(Int(d.pixels.height))")
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
     }
 
     // MARK: Blackmagic
@@ -354,7 +134,7 @@ struct ScreenSetupView: View {
                                 Button("Switch the card to its keying profile (\(p))…") { switchProfile(dev) }
                             }
                             Divider()
-                            Button("Don't use this output") { for s in assigned { setOutput(s.id, .none) } }.disabled(assigned.isEmpty)
+                            Button("Don't use this output") { for s in assigned { ScreenOff.ask(.nowhere, s.id) } }.disabled(assigned.isEmpty)
                         } label: {
                             HStack(spacing: 10) {
                                 Image(systemName: "rectangle.connected.to.line.below").foregroundStyle(Signal.inkSubtle)
@@ -380,92 +160,6 @@ struct ScreenSetupView: View {
         }
     }
 
-    // MARK: Screens
-
-    private var screenList: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Caps("Screens")
-                Spacer()
-                PillButton(title: "Add presentation screen") {
-                    store.editShow { $0.screens.append(ScreenConfig(name: "Screen \($0.screens.count + 1)", role: .audience)) }
-                }
-                PillButton(title: "Add stage screen") {
-                    store.editShow { s in
-                        var sc = ScreenConfig(name: "Stage \(s.screens.filter { $0.role == .stage }.count + 1)", role: .stage)
-                        sc.stageLayoutID = s.stageLayouts.first?.id
-                        s.screens.append(sc)
-                    }
-                }
-                // One per library: the live Bible slide as the Wave bar, sent clear over NDI for OBS.
-                if !store.show.screens.contains(where: { $0.content == .scriptureWave }) {
-                    PillButton(title: "Add Scripture Wave for OBS") { ScriptureWave.setUp() }
-                }
-                // And one for notes, which are too long for the bar.
-                if !store.show.screens.contains(where: { $0.content == .notes }) {
-                    PillButton(title: "Add Notes for OBS") { StreamNotes.setUp() }
-                }
-            }
-            // On screens in the order they sit in the room; turned-off ones folded away below.
-            let on = roomOrder(store.show.screens.filter(\.enabled)).map(\.id)
-            let off = store.show.screens.filter { !$0.enabled }.map(\.id)
-            VStack(spacing: 12) {
-                ForEach(on, id: \.self) { id in screenCard(id) }
-            }
-            if !off.isEmpty {
-                DisclosureGroup(isExpanded: $connectorUI.showDisabledScreens) {
-                    VStack(spacing: 12) {
-                        ForEach(off, id: \.self) { id in screenCard(id) }
-                    }
-                    .padding(.top, 8)
-                } label: {
-                    Text("Turned off (\(off.count)): " + store.show.screens.filter { !$0.enabled }.map(\.name).joined(separator: ", "))
-                        .font(Signal.sans(12, .semibold)).foregroundStyle(Signal.inkMuted)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder private func screenCard(_ id: UUID) -> some View {
-        if let i = store.show.screens.firstIndex(where: { $0.id == id }) {
-            ScreenRow(screen: store.showBinding.screens[i], displays: displays, onAssign: { assign(id, to: $0) }, onDelete: {
-                store.editShow { $0.screens.removeAll { $0.id == id } }
-            })
-            .background(RoundedRectangle(cornerRadius: Signal.rMD).fill(Signal.surface))
-            .overlay(RoundedRectangle(cornerRadius: Signal.rMD).stroke(Signal.line))
-        }
-    }
-
-    // MARK: Assigning
-
-    private func assign(_ screenID: UUID, to d: DisplayInfo) {
-        if d.id == OutputWindows.operatorDisplay?.id {
-            let a = NSAlert()
-            a.messageText = "Use the screen you're working on?"
-            a.informativeText = "\(d.name) is where Churchfront Screens is open. The output will cover it. Press Command 1 at any time to hide every output."
-            a.addButton(withTitle: "Use this display")
-            a.addButton(withTitle: "Cancel")
-            guard a.runModal() == .alertFirstButtonReturn else { return }
-            OutputWindows.shared.coverOperator = true
-        }
-        // One screen per display: whatever was there moves off.
-        store.editShow { s in
-            for i in s.screens.indices {
-                if case .display(let stored) = s.screens[i].output, DisplayInfo.find(stored)?.id == d.id, s.screens[i].id != screenID {
-                    s.screens[i].output = .none
-                }
-            }
-            if let i = s.screens.firstIndex(where: { $0.id == screenID }) {
-                s.screens[i].output = d.target
-                s.screens[i].width = Int(d.pixels.width)
-                s.screens[i].height = Int(d.pixels.height)
-                s.screens[i].enabled = true
-            }
-        }
-        if !live.showScreens { live.showScreens = true }
-        OutputWindows.shared.sync()
-    }
-
     private func switchProfile(_ dev: DeckLinkDevice) {
         let a = NSAlert()
         a.messageText = "Switch \(dev.name) to \(dev.keyingProfile ?? "its keying profile")?"
@@ -479,20 +173,6 @@ struct ScreenSetupView: View {
     private func setOutput(_ id: UUID, _ t: OutputTarget) {
         store.editShow { s in if let i = s.screens.firstIndex(where: { $0.id == id }) { s.screens[i].output = t } }
         OutputWindows.shared.sync()
-    }
-
-    func outputLabel(_ t: OutputTarget) -> String {
-        switch t {
-        case .none: "nothing"
-        case .window: "a window on this Mac"
-        case .display(let s): DisplayInfo.find(s)?.name ?? "\(DisplayInfo.name(of: s)) (not connected)"
-        case .decklink(let i, let mode, let key):
-            (deckLink.devices.first { $0.index == i }?.name ?? "Blackmagic \(i + 1)") + " \(mode)" + (key ? ", fill and key" : "")
-        case .decklinkFillKey(let f, let k, let mode):
-            "fill on \(deckLink.name(f)), key on \(deckLink.name(k)) \(mode)"
-        case .ndi(let name, let alpha): "NDI as \"\(NDIOutputs.prefix)\(name)\"" + (alpha ? " with alpha" : "")
-        case .decklinkGroup(let t): t.map { deckLink.name($0.device) }.joined(separator: " + ")
-        }
     }
 }
 
@@ -516,14 +196,14 @@ struct ScreenRow: View {
                     TextField("Name", text: $screen.name).textFieldStyle(.plain).font(Signal.subheading)
                     Badge(text: roleTitle, tone: screen.role == .stage ? .neutral : .accent)
                     Spacer()
-                    SignalSwitch(label: "On", isOn: $screen.enabled)
+                    SignalSwitch(label: screen.enabled ? "On" : "Off", isOn: Binding(get: { screen.enabled }, set: { if $0 { ScreenOff.turnOn(screen.id) } else { ScreenOff.ask(.off, screen.id) } }))
                     Button(role: .destructive, action: onDelete) { Image(systemName: "trash").foregroundStyle(Signal.inkSubtle) }
-                        .buttonStyle(.plain).help("Remove screen")
+                        .buttonStyle(.plain).help("Delete this screen").accessibilityLabel("Delete \(screen.name)")
                 }
                 HStack(spacing: 8) {
                     Text("OUTPUT").font(Signal.label).tracking(12 * 0.09).foregroundStyle(Signal.inkMuted).frame(width: 70, alignment: .leading)
                     Menu(currentLabel) {
-                        Button("None") { screen.output = .none }
+                        Button("None") { if screen.output != .none { ScreenOff.ask(.nowhere, screen.id) } }
                         Section("Displays") {
                             ForEach(displays) { d in Button("\(d.number). \(d.name)") { onAssign(d) } }
                         }
@@ -585,7 +265,7 @@ struct ScreenRow: View {
                 if case .ndi(let n, let a) = screen.output {
                     HStack(spacing: 8) {
                         Text("NDI NAME").font(Signal.label).tracking(12 * 0.09).foregroundStyle(Signal.inkMuted).frame(width: 70, alignment: .leading)
-                        TextField("", text: Binding(get: { n }, set: { screen.output = .ndi(name: $0, alpha: a) })).frame(width: 180)
+                        NDINameField(name: n) { screen.output = .ndi(name: $0, alpha: a) }.frame(width: 180)
                         Toggle("Alpha", isOn: Binding(get: { a }, set: { screen.output = .ndi(name: n, alpha: $0) })).toggleStyle(.checkbox)
                         Text(NDIFeed.runtime == nil ? "NDI isn't installed on this Mac" : "Appears as \"\(NDIOutputs.prefix)\(n)\"")
                             .font(Signal.mono(11)).foregroundStyle(Signal.inkSubtle)
@@ -597,7 +277,7 @@ struct ScreenRow: View {
                 if screen.content == .scriptureWave { ScriptureWavePanel(screen: $screen) }
                 if screen.content == .notes { StreamNotesPanel(screen: screen) }
                 // Every screen goes to CueLights on this Mac unless turned off here.
-                if screen.content == nil {
+                if screen.content == nil, WhatWeUse.on(.services) || screen.lightsShare != nil {
                 HStack(spacing: 8) {
                     Text("CHURCHFRONT LIGHTS").font(Signal.label).tracking(12 * 0.09).foregroundStyle(Signal.inkMuted).lineLimit(2).minimumScaleFactor(0.6).frame(width: 70, alignment: .leading)
                     Picker("", selection: Binding(get: { screen.lightsShare == "words" || screen.lightsShare == "off" ? screen.lightsShare! : "" },
@@ -611,7 +291,7 @@ struct ScreenRow: View {
                 }
                 }
                 if screen.role == .audience, screen.content == nil {
-                    HStack(spacing: 8) {
+                    if WhatWeUse.on(.walls) || screen.canvasID != nil { HStack(spacing: 8) {
                         Text("CANVAS").font(Signal.label).tracking(12 * 0.09).foregroundStyle(Signal.inkMuted).frame(width: 70, alignment: .leading)
                         Picker("", selection: Binding(get: { screen.canvasID }, set: { screen.canvasID = $0; if $0 == nil { screen.canvasPart = nil } })) {
                             Text("Its own picture").tag(UUID?.none)
@@ -627,7 +307,7 @@ struct ScreenRow: View {
                                           format: .number.precision(.fractionLength(0...3))).frame(width: 52)
                             }
                         }
-                    }
+                    } }
                     ShapeEditor(shape: $screen.shape)
                 }
                 if screen.role == .stage {
@@ -678,6 +358,29 @@ struct ScreenRow: View {
         case .ndi(let name, let alpha): "NDI: \(name)" + (alpha ? ", alpha" : "")
         case .decklinkGroup(let t): "Split across \(t.count) outputs"
         }
+    }
+}
+
+/// The name a feed goes out under. OBS finds the feed by it, and changing it closes the feed and opens another, so it is
+/// taken once, on Return or on leaving the box, and never while it is being typed.
+private struct NDINameField: View {
+    var name: String
+    var commit: (String) -> Void
+    @State private var draft = ""
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        TextField("", text: $draft)
+            .focused($typing)
+            .onAppear { draft = name }
+            .onChange(of: name) { draft = name }
+            .onChange(of: typing) { if !typing { take() } }
+            .onSubmit { take() }
+    }
+
+    private func take() {
+        let new = draft.trimmingCharacters(in: .whitespaces)
+        if new.isEmpty { draft = name } else if new != name { commit(new) }
     }
 }
 
@@ -860,7 +563,7 @@ struct OutputGroupEditor: View {
                         Text("w"); TextField("", value: field(i, \.w), format: .number).frame(width: 52)
                         Text("h"); TextField("", value: field(i, \.h), format: .number).frame(width: 52)
                     }.font(Signal.mono(11)).foregroundStyle(Signal.inkSubtle)
-                    Button { var t = tiles; t.remove(at: i); t.isEmpty ? (screen.output = .none) : set(t) } label: {
+                    Button { var t = tiles; t.remove(at: i); t.isEmpty ? ScreenOff.ask(.nowhere, screen.id) : set(t) } label: {
                         Image(systemName: "minus.circle").foregroundStyle(Signal.inkSubtle)
                     }.buttonStyle(.plain).help("Remove part")
                 }

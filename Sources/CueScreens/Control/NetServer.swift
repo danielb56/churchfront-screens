@@ -196,6 +196,7 @@ final class TCPLineServer: NetServer, @unchecked Sendable {
             }
             if isComplete, !buf.isEmpty { lines.append(TCPLineServer.text(buf)); buf = Data() }
             if buf.count > 65_536 { buf = Data() }         // no line that long is a command
+            if lines.contains(where: { NetAccess.isWebRequest(Data($0.utf8)) }) { self.close(c); return }
             for line in lines where !line.isEmpty { self.deliver(line, on: c) }
             if isComplete || error != nil {
                 // Let any replies go out first.

@@ -12,7 +12,7 @@ enum HoverName {
     }
 }
 
-/// The switch between Operator, Programmer, Engineer and Broadcast, always in the toolbar.
+/// The switch between Show, Edit and Stream, always in the toolbar.
 struct ModeSwitch: View {
     var ui = UIState.shared
     var body: some View {

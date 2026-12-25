@@ -110,7 +110,7 @@ final class Store {
                 do {
                     try fm.moveItem(at: showFile, to: aside)
                     showDirty = true
-                    report("show.json is damaged. It was kept as \(aside.lastPathComponent), and the app started on defaults. Settings, Library and Backups has earlier copies.")
+                    report("show.json is damaged. It was kept as \(aside.lastPathComponent), and the app started on defaults. Settings, Library and backups has earlier copies.")
                 } catch {
                     showFileLocked = true
                     report("show.json is damaged and couldn't be moved aside (\(error.localizedDescription)). Running on defaults; it will not be saved over.")
@@ -140,10 +140,19 @@ final class Store {
         var list: [Presentation] = []
         let files = (try? fm.contentsOfDirectory(at: presentationsDir, includingPropertiesForKeys: nil)) ?? []
         unreadFiles = []
+        var spares: [String] = []
         for f in files where f.pathExtension == "json" {
             do {
                 let (data, moved) = remapMedia(try Data(contentsOf: f))
                 let p = try dec.decode(Presentation.self, from: data)
+                // The same presentation in two files (a sync service's conflict copy, a copy made in Finder): the
+                // newest is used, and the other file is left as it is.
+                if let other = fileNames[p.id], let k = list.firstIndex(where: { $0.id == p.id }) {
+                    guard p.modified > list[k].modified else { spares.append(f.lastPathComponent); continue }
+                    spares.append(other)
+                    list.remove(at: k)
+                    dirty.remove(p.id)
+                }
                 list.append(p)
                 fileNames[p.id] = f.lastPathComponent
                 if moved { dirty.insert(p.id) }
@@ -153,7 +162,11 @@ final class Store {
         }
         if !unreadFiles.isEmpty {
             report("\(unreadFiles.count == 1 ? "A presentation" : "\(unreadFiles.count) presentations") could not be read: \(unreadFiles.sorted().joined(separator: ", ")). "
-                   + "The files are kept as they are. Settings, Library and Backups has earlier copies.")
+                   + "The files are kept as they are. Settings, Library and backups has earlier copies.")
+        }
+        if !spares.isEmpty {
+            report("Two copies of the same presentation were found. The newest is used, and the other was left as it is: \(spares.sorted().joined(separator: ", ")).")
+            unreadFiles.formUnion(spares.map { $0.lowercased() })
         }
         if list.isEmpty && showDirty && !showFileLocked && showMissing {
             // First launch: a starter library.
@@ -162,7 +175,7 @@ final class Store {
             show.playlists = Defaults.playlists(list)
         }
         list = list.map(Self.muteOldColors)
-        if !show.themes.isEmpty { seedTypeThemes(&list) }
+        if !show.themes.isEmpty, !showFileLocked { seedTypeThemes(&list) }
         presentations = list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         // Files still named by id (or by an old name) are renamed after their presentation by the save below.
         for p in presentations where fileNames[p.id] != fileName(for: p) { dirty.insert(p.id) }
@@ -255,7 +268,9 @@ final class Store {
     var currentPlaylist: Playlist? {
         if let id = directorPlaylistID, let pl = playlist(id) { return pl }
         let today = Calendar.current.startOfDay(for: Date())
-        let dated = show.playlists.filter { $0.date != nil }
+        // A service already held, kept in Past services, is never the one in use, even on its own day.
+        let past = Set(show.playlistFolders.filter { $0.name == NextWeek.folder }.flatMap(\.items))
+        let dated = show.playlists.filter { $0.date != nil && !past.contains($0.id) }
         if let next = dated.filter({ $0.date! >= today }).min(by: { $0.date! < $1.date! }) { return next }
         return dated.max(by: { $0.date! < $1.date! }) ?? numberedPlaylists.first
     }
@@ -299,12 +314,14 @@ final class Store {
     func update(_ p: Presentation) {
         var p = p
         // A change made through a duplicated service item is saved as a version of its own.
+        let asked = p.id
         if let own = Versions.ownVersion(of: p, in: self) { p = own }
         p.modified = Date()
         if let i = presentations.firstIndex(where: { $0.id == p.id }) {
             let old = presentations[i]
             if undoPaused == 0 { Self.stampCues(&p, from: old) }
-            recordUndo(p.id.uuidString, name: "Edited \(p.name)", before: snapshot()) { $0.update(old) }
+            let was = old, now = p
+            recordUndo(p.id.uuidString, name: "Edited \(p.name)", words: UndoWords.change(from: was, to: now), before: snapshot()) { $0.putBack(old) }
             presentations[i] = p
             // The live cues hold play order indexes: keep them on the same slide.
             let new = p
@@ -312,13 +329,42 @@ final class Store {
         } else {
             let id = p.id
             if undoPaused == 0 { Self.stampCues(&p, from: nil) }
-            recordUndo(id.uuidString, name: "Added \(p.name)", before: snapshot()) { $0.delete(id) }
+            let kind = p.kind
+            recordUndo(id.uuidString, name: "Added \(p.name)", words: "made \(UndoWords.thing(kind))", before: snapshot()) { s in
+                if asked != id { s.onMain { Live.shared.versionMade(from: id, to: asked, undone: true) } }
+                s.delete(id)
+            }
             presentations.append(p)
             presentations.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            if asked != id { onMain { Live.shared.versionMade(from: asked, to: id) } }
         }
         dirty.insert(p.id)
         scheduleSave()
         Store.changed?(.presentation(p.id))
+    }
+
+    /// Undo and Redo put a presentation back. In Edit, the slides of one that is on the screens change only with Save,
+    /// so what would change in them waits, as typing does. Words already waiting in a slide are newer, and stay.
+    private func putBack(_ old: Presentation) {
+        guard let now = presentation(old.id) else { update(old); return }
+        let ids = { (p: Presentation) in Set(p.groups.flatMap { $0.slides.map(\.id) }) }
+        settleHeld(ids(now).subtracting(ids(old)), in: old.id)
+        let waits = MainActor.assumeIsolated { UIState.shared.simpleEditing && EditSlides.onScreens(old.id) }
+        guard waits, heldSlides == nil || heldSlides?.presentation == old.id else { update(old); return }
+        var out = old
+        var held = heldSlides ?? HeldSlides(presentation: old.id, slides: [:])
+        for gi in out.groups.indices {
+            for si in out.groups[gi].slides.indices {
+                let slide = out.groups[gi].slides[si]
+                guard let at = Self.place(of: slide.id, in: now) else { continue }
+                let saved = now.groups[at.group].slides[at.slide]
+                guard saved != slide else { continue }
+                if held.slides[slide.id] == nil { held.slides[slide.id] = slide }
+                out.groups[gi].slides[si] = saved
+            }
+        }
+        heldSlides = held.all.isEmpty ? nil : held
+        update(out)
     }
 
     /// The screens engine never saves: the app owns the library. It takes the
@@ -340,7 +386,8 @@ final class Store {
     func adoptShow(_ s: ShowConfig) { show = s; lastShow = s; onMain { Live.shared.playlistsChanged() } }
 
     func delete(_ id: UUID) {
-        if let old = presentation(id) { recordUndo("delete " + id.uuidString, name: "Deleted \(old.name)", before: snapshot()) { $0.update(old) } }
+        let gone = presentation(id)
+        if let old = gone { recordUndo("delete " + id.uuidString, name: "Deleted \(old.name)", words: "deleted \(UndoWords.thing(old.kind))", before: snapshot()) { $0.update(old) } }
         presentations.removeAll { $0.id == id }
         // Moved to the Trash, so a mistake can be undone in Finder.
         let f = presentationsDir.appendingPathComponent(fileNames[id] ?? "\(id.uuidString).json")
@@ -352,6 +399,8 @@ final class Store {
             show.playlists[i].items.removeAll { if case .presentation(id) = $0.kind { return true }; return false }
         }
         showChanged()
+        // Taking it out of its services is part of the same step, which is named for the deleting.
+        if let gone, undoManager.groupingLevel > 0 { undoManager.setActionName("deleted \(UndoWords.thing(gone.kind))") }
         Store.changed?(.deleted(id))
     }
 
@@ -364,7 +413,13 @@ final class Store {
         if show.softLoops != lastShow.softLoops { SoftLoop.shared.setEnabled(show.softLoops) }
         let before = lastShow
         if undoPaused == 0 { Self.stampSteps(&show, from: before) }
-        recordUndo("show", name: ChangeEntry.describe(before, show), before: Snapshot(show: before, presentations: presentations)) { $0.restoreShow(before) }
+        let after = show
+        // A screen turned off or deleted is a step of its own, so Undo takes back that and nothing else. Redo does it again.
+        let gone = Self.lost(from: before, to: after)
+        let back = Self.taken(from: before, to: after, eitherWay: undoManager.isUndoing)
+        if Self.testActing { for id in gone { offByHand[id] = Date() } }
+        let key = gone.isEmpty ? "show" : "show " + gone.map(\.uuidString).sorted().joined(separator: " ")
+        recordUndo(key, name: ChangeEntry.describe(before, show), words: UndoWords.change(from: before, to: after, presentations), before: Snapshot(show: before, presentations: presentations)) { $0.restoreShow(before, screens: back) }
         lastShow = show
         showDirty = true
         onMain { Live.shared.playlistsChanged() }     // playlist item indexes follow their items
@@ -395,28 +450,63 @@ final class Store {
         body()
     }
 
-    private func recordUndo(_ key: String, name: @autoclosure () -> String = "", before: @autoclosure () -> Snapshot? = nil, _ inverse: @escaping (Store) -> Void) {
+    /// A words box in Edit, while a change typed in it is being saved. What is typed in one box is one undo step
+    /// until the typing stops for a while or leaves the box (`endTyping`), however long the words are.
+    @ObservationIgnored private var typingBox: String?
+    private static let typingPause = 5.0
+
+    func typing(in box: String, _ body: () -> Void) {
+        typingBox = box
+        defer { typingBox = nil }
+        body()
+    }
+
+    /// The next thing typed starts an undo step of its own.
+    func endTyping() { lastUndoKey = "" }
+
+    /// Moves on when what Undo or Redo would do changes, so a button that says it in words is drawn again.
+    private(set) var undoTurn = 0
+    private func undoTurned() { DispatchQueue.main.async { [weak self] in self?.undoTurn &+= 1 } }
+
+    private func recordUndo(_ key: String, name: @autoclosure () -> String = "", words: @autoclosure () -> String = "", before: @autoclosure () -> Snapshot? = nil, _ inverse: @escaping (Store) -> Void) {
         guard Thread.isMainThread, !Store.readOnly, undoPaused == 0 else { return }
         let u = undoManager
+        let key = typingBox.map { key + " " + $0 } ?? key
+        let burst = typingBox == nil ? 0.8 : Self.typingPause
+        // Undoing this step makes the operator's step before it the newest again, so Claude's between them come first.
+        let earlier = lastOperatorStepAt
         if !u.isUndoing && !u.isRedoing {
             guard Self.operatorIsActing() else { return }
             // Later changes in the same burst keep the first step's snapshot.
-            if key == lastUndoKey, Date().timeIntervalSince(lastUndoAt) < 0.8 { lastUndoAt = Date(); return }
+            if key == lastUndoKey, Date().timeIntervalSince(lastUndoAt) < burst { lastUndoAt = Date(); return }
             lastUndoKey = key
             lastUndoAt = Date()
             lastOperatorStepAt = Date()
             if let b = before() { let n = name(); if !n.isEmpty { logChange(ChangeEntry(who: .you, name: n, before: b)) } }
         } else {
             lastUndoKey = ""
+            if u.isUndoing { lastUndoneAt = Date() }
         }
-        u.registerUndo(withTarget: self) { inverse($0) }
+        u.registerUndo(withTarget: self) { inverse($0); $0.lastOperatorStepAt = earlier }
+        // Undo keeps the name of the step for Redo, so it is only worked out when the change is made.
+        if !u.isUndoing && !u.isRedoing { let w = words(); if !w.isEmpty { u.setActionName(w) } }
+        undoTurned()
     }
 
     /// True while the app is answering a click, drag or key the operator just made, so changes that arrive from
     /// the network or a timer are left out of undo.
     nonisolated(unsafe) static var testActing = false     // MacKeysSelfTest stands in for the operator
     /// Runs `body` as if the operator did it (self-tests).
-    static func withTestActing(_ body: () -> Void) { let was = testActing; testActing = true; body(); testActing = was }
+    static func withTestActing(_ body: () -> Void) { byHand(body) }
+    /// Runs `body` as the operator's own doing, so Undo takes it back. For what only the operator does and a click or
+    /// key may not show: a file dropped from Finder or picked in the Open window, words spoken to the Mac, a button
+    /// pressed with VoiceOver.
+    static func byHand<T>(_ body: () -> T) -> T {
+        let was = testActing
+        testActing = true
+        defer { testActing = was }
+        return body()
+    }
     /// True while a connector tool runs (its changes become one undo step, below).
     nonisolated(unsafe) static var connectorActing = false
     private static func operatorIsActing() -> Bool {
@@ -427,10 +517,40 @@ final class Store {
         return input.contains(e.type) && ProcessInfo.processInfo.systemUptime - e.timestamp < 1.0
     }
 
+    /// The screens a change turned off, left with nowhere to go, or deleted.
+    static func lost(from old: ShowConfig, to new: ShowConfig) -> Set<UUID> {
+        guard old.screens != new.screens else { return [] }
+        return Set(old.screens.filter { was in
+            guard let now = new.screens.first(where: { $0.id == was.id }) else { return true }
+            return was.enabled && !now.enabled || was.output != .none && now.output == .none
+        }.map(\.id))
+    }
+
+    /// Every screen whose output or switch a change touched, with where the change left it, when the change took a
+    /// screen away (`lost`); empty for any other change. A screen that took over a lost one's display goes back with it.
+    /// `eitherWay`: also when the change brought one back, for Redo and for undoing a take-back.
+    private static func taken(from old: ShowConfig, to new: ShowConfig, eitherWay: Bool = false) -> [UUID: OutputTarget] {
+        guard !lost(from: old, to: new).isEmpty || (eitherWay && !lost(from: new, to: old).isEmpty) else { return [:] }
+        var out: [UUID: OutputTarget] = [:]
+        for was in old.screens {
+            guard let now = new.screens.first(where: { $0.id == was.id }) else { out[was.id] = OutputTarget.none; continue }
+            if now.output != was.output || now.enabled != was.enabled { out[was.id] = now.output }
+        }
+        return out
+    }
+
+    /// When the operator last turned off or deleted each screen by hand. One of Claude's calls can be waiting
+    /// meanwhile, and undoing that call leaves such a screen as the operator put it.
+    @ObservationIgnored private var offByHand: [UUID: Date] = [:]
+    private func takenByClaude(since old: Snapshot) -> [UUID: OutputTarget] {
+        Self.taken(from: old.show, to: show).filter { (offByHand[$0.key] ?? .distantPast) < old.at }
+    }
+
     /// Puts the library's show back as it was, except what decides which outputs are open and what look is
-    /// live: undo never brings a screen back up or changes what the room sees (outputs must
-    /// always come down at once).
-    private func restoreShow(_ old: ShowConfig) {
+    /// live: undoing any other change never brings a screen up or changes what the room sees. `screens` are the ones
+    /// a change that took a screen away touched, with where it left them (`taken`): those go back to how they were.
+    private func restoreShow(_ old: ShowConfig, screens back: [UUID: OutputTarget] = [:]) {
+        let were = show.screens
         var s = old
         s.lookID = show.lookID
         s.directorLinks = show.directorLinks
@@ -441,37 +561,50 @@ final class Store {
             s.control.proPresenterAPIEnabled = show.control.proPresenterAPIEnabled
             s.control.proPresenterAPIPort = show.control.proPresenterAPIPort
             s.control.directorAddress = show.control.directorAddress
+            s.control.proPresenterFollow = show.control.proPresenterFollow
+            s.control.proPresenterFollowAddress = show.control.proPresenterFollowAddress
         }
         for i in s.screens.indices {
+            let went = back[s.screens[i].id]
             if let now = show.screens.first(where: { $0.id == s.screens[i].id }) {
-                s.screens[i].output = now.output
-                s.screens[i].enabled = now.enabled
+                // One that has been sent somewhere else since the change stays there.
+                if went == nil || (now.output != .none && now.output != went) { s.screens[i].output = now.output }
+                if went == nil { s.screens[i].enabled = now.enabled }
                 s.screens[i].lightsShare = now.lightsShare
-            } else {
+            } else if went == nil {
                 s.screens[i].output = .none
                 s.screens[i].lightsShare = nil
             }
         }
         show = s
         showChanged()
+        if were != s.screens { onMain { OutputWindows.shared.sync() } }
     }
 
     /// The library as it stands, for a connector call's undo step. Cheap: the arrays share storage until changed.
-    struct Snapshot { let show: ShowConfig; let presentations: [Presentation] }
+    struct Snapshot { let show: ShowConfig; let presentations: [Presentation]; let at = Date() }
     func snapshot() -> Snapshot { Snapshot(show: show, presentations: presentations) }
 
     /// Claude's changes, newest last: each connector call that changed the library, with the library as it
     /// was before. Kept apart from the UndoManager, whose run loop grouping folds calls together while the
     /// screens redraw (the run loop never idles), so one undo would take back several of Claude's changes.
-    @ObservationIgnored private(set) var connectorUndo: [(snapshot: Snapshot, name: String, at: Date)] = []
+    @ObservationIgnored private(set) var connectorUndo: [(snapshot: Snapshot, name: String, at: Date, screens: [UUID: OutputTarget])] = []
     @ObservationIgnored private var lastOperatorStepAt = Date.distantPast
+
+    /// Whether two shows save the same. The keys are sorted, as their order can differ from one encoding to the next,
+    /// which left an undo step that does nothing after a call that changed nothing.
+    private static func same(_ a: ShowConfig, _ b: ShowConfig) -> Bool {
+        let e = JSONEncoder(); e.outputFormatting = .sortedKeys
+        return (try? e.encode(a)) == (try? e.encode(b))
+    }
 
     /// After a connector call: one undo step that puts the library back as it was, if the call changed it.
     func registerConnectorUndo(_ old: Snapshot, name: String) {
         guard Thread.isMainThread, !Store.readOnly else { return }
-        let showSame = (try? JSONEncoder().encode(old.show)) == (try? JSONEncoder().encode(show))
-        guard !showSame || old.presentations != presentations else { return }
-        connectorUndo.append((old, name, Date()))
+        guard !Self.same(old.show, show) || old.presentations != presentations else { return }
+        lastUndoKey = ""        // what the operator does next is a step of its own, after this one
+        connectorUndo.append((old, name, Date(), takenByClaude(since: old)))
+        undoTurned()
         if connectorUndo.count > 100 { connectorUndo.removeFirst() }
         logChange(ChangeEntry(who: .ai, name: name, before: old))
     }
@@ -482,24 +615,39 @@ final class Store {
         return undoManager.canUndo ? undoManager.undoActionName : nil
     }
 
+    /// What Undo would take back, for the button that says it: "removed a song". Empty when it has no good name,
+    /// nil when there is nothing to undo.
+    var undoWords: String? {
+        guard let name = nextUndoName else { return nil }
+        guard let c = connectorUndo.last, c.at >= lastOperatorStepAt || !undoManager.canUndo else { return name }
+        if name.hasPrefix("Take back") { return "took back a change" }
+        return name == "Restore backup" ? "put a backup back" : "Claude’s last change"
+    }
+    /// What Undo would take back when that is a screen turned off or deleted, for the notice that offers it.
+    var screenUndoWords: String? { undoWords.flatMap { UndoWords.isScreenGone($0, in: show) ? $0 : nil } }
+    var redoWords: String? { canRedo ? undoManager.redoActionName : nil }
+    @ObservationIgnored private var lastUndoneAt = Date.distantPast
+    /// Redo puts the library back as it was before the last Undo, so not while a newer change of Claude's is in it.
+    var canRedo: Bool { undoManager.canRedo && (connectorUndo.last?.at ?? .distantPast) <= lastUndoneAt }
+
     /// Puts presentations and the show back as in a snapshot, through the same paths as any edit (so what is
     /// live follows by id). The outputs and the live look stay as they are now (see restoreShow).
     /// Puts back the library as it was before one of Claude's changes the operator said no to, and drops that
     /// change's undo step.
     func revertConnectorChange(to old: Snapshot) {
-        restore(old)
-        if let last = connectorUndo.last, (try? JSONEncoder().encode(last.snapshot.show)) == (try? JSONEncoder().encode(old.show)),
+        restore(old, screens: takenByClaude(since: old))
+        if let last = connectorUndo.last, Self.same(last.snapshot.show, old.show),
            last.snapshot.presentations == old.presentations {
             connectorUndo.removeLast()
         }
     }
 
-    private func restore(_ old: Snapshot) {
+    private func restore(_ old: Snapshot, screens: [UUID: OutputTarget] = [:]) {
         withoutUndo {
             let oldByID = Dictionary(old.presentations.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             for p in presentations where oldByID[p.id] == nil { delete(p.id) }
             for p in old.presentations where presentation(p.id) != p { update(p) }
-            restoreShow(old.show)
+            restoreShow(old.show, screens: screens)
         }
     }
 
@@ -508,7 +656,10 @@ final class Store {
     func restoreLibrary(_ backup: Snapshot, name: String) {
         let before = snapshot()
         restore(backup)
-        connectorUndo.append((before, name, Date()))
+        // A connector call makes its own undo step of whatever it changed (`registerConnectorUndo`).
+        guard !Self.connectorActing else { return }
+        connectorUndo.append((before, name, Date(), Self.taken(from: before.show, to: show)))
+        undoTurned()
         logChange(ChangeEntry(who: .you, name: name, before: before))
     }
 
@@ -564,11 +715,12 @@ final class Store {
                 let was = ChangeEntry.parts(e.before.show)
                 for key in t.show { now[key] = was[key] }
                 if let data = try? JSONSerialization.data(withJSONObject: now),
-                   let s = try? JSONDecoder().decode(ShowConfig.self, from: data) { restoreShow(s) }
+                   let s = try? JSONDecoder().decode(ShowConfig.self, from: data) { restoreShow(s, screens: Self.taken(from: e.before.show, to: t.after.show)) }
             }
         }
         changes[k].undone = true
-        connectorUndo.append((before, "Take back " + e.name, Date()))
+        connectorUndo.append((before, "Take back " + e.name, Date(), Self.taken(from: before.show, to: show, eitherWay: true)))
+        undoTurned()
         logChange(ChangeEntry(who: .you, name: "Took back: " + e.name, before: before))
     }
 
@@ -576,12 +728,13 @@ final class Store {
     func undo() {
         if let c = connectorUndo.last, c.at >= lastOperatorStepAt || !undoManager.canUndo {
             connectorUndo.removeLast()
-            restore(c.snapshot)
+            restore(c.snapshot, screens: c.screens)
+            undoTurned()
             return
         }
         if undoManager.canUndo { undoManager.undo() } else { NSSound.beep() }
     }
-    func redo() { if undoManager.canRedo { undoManager.redo() } else { NSSound.beep() } }
+    func redo() { if canRedo { undoManager.redo() } else { NSSound.beep() } }
 
     private func scheduleSave() {
         guard !Store.readOnly else { return }
@@ -655,6 +808,18 @@ final class Store {
                 report("show.json could not be saved: \(error.localizedDescription)")
             }
         }
+        // A disk that was full or away is tried again by itself, not only at the next change.
+        if !dirty.isEmpty || (showDirty && !showFileLocked) {
+            saveTimer?.invalidate()
+            saveTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in self?.saveNow() }
+        }
+    }
+
+    /// What would be lost by quitting now, in words for the operator; nil when everything is on disk.
+    var unsavedWords: String? {
+        if Store.openedWithoutSaving { return "This library was opened without saving, so changes made here will be lost." }
+        if showFileLocked { return "Services and settings changed since the app opened will be lost, because show.json couldn’t be read." }
+        return dirty.isEmpty && !showDirty ? nil : "Some changes could not be saved and will be lost. Check that the disk has room and the library’s folder is there."
     }
 
     /// show.json was there but could not be read at launch: never saved over this session.

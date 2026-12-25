@@ -167,7 +167,7 @@ struct ImportSheet: View {
                         .disabled(working || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            PraiseChartsSearch()
+            IfUsed(.services) { PraiseChartsSearch() }
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(targeted ? Brand.refresh : Brand.line, style: StrokeStyle(lineWidth: 2, dash: [6]))
                 .overlay(Text(working ? "Importing" : "Or drop files and folders here").font(Brand.font(13)).foregroundStyle(Brand.dim))
@@ -240,7 +240,7 @@ struct PraiseChartsSearch: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("PraiseCharts").font(Brand.font(13, .semibold))
             if !PraiseCharts.signedIn {
-                Text("Sign in to PraiseCharts in Settings, General to search it here.").font(Brand.font(11)).foregroundStyle(Brand.dim)
+                Text("Sign in to PraiseCharts in Settings, What we use, to search it here.").font(Brand.font(11)).foregroundStyle(Brand.dim)
             } else {
                 HStack {
                     TextField("Song title and artist", text: $query).onSubmit(search)

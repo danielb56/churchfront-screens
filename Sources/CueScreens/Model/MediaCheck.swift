@@ -36,18 +36,41 @@ enum MediaCheck {
     }()
     static func isTemporary(_ path: String) -> Bool { temporaryFolders.contains { path.hasPrefix($0) } }
 
+    /// Every media file in a saved value, however deep.
+    private static func walk(_ v: Any, _ found: (String) -> Void) {
+        if let d = v as? [String: Any] {
+            if let p = d["path"] as? String, p.hasPrefix("/"), let k = d["kind"] as? String, ["image", "video", "audio"].contains(k) { found(p) }
+            for (_, x) in d { walk(x, found) }
+        } else if let a = v as? [Any] {
+            for x in a { walk(x, found) }
+        }
+    }
+
+    /// The media files one service needs: its own pictures, videos and sounds, and those on its slides and their themes.
+    static func files(in pl: Playlist) -> Set<String> {
+        let store = Store.shared
+        var out = Set<String>(), seen = Set<UUID>()
+        for item in pl.items {
+            switch item.kind {
+            case .media(let m): if isFile(m) { out.insert(m.path) }
+            case .presentation(let id):
+                guard seen.insert(id).inserted, let p = store.presentation(id) else { continue }
+                for s in p.groups.flatMap(\.slides) where s.enabled && (s.media != nil || s.audio != nil || !s.actions.isEmpty || s.elements.contains(where: { $0.kind != .text || $0.source != nil })) {
+                    if let o = try? ObjectTools.dict(s) { walk(o) { out.insert($0) } }
+                }
+                let theme = store.theme(for: p)
+                if seen.insert(theme.id).inserted, let o = try? ObjectTools.dict(theme) { walk(o) { out.insert($0) } }
+            case .header, .placeholder: break
+            }
+        }
+        return out
+    }
+
     /// Every media file the library uses, with what uses it.
     static func allFiles() -> [String: [String]] {
         var uses: [String: [String]] = [:]
         func walk(_ v: Any, _ owner: String) {
-            if let d = v as? [String: Any] {
-                if let p = d["path"] as? String, p.hasPrefix("/"), let k = d["kind"] as? String, ["image", "video", "audio"].contains(k) {
-                    if !(uses[p]?.contains(owner) ?? false) { uses[p, default: []].append(owner) }
-                }
-                for (_, x) in d { walk(x, owner) }
-            } else if let a = v as? [Any] {
-                for x in a { walk(x, owner) }
-            }
+            Self.walk(v) { p in if !(uses[p]?.contains(owner) ?? false) { uses[p, default: []].append(owner) } }
         }
         let store = Store.shared
         for p in store.presentations { if let o = try? ObjectTools.dict(p) { walk(o, p.name) } }

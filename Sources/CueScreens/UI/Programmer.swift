@@ -13,7 +13,7 @@ struct ProgrammerInspector: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Segments(items: UIState.InspectorFocus.allCases.map { ($0, $0.rawValue) }, selection: $ui.inspector, spacing: 18)
+            Segments(items: UIState.InspectorFocus.visible.map { ($0, $0.rawValue) }, selection: $ui.inspector, spacing: 18)
                 .padding(.horizontal, 16)
                 .background(Signal.surfaceHeader)
             switch ui.inspector {
@@ -30,7 +30,7 @@ struct ProgrammerInspector: View {
     @ViewBuilder private var macroPane: some View {
         if let id = ui.macroToEdit, let i = store.show.macros.firstIndex(where: { $0.id == id }) {
             VStack(alignment: .leading, spacing: 18) {
-                MacroDetail(macro: store.showBinding.macros[i])
+                MacroDetail(macro: store.item(\.macros, i))
                 Hairline()
                 MacroUses(id: id)
             }
@@ -163,9 +163,11 @@ struct LooksSidebar: View {
                 ForEach(store.show.themes) { t in
                     row(t.name, trailing: nil, selected: false) { DesignWindow.open(.themes(t.id)) }
                 }
-                SectionLabel("Stage layouts").padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 4)
-                ForEach(store.show.stageLayouts) { st in
-                    row(st.name, trailing: nil, selected: false) { DesignWindow.open(.stage(st.id)) }
+                IfUsed(.stage) {
+                    SectionLabel("Stage layouts").padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 4)
+                    ForEach(store.show.stageLayouts) { st in
+                        row(st.name, trailing: nil, selected: false) { DesignWindow.open(.stage(st.id)) }
+                    }
                 }
                 if !store.show.lowerThirds.isEmpty {
                     SectionLabel("Lower thirds").padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 4)
@@ -408,7 +410,7 @@ struct LookCellInspector: View {
                             Picker("", selection: Binding(get: { sl.credits }, set: { v in edit(li, screen.id) { $0.credits = v } })) {
                                 ForEach(ScreenCredits.allCases, id: \.self) { Text($0.title).tag($0) }
                             }.labelsHidden()
-                                .help("Whether this screen shows song credits, and with which license number. Turn credits on in Settings, General.")
+                                .help("Whether this screen shows song credits, and with which license number. Turn credits on in Settings, Words and backgrounds.")
                         }
                         FieldRow("Media from") {
                             Text(store.mediaCanvas(forScreen: screen.id)?.name.appending(" canvas") ?? "The main media layer")
@@ -674,7 +676,10 @@ struct CanvasScreenInspector: View {
                             ForEach(store.show.canvases) { Text($0.name).tag(Optional($0.id)) }
                         }.labelsHidden()
                     }
-                    FieldRow("On") { Toggle("Enabled", isOn: bind(i, \.enabled)).toggleStyle(.checkbox) }
+                    FieldRow("On") {
+                        Toggle("Enabled", isOn: Binding(get: { s.enabled }, set: { if $0 { bind(i, \.enabled).wrappedValue = true } else { ScreenOff.ask(.off, s.id) } }))
+                            .toggleStyle(.checkbox)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     SectionLabel("Goes out on")
@@ -682,7 +687,7 @@ struct CanvasScreenInspector: View {
                         if s.output == .none { StatusChip("Not patched", .warn) } else { StatusChip("Patched", .good) }
                         Text(EngineerText.output(s.output)).font(Signal.sans(12)).lineLimit(2)
                     }
-                    Button("Patch in Setup") { ui.engineerPage = .videoOut; ui.mode = .engineer }
+                    Button("Patch in Settings") { ui.showSettings(.screens) }
                         .buttonStyle(.borderless).font(Signal.sans(12))
                 }
                 .padding(12)

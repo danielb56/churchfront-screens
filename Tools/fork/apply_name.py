@@ -67,6 +67,11 @@ EDITS = [
     ("Tools/dev/bridge.py", "Application Support/CueScreens/bridge.json", "Application Support/" + NAME + "/bridge.json"),
     ("Sources/CueScreens/Engine/SoftLoop.swift", '"CueScreens/Soft Loops"', '"' + NAME + '/Soft Loops"'),
     ("Sources/CueScreens/Engine/ScreensEngine.swift", '"CueScreens Engine"', '"' + NAME + ' Engine"'),
+    ("Sources/CueScreens/Engine/Watchdog.swift", '"Library/Logs/CueScreens"', '"Library/Logs/' + NAME + '"'),
+    # Upstream's early builds are not this version's: nothing of theirs is copied.
+    ("Sources/CueScreens/Model/Migration.swift", 'static let oldNames = ["CueScreen"]', 'static let oldNames: [String] = []'),
+    ("Sources/CueScreens/Model/Migration.swift", 'static let oldBundleIDs = ["com.churchfront.cuescreen"]',
+     'static let oldBundleIDs: [String] = []'),
     # Upstream keeps using a Documents/CueScreens folder when one is there. This version never does.
     ("Sources/CueScreens/Model/LibraryLocation.swift",
      'static let earlierFolderName = "CueScreens"',

@@ -93,6 +93,14 @@ final class MediaLibrary {
         }
     }
 
+    /// Files saved again by another app: their pictures and lengths are read again when next asked for.
+    func forget(_ paths: Set<String>) {
+        for p in paths {
+            thumbs[p] = nil; stills[p] = nil; durations[p] = nil
+            for kind in ["t", "s", "d"] { pending.remove(kind + p) }
+        }
+    }
+
     /// The thumbnail for a file, made in the background the first time it's asked for.
     func thumb(_ m: MediaRef) -> NSImage? {
         if let t = thumbs[m.path] { return t }

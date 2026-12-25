@@ -113,7 +113,7 @@ extension PlaylistItem {
         let c = try decoder.container(keyedBy: NameKey.self)
         self.init(id: c.lenient(UUID.self, "id") ?? UUID(), kind: try c.decode(PlaylistItemKind.self, forKey: "kind"),
                   arrangementID: c.lenient(UUID.self, "arrangementID"), color: c.lenient(RGBA.self, "color"),
-                  label: c.lenient(String.self, "label"))
+                  label: c.lenient(String.self, "label"), forksOnEdit: c.lenient(Bool.self, "forksOnEdit"))
     }
 }
 

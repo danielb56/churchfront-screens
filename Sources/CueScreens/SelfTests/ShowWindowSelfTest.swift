@@ -1,6 +1,6 @@
 // Development self-tests: compiled into debug builds only, never into a release.
 #if DEBUG
-import Foundation
+import AppKit
 
 /// Checks what Show mode puts in front of the operator: the buttons that stay, the screens that are really working
 /// (`ScreenUse`), and the macros. All words here are made up for the test.
@@ -21,6 +21,8 @@ extension BugfixSelfTest {
         check("show.plain", plain && !editing && !ui.plainShow)
         ui.showExtras = false
         let set = await AssistantTools.run("app", ["action": "preferences", "set": ["show_extras": true]]) { _ in true }
+        // Setting the app up is in Settings, and only there: it isn't a mode, by its button or by its older names.
+        check("show.setupIsSettings", UIState.Mode.allCases.map(\.rawValue) == ["Show", "Edit", "Stream"] && UIState.Mode.named("setup") == nil)
         check("show.plainByTool", !set.isError && ui.showExtras && set.text.contains("show_extras"))
         ui.showExtras = false
 
@@ -63,17 +65,32 @@ extension BugfixSelfTest {
         // A projector that is unplugged is said in words, and is never called live. Outputs off is off for all.
         live.perform(.triggerSlide(presentation: song.id, index: 0), source: "test")
         let gone = ScreenUse.of(projector, outputsOn: true) { _ in false }, there = ScreenUse.of(projector, outputsOn: true) { _ in true }
-        check("show.unplugged", gone.problem == "Test Projector isn't connected." && !gone.shows && !ScreenUse.onAir(projector, gone))
+        check("show.unplugged", gone.problem == "Test Projector isn't connected. Check its power and its cable. Your slides come back by themselves." && !gone.shows && !ScreenUse.onAir(projector, gone))
         check("show.pluggedIn", there == .working && ScreenUse.onAir(projector, there))
         let dark = ScreenUse.of(projector, outputsOn: false) { _ in true }
         check("show.outputsOff", dark == .off && !ScreenUse.onAir(projector, dark) && ScreenUse.of(wave, outputsOn: false) { _ in true } == .off)
         live.perform(.clearAll, source: "test")
         check("show.blackIsNotLive", !ScreenUse.onAir(projector, .working))
 
+        // The live cell is on show only when all of it is, and asking for it brings it there.
+        let keepAnchor = (LiveFollow.anchor, LiveFollow.anchorFor)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200), styleMask: [], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 300, height: 200)), long = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 4000))
+        let cell = NSView(frame: NSRect(x: 20, y: 2500, width: 100, height: 60))
+        long.addSubview(cell); scroll.documentView = long; window.contentView = scroll
+        LiveFollow.anchor = cell; LiveFollow.anchorFor = "cell"
+        scroll.contentView.scroll(to: .zero)
+        let away = LiveFollow.isShown("cell")
+        _ = LiveFollow.bringIntoView(cell)
+        check("show.followsToTheRealPlace", !away && LiveFollow.isShown("cell") && !LiveFollow.isShown("another"))
+        (LiveFollow.anchor, LiveFollow.anchorFor) = keepAnchor
+
         // Number keys: only with the drawer open, only in Show mode, and never on a macro that blanks the screens.
         let hello = Macro(name: "Hello", actions: [.triggerSlide(presentation: song.id, index: 0)]), blank = Macro(name: "Black", actions: [.wait(1), .clearAll])
         let logo = Macro(name: "Logo", actions: [.clearToLogo]), verse = Macro(name: "Verse", actions: [.triggerSlide(presentation: bible.id, index: 0)])
-        store.editShow { $0.macros = [hello, blank, logo, verse]; $0.macroCollections = [] }
+        let nested = Macro(name: "Runs Black", actions: [.macro(blank.id)])
+        store.editShow { $0.macros = [hello, blank, logo, nested, verse]; $0.macroCollections = [] }
         ui.macrosOpen = false
         let closed = KeyControl.macro(for: "1")
         ui.macrosOpen = true
@@ -82,6 +99,7 @@ extension BugfixSelfTest {
         ui.mode = .program
         check("macros.keysShowOnly", KeyControl.macro(for: "1") == nil)
         ui.mode = .operate
+        store.editShow { $0.macros.removeAll { $0.id == nested.id } }
 
         // Moving one moves its key; deleting one closes the gap, and leaves no group pointing at it.
         OperatorPanel.move(verse.id, by: 1)       // already last

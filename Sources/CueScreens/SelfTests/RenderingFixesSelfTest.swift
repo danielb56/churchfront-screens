@@ -20,6 +20,20 @@ extension BugfixSelfTest {
         waveReadings(check)
         waveSplits(check)
         waveSheet(check)
+        await encoderStops(check)
+    }
+
+    /// Frames still on their way when the streaming program stops by itself don't take the app down with it.
+    private static func encoderStops(_ check: (String, Bool) -> Void) async {
+        if let s = try? Streamer(ffmpeg: "/usr/bin/true", targets: ["rtmp://127.0.0.1/none"], audioDevice: nil, onFail: { _ in }) {
+            var pb: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 1920, 1080, kCVPixelFormatType_32BGRA, nil, &pb)
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if let pb { s.deliver(pb) }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            s.stop()
+            check("stream.survivesEncoderStopping", true)
+        } else { check("stream.survivesEncoderStopping", false) }
     }
 
     // MARK: Pictures

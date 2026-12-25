@@ -117,6 +117,7 @@ enum DesignTools {
         default:
             throw AssistantTools.ToolError(message: "Kind must be motion, background, title, lower_third, card or verse.")
         }
+        ReplacedFiles.shared.letGo([url.path])       // made again under the same name: the old one isn't shown
         let media = try AssistantTools.mediaRef(url.path)
         var note = "Made \(url.lastPathComponent) (\(url.path))."
         if let attach = input["attach_to"] as? [String: Any], attach["presentation"] != nil {

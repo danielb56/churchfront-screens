@@ -89,6 +89,10 @@ extension BugfixSelfTest {
             bare.elements[0].text = verse.text
             let b = reading(bare, p)
             check("wave.edit.lineRemoved", b?.passage == "3:16" && b?.translation == "KJV" && b?.body == verse.text)
+            var reused = s
+            reused.elements[0].text = "Thank you for giving today"
+            check("wave.edit.reused", ScriptureWave.reading(of: reused, in: scripture([reused], kind: .message)) == .notScripture)
+            check("wave.edit.lineRemovedInNotes", reading(bare, scripture([bare], kind: .message))?.passage == "3:16")
             // The translation retyped on the slide is the one shown.
             var retyped = s
             retyped.elements[0].text = verse.text + "\nJohn 3:16 NKJV"
@@ -104,6 +108,9 @@ extension BugfixSelfTest {
         let noLine = Slide.text(words(8), label: "Romans 8:28")
         let nl = reading(noLine, scripture([noLine]))
         check("wave.reference.fromLabel", nl?.book == "Romans" && nl?.passage == "8:28" && nl?.translation == "")
+        var other = Slide.text("palabras\nGénesis 1:1 RVX", label: "Génesis 1:1")
+        other.scripture = ScriptureSource(reference: "Génesis 1:1", translation: "RVX")
+        check("wave.reference.accents", reading(other, scripture([other]))?.book == "Génesis")
         func parsed(_ s: String) -> String? { ScriptureWave.parseReference(s).map { $0.book + "|" + $0.passage } }
         check("wave.reference.parse", parsed("John 3:16") == "John|3:16" && parsed("1 Corinthians 13:4–7") == "1 Corinthians|13:4–7"
               && parsed("Song of Solomon 2:1") == "Song of Solomon|2:1" && parsed("Psalm 23") == "Psalm|23"

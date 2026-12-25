@@ -122,7 +122,7 @@ final class UIState {
         /// The tabs Show mode leaves. Looks and Canvases are Programmer's.
         @MainActor static var visible: [SidebarMode] {
             allCases.filter { m in
-                if m == .looks || m == .canvases { return UIState.shared.mode == .program && !UIState.shared.simpleEditing }
+                if m == .looks || m == .canvases { return UIState.shared.mode == .program && !UIState.shared.simpleEditing && WhatWeUse.on(m == .looks ? .looks : .walls) }
                 return UIState.shared.shows(m.gate)
             }
         }
@@ -137,9 +137,21 @@ final class UIState {
     }
     enum Tool: String, CaseIterable {
         case timers = "Timers", messages = "Messages", props = "Overlays", macros = "Macros", stage = "Stage", sync = "Sync", record = "Record", follow = "Follow"
-        /// The tools Show mode leaves. Follow is only for a library that sends notes to OBS.
+        /// The tools Show mode leaves, of the features this church uses. Follow is only for a library that sends notes to OBS.
         @MainActor static var visible: [Tool] {
-            allCases.filter { UIState.shared.shows($0.gate) && ($0 != .follow || Store.shared.show.screens.contains { $0.content == .notes }) }
+            allCases.filter { UIState.shared.shows($0.gate) && WhatWeUse.on($0.feature) && ($0 != .follow || Store.shared.show.screens.contains { $0.content == .notes }) }
+        }
+        /// The feature on What we use it goes with.
+        var feature: Feature {
+            switch self {
+            case .timers: .timers
+            case .messages, .props: .messages
+            case .macros: .macros
+            case .stage: .stage
+            case .sync: .tracks
+            case .record: .streaming
+            case .follow: .follow
+            }
         }
         var gate: ShowGate {
             switch self {
@@ -174,10 +186,28 @@ final class UIState {
         didSet {
             UserDefaults.standard.set(allEditingTools, forKey: "showAllEditingTools")
             fitToShowMode()
+            if allEditingTools != oldValue { SidebarWidth.modeChanged() }
         }
     }
     var simpleMediaOpen = false
-    var showDisabledScreens = false
+    /// Edit's list of services, under the service's name in the top bar.
+    var servicesOpen = false
+    /// Edit's right column: which list is open, and the heading or empty slot it adds to when one was picked for it.
+    enum AddTab: String, CaseIterable {
+        case songs = "Songs", pictures = "Pictures and videos", bible = "Bible", notes = "Notes"
+        /// The list with more of the same: what opening an item shows beside it.
+        static func of(_ kind: PresentationKind) -> AddTab {
+            switch kind { case .song: .songs; case .scripture: .bible; default: .notes }
+        }
+    }
+    var addTab: AddTab = .songs
+    /// The heading or empty slot the right column adds to, or the service's own id for its end. Nil adds under the
+    /// picked item.
+    var addTarget: UUID?
+    /// The last thing added under a picked item, for as long as that item stays picked.
+    var addedUnder: (picked: UUID, item: UUID)?
+    /// Bumped to put the cursor in the right column's search box.
+    var addSearch = 0
     var showKeyHelp = false
     var slideOptions = false
     var itemsTab = 0
@@ -194,7 +224,7 @@ final class UIState {
     var presentationID: UUID? {
         get { currentPresentation }
         set {
-            if let held = Store.shared.heldSlides, held.presentation != newValue, !DraftExit.allow() { return }
+            guard DraftExit.allow(opening: newValue) else { return }
             currentPresentation = newValue
         }
     }
@@ -202,7 +232,7 @@ final class UIState {
         didSet {
             // Its pictures are read before any of its slides is clicked.
             if presentationID != oldValue { PicturesAhead.shared.open(Store.shared.presentation(presentationID)) }
-            // Full editing retains its original close-without-saving behaviour.
+            // Nothing waits for a presentation that isn't open: it was saved or discarded on the way here.
             if let h = Store.shared.heldSlides, h.presentation != presentationID { Store.shared.dropHeldSlides() }
             // A panel open on a service item closes when the window moves to another presentation.
             if let open = itemPanel, let item = Store.shared.playlist(playlistID)?.items.first(where: { $0.id == open }),
@@ -248,6 +278,8 @@ final class UIState {
         set {
             guard newValue || DraftExit.allow() else { return }
             editorOpen = newValue
+            // The editor's More options and the page's popover share this, so one never opens the other.
+            slideOptions = false
             if newValue { itemPanel = nil } else { Store.shared.dropHeldSlides() }
         }
     }
@@ -266,32 +298,38 @@ final class UIState {
         let tools = Tool.visible
         if !tools.contains(tool), let first = tools.first { tool = first }
     }
-    /// The app's four modes. Operator runs Sunday (Show mode's gates still apply), Programmer
-    /// builds the show (slides, macros, looks, canvases), Engineer patches the I/O, Broadcast runs the
+    /// Moves off whatever went when a feature was turned off.
+    func fitToWhatWeUse() {
+        fitToShowMode()
+        if !Bottom.visible.contains(bottom) { bottom = Bottom.visible.first ?? .media }
+        if !InspectorFocus.visible.contains(inspector) { inspector = .slide }
+        if !EditTab.visible.contains(editTab) { editTab = .slides }
+        setupPlace = setupPlace.fitting
+    }
+    /// The app's modes. Operator runs Sunday (Show mode's gates still apply), Programmer
+    /// builds the show (slides, macros, looks, canvases), Broadcast runs the
     /// live stream. Kept between launches; an older "showMode" setting picks Operator or Programmer.
     enum Mode: String, CaseIterable, Identifiable {
-        // Named for what you're doing, in this order: Show, Edit, Stream, Setup.
-        case operate = "Show", program = "Edit", broadcast = "Stream", engineer = "Setup"
+        // Named for what you're doing, in this order: Show, Edit, Stream. What sets the app up is in Settings.
+        case operate = "Show", program = "Edit", broadcast = "Stream"
         /// Older mode names, still read from settings and commands.
         static func named(_ s: String) -> Mode? {
             switch s.lowercased() {
             case "show", "operator", "operate": .operate
             case "edit", "programmer", "program": .program
             case "stream", "broadcast": .broadcast
-            case "setup", "engineer": .engineer
             default: nil
             }
         }
         /// Control-Command and this number switches to it, whether or not Stream is showing.
-        var number: Int { switch self { case .operate: 1; case .program: 2; case .broadcast: 3; case .engineer: 4 } }
+        var number: Int { switch self { case .operate: 1; case .program: 2; case .broadcast: 3 } }
         var id: String { rawValue }
-        /// Stream shows only on a Mac that encodes the stream (Setup, Video in).
+        /// Stream shows only on a Mac that encodes the stream (What we use, Streaming from this Mac).
         @MainActor static var visible: [Mode] { allCases.filter { $0 != .broadcast || Broadcast.shared.enabled } }
         var icon: String {
             switch self {
             case .operate: "play.rectangle"
             case .program: "rectangle.on.rectangle"
-            case .engineer: "cable.connector"
             case .broadcast: "dot.radiowaves.left.and.right"
             }
         }
@@ -300,7 +338,6 @@ final class UIState {
             case .operate: "Show (Control-Command-1)"
             case .program: "Edit (Control-Command-2)"
             case .broadcast: "Stream (Control-Command-3)"
-            case .engineer: "Setup (Control-Command-4)"
             }
         }
     }
@@ -312,31 +349,34 @@ final class UIState {
         }
     }
     private var currentMode: Mode = Mode.named(UserDefaults.standard.string(forKey: "uiMode") ?? "")
-        ?? (UserDefaults.standard.bool(forKey: "showMode") ? .operate : .program) {
+        ?? (UserDefaults.standard.bool(forKey: "showMode") || UserDefaults.standard.string(forKey: "uiMode") != nil ? .operate : .program) {
         didSet {
             UserDefaults.standard.set(mode.rawValue, forKey: "uiMode")
             UserDefaults.standard.set(mode == .operate, forKey: "showMode")
-            if mode != oldValue { simpleMediaOpen = false; SidebarWidth.modeChanged() }
+            if mode != oldValue { simpleMediaOpen = false; servicesOpen = false; SidebarWidth.modeChanged() }
             if mode != .operate { customizingShow = false }
             // Show mode leaves editing behind: the editor closes, on what is on air, and nothing is left half changed.
             if mode == .operate {
                 Store.shared.dropHeldSlides()
                 itemPanel = nil
-                if editing {
-                    editing = false
-                    if let c = Live.shared.slide, presentationID != c.presentationID {
-                        presentationID = c.presentationID
-                        if let pl = c.playlistID { playlistID = pl; itemIndex = c.itemIndex }
-                    }
+                let live = Live.shared, wasEditing = editing || oldValue == .program
+                if editing { editing = false }
+                if wasEditing, let c = live.slide ?? live.announcement {
+                    presentationID = c.presentationID
+                    if let pl = c.playlistID { playlistID = pl; itemIndex = c.itemIndex }
+                } else if wasEditing, let at = live.place {
+                    // A picture, a video or a sound is on: no song is open instead of it, so Next goes on from it.
+                    presentationID = nil; playlistID = at.playlist; itemIndex = at.index
                 }
+                // An item picked before this isn't where the slides open: what is on is.
+                if live.slide != nil || live.place != nil { playlistScroll = nil }
             }
             // Programmer opens its drawer on the macros the first time, so dragging them onto slides is in reach.
             if mode == .program && !simpleEditing && !UserDefaults.standard.bool(forKey: "programmerDockSeeded") {
                 UserDefaults.standard.set(true, forKey: "programmerDockSeeded")
                 bottom = .macros; browserOff = false
             }
-            if mode == .program, !Bottom.visible.contains(bottom) { bottom = .macros }
-            if mode == .operate, !Bottom.visible.contains(bottom) { bottom = .media }
+            if !Bottom.visible.contains(bottom) { bottom = mode == .program ? Bottom.visible.first ?? .media : .media }
             fitToShowMode()
         }
     }
@@ -348,28 +388,17 @@ final class UIState {
     }
     /// What Programmer's right column shows: the picked slide, the macro open from the drawer,
     /// or the screens and tools column (outputs, timers, messages, overlays, stage, sync, record).
-    enum InspectorFocus: String, CaseIterable { case slide = "Slide", macro = "Macro", tools = "Tools" }
+    enum InspectorFocus: String, CaseIterable {
+        case slide = "Slide", macro = "Macro", tools = "Tools"
+        @MainActor static var visible: [InspectorFocus] { allCases.filter { $0 != .macro || WhatWeUse.on(.macros) } }
+    }
     var inspector: InspectorFocus = .slide
     /// Broadcast mode's two pages.
     enum BroadcastPage: String, CaseIterable { case live = "Live", setup = "Setup" }
     var broadcastPage: BroadcastPage = .live
-    /// Engineer mode's I/O pages.
-    enum EngineerPage: String, CaseIterable, Identifiable {
-        case videoOut = "Video out", videoIn = "Video in", audio = "Audio", midi = "MIDI", network = "Network", sync = "Sync and timecode"
-        var id: String { rawValue }
-        var icon: String {
-            switch self {
-            case .videoOut: "display"
-            case .videoIn: "video"
-            case .audio: "hifispeaker"
-            case .midi: "pianokeys"
-            case .network: "network"
-            case .sync: "timer"
-            }
-        }
-    }
-    var engineerPage: EngineerPage = EngineerPage(rawValue: UserDefaults.standard.string(forKey: "engineerPage") ?? "") ?? .videoOut {
-        didSet { UserDefaults.standard.set(engineerPage.rawValue, forKey: "engineerPage") }
+    /// Where Settings is open, kept between launches. The names from before there were six pages still work.
+    var setupPlace: SetupPlace = SetupPlace.saved(UserDefaults.standard.string(forKey: "settingsPage") ?? "") ?? .screens {
+        didSet { UserDefaults.standard.set(setupPlace.rawValue, forKey: "settingsPage") }
     }
     /// The By the clock panel, opened from the clock strip.
     var clockPanel = false
@@ -379,11 +408,11 @@ final class UIState {
     var clockBar: Bool = UserDefaults.standard.bool(forKey: "clockBar") {
         didSet {
             UserDefaults.standard.set(clockBar, forKey: "clockBar")
-            if !clockBar { clockPanel = false; if bottom == .clock { bottom = .macros } }
+            if !clockBar { clockPanel = false; if bottom == .clock { bottom = Bottom.visible.first ?? .media } }
         }
     }
     /// The parts of the window most services never touch: clearing overlays and messages, the switch for the cue
-    /// lists, each song's settings and Edit in Show mode, and the small buttons for panes the View menu also has.
+    /// lists, each song's settings and Edit in Show mode, and the small buttons for panes, with their items in the View menu.
     /// Off until asked for. One that is in use shows anyway, so whatever is up can always be taken down.
     var showExtras: Bool = UserDefaults.standard.bool(forKey: "showExtras") {
         didSet { UserDefaults.standard.set(showExtras, forKey: "showExtras") }
@@ -403,6 +432,7 @@ final class UIState {
     enum EditTab: String, CaseIterable, Identifiable {
         case slides = "Slides", macros = "Macros", tools = "Screens and tools"
         var id: String { rawValue }
+        @MainActor static var visible: [EditTab] { allCases.filter { $0 != .macros || WhatWeUse.on(.macros) } }
         var icon: String {
             switch self {
             case .slides: "rectangle.on.rectangle"
@@ -420,8 +450,14 @@ final class UIState {
     }
     /// The CueStack panel in the left column. Kept between launches.
     var cueStackPanel: Bool = UserDefaults.standard.bool(forKey: "cueStackPanel") {
-        didSet { UserDefaults.standard.set(cueStackPanel, forKey: "cueStackPanel") }
+        didSet {
+            UserDefaults.standard.set(cueStackPanel, forKey: "cueStackPanel")
+            // Asking for the cue lists asks for the feature they belong to.
+            if cueStackPanel { WhatWeUse.shared.set(.services, true) }
+        }
     }
+    /// The cue lists are asked for, and outside apps are in use here.
+    var cuesShown: Bool { cueStackPanel && WhatWeUse.on(.services) }
     /// A playlist item the slide area should scroll to, set when one is
     /// picked in the sidebar or the service timeline; cleared once done.
     /// Every request bumps `playlistScrollTick`, so picking the same item
@@ -478,6 +514,9 @@ final class UIState {
     var playlistBinOpen: Bool = UserDefaults.standard.bool(forKey: "playlistBinOpen") {
         didSet { UserDefaults.standard.set(playlistBinOpen, forKey: "playlistBinOpen") }
     }
+    var playlistsShowing: Bool { simpleEditing ? servicesOpen : playlistBinOpen }
+    /// Option Command 0: the pane under the service's name, or in Edit the list the name opens.
+    func togglePlaylists() { if simpleEditing { servicesOpen.toggle() } else { playlistBinOpen.toggle() } }
     var browserVisible: Bool { simpleEditing ? simpleMediaOpen : !browserOff && shows(.bottomDock) }
     /// The Media or Audio button: opens the browser on it, or closes the browser when it's already showing it.
     func toggleBrowser(_ b: Bottom) {
@@ -502,12 +541,25 @@ final class UIState {
     enum Bottom: String, CaseIterable {
         case macros = "Macros", clock = "By the clock", media = "Media", audio = "Audio"
         @MainActor static var visible: [Bottom] {
-            UIState.shared.mode == .program ? allCases.filter { $0 != .clock || UIState.shared.clockBar } : [.media, .audio]
+            allCases.filter { b in
+                switch b {
+                case .macros: UIState.shared.mode == .program && WhatWeUse.on(.macros)
+                case .clock: UIState.shared.mode == .program && UIState.shared.clockBar
+                case .media: true
+                // The sounds in the bin are listed only there, so a library that has some keeps it.
+                case .audio: WhatWeUse.on(.music) || Store.shared.show.media.contains { $0.kind == .audio }
+                }
+            }
         }
     }
     var showImport = false
     var showTiming = false
     var showBible = false
+    /// The Ready list, and the service whose next one is being started.
+    var showReady = false
+    var nextWeek: UUID?
+    /// A service item for the list on the left to bring into view.
+    var serviceScroll: UUID?
     var showLyricPaste = false
 }
 
@@ -522,6 +574,17 @@ extension Store {
 
     var showBinding: Binding<ShowConfig> {
         Binding(get: { self.show }, set: { self.show = $0; self.showChanged() })
+    }
+
+    /// One thing in one of the show's lists, for its editor. Found by its id each time, so a box still open when it is
+    /// deleted, or when the list moves, never reads past the end or writes to another.
+    func item<T: Identifiable>(_ list: WritableKeyPath<ShowConfig, [T]>, _ i: Int) -> Binding<T> where T.ID == UUID {
+        let was = show[keyPath: list][i]
+        return Binding(get: { self.show[keyPath: list].first { $0.id == was.id } ?? was }, set: { v in
+            guard let at = self.show[keyPath: list].firstIndex(where: { $0.id == was.id }) else { return }
+            self.show[keyPath: list][at] = v
+            self.showChanged()
+        })
     }
 }
 

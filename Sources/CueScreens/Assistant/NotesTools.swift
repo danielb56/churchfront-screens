@@ -53,6 +53,8 @@ enum NotesTools {
                      "description": "wide: the camera's whole height. full: head to feet. torso: head to waist. face: their face in the middle. standard: wide, no zoom, standard speed. A new shot starts with no zoom"],
             "zoom": ["type": "number", "description": "On top of the shot, 1 as it comes: 1 to 3 for wide, 0.6 (wider) to 1.8 (closer) for the others"],
             "speed": ["type": "number", "description": "How quickly the picture moves: 0 smooth, 0.5 standard, 1 quick"],
+            "following": ["type": "boolean", "description": "false: stop following, back to the camera's plain picture, not zoomed; the notes stay up. true: follow again"],
+            "who": ["type": "string", "enum": ["automatic"], "description": "Forget who was picked and find the speaker by itself. A person is picked by hand, in the Follow drawer"],
         ] as [String: Any]] as [String: Any],
     ]]
 
@@ -100,22 +102,27 @@ enum NotesTools {
         let range = (standard ? .wide : pick ?? f.shot).range
         if let zoom, !range.contains(zoom) { throw AssistantTools.ToolError(message: "For that shot, zoom is \(range.lowerBound) to \(range.upperBound).") }
         if let speed, !(0...1).contains(speed) { throw AssistantTools.ToolError(message: "speed is 0 to 1.") }
+        let following = input["following"] as? Bool, who = input["who"] as? String
+        guard who == nil || who == "automatic" else { throw AssistantTools.ToolError(message: "who is automatic. A person is picked in the Follow drawer, from the camera's picture.") }
         if standard { f.reset() }
         if let pick { f.set(shot: pick) }
         if let zoom { f.set(zoom: zoom) }
         if let speed { f.set(speed: speed) }
+        if who != nil { f.chooseAutomatically() }
+        if let following { f.set(engaged: following) }
         await f.ask()
-        return .init(text: AssistantTools.json(state()), summary: shot == nil && zoom == nil && speed == nil ? "" : "Follow set to \(f.shot.title)")
+        return .init(text: AssistantTools.json(state()), summary: following == false ? "Stopped following the speaker" : shot != nil || zoom != nil || speed != nil ? "Follow set to \(f.shot.title)" : following == true || who != nil ? "Following the speaker" : "")
     }
 
     /// How the speaker is framed, and how the follower beside OBS last said it was going.
     static func state() -> [String: Any] {
         let f = SpeakerFollow.shared
-        var d: [String: Any] = ["shot": f.shot.rawValue, "zoom": (f.zoom * 100).rounded() / 100, "speed": (f.speed * 100).rounded() / 100, "notes_live": NotesCue.shared.up]
+        var d: [String: Any] = ["shot": f.shot.rawValue, "zoom": (f.zoom * 100).rounded() / 100, "speed": (f.speed * 100).rounded() / 100, "notes_live": NotesCue.shared.up, "following": f.engaged, "who": f.chosen ? "picked by hand" : "automatic"]
         d["follower"] = switch f.state {
         case .missing: "not answering: in OBS, Tools, Scripts, reload follow-speaker"
         case .off: "turned off in OBS"
         case .nocamera: "running, but the camera has no picture"
+        case .stopped: "stopped by hand: the camera shows its plain picture"
         case .ready: "ready"
         case .looking: "notes are live, looking for the speaker"
         case .following: "following the speaker"
@@ -160,6 +167,7 @@ enum NotesTools {
             p = try AssistantTools.presentation(old)
             guard p.kind == .message || p.kind == .other else { throw AssistantTools.ToolError(message: "\(p.name) isn't notes, so it was left alone.") }
             guard Live.shared.slide?.presentationID != p.id else { throw AssistantTools.ToolError(message: "\(p.name) is on screen now. Try again when it isn't.") }
+            guard store.heldSlides?.presentation != p.id else { throw AssistantTools.ToolError(message: "The operator has unsaved slides open in \(p.name). Ask them to save or discard those first.") }
             p.arrangements = []; p.arrangementID = nil
         } else {
             p = Presentation(name: "", kind: .message)
@@ -167,7 +175,8 @@ enum NotesTools {
         p.name = input["name"] as? String ?? "Notes"
         p.groups = groups
         store.update(p)
-        if let place { ServiceItems.insert([PlaylistItem(kind: .presentation(p.id))], into: place.playlist.id, after: place.after) }
+        let there = place?.playlist.items.contains { if case .presentation(let id) = $0.kind { return id == p.id } else { return false } } ?? false
+        if let place, !there { ServiceItems.insert([PlaylistItem(kind: .presentation(p.id))], into: place.playlist.id, after: place.after) }
         UIState.shared.presentationID = p.id
         var out: [String: Any] = ["id": p.id.uuidString, "name": p.name, "slides": count]
         if count > asked.count { out["split"] = "\(count - asked.count) more than asked: long slides were split under the same heading" }

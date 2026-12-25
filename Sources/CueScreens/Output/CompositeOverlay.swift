@@ -314,13 +314,15 @@ final class StillFrames {
     private var failed: Set<String> = []
 
     func trim() { cache.trim(to: cache.limit / 4) }
-    func drop(_ paths: Set<String>) { cache.drop(paths.contains) }
+    func drop(_ paths: Set<String>) { cache.drop(paths.contains); failed.subtract(paths) }
     /// Its still has been read, or can't be.
     func settled(_ m: MediaRef) -> Bool { cache.image(m.path) != nil || failed.contains(m.path) }
 
     func image(for m: MediaRef) -> NSImage? {
         if let i = cache.image(m.path) { return i }
-        if failed.contains(m.path) { return nil }
+        // One that isn't there now may be on a drive that comes back, so it is asked for again.
+        if failed.contains(m.path) || !FileManager.default.fileExists(atPath: m.path) { return nil }
+        ReplacedFiles.reading(m.path)
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: m.url))
         gen.appliesPreferredTrackTransform = true
         gen.maximumSize = CGSize(width: canvasSize.width * 2, height: canvasSize.height * 2)
@@ -339,8 +341,9 @@ final class StillFrames {
     /// while each file is opened.
     func warm(_ m: MediaRef) async {
         guard m.kind == .video, cache.image(m.path) == nil, !failed.contains(m.path) else { return }
-        let url = m.url
+        let url = m.url, path = m.path
         let frame = await Task.detached(priority: .utility) { () -> CGImage? in
+            ReplacedFiles.reading(path)
             let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
             gen.appliesPreferredTrackTransform = true
             gen.maximumSize = CGSize(width: canvasSize.width * 2, height: canvasSize.height * 2)
@@ -349,7 +352,7 @@ final class StillFrames {
         }.value
         if let frame {
             cache.keep(NSImage(cgImage: frame, size: NSSize(width: frame.width, height: frame.height)), drawn: frame, for: m.path)
-        } else {
+        } else if FileManager.default.fileExists(atPath: m.path) {
             failed.insert(m.path)
         }
     }

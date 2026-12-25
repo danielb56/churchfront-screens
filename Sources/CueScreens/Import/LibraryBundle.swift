@@ -323,6 +323,7 @@ enum LibraryBundle {
         added.forEach { walk($0.groups.flatMap(\.slides).flatMap(\.actions)) }
 
         var idMap: [UUID: UUID] = [:]
+        let had = store.show
         for x in payload.timers where reach.contains(x.id) {
             idMap[x.id] = merge(x, into: \.timers, id: \.id, name: \.name, mapMedia: { _, _ in })
         }
@@ -335,6 +336,11 @@ enum LibraryBundle {
         for x in payload.audioPlaylists where reach.contains(x.id) {
             idMap[x.id] = merge(x, into: \.audioPlaylists, id: \.id, name: \.name, mapMedia: { p, f in for i in p.tracks.indices { p.tracks[i].mapPaths(f) } })
         }
+
+        // What came in shows, even where its feature was off until now.
+        if store.show.timers.count > had.timers.count { WhatWeUse.shared.set(.timers, true) }
+        if store.show.messages.count > had.messages.count || store.show.props.count > had.props.count { WhatWeUse.shared.set(.messages, true) }
+        if store.show.audioPlaylists.count > had.audioPlaylists.count { WhatWeUse.shared.set(.music, true) }
 
         // Every playlist gets a new id, so commands that trigger one are pointed at the new one.
         var plMap: [UUID: UUID] = [:]
