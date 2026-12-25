@@ -87,11 +87,11 @@ struct PlaylistBin: View {
         let open = !closed.contains(f.id.uuidString)
         return HStack(spacing: 6) {
             Image(systemName: open ? "chevron.down" : "chevron.right").font(.system(size: 8, weight: .bold))
-                .foregroundStyle(Signal.inkSubtle).frame(width: 10)
-            Image(systemName: open ? "folder" : "folder.fill").font(.system(size: 11)).foregroundStyle(Signal.inkMuted)
+                .rowInk(Signal.inkSubtle).frame(width: 10)
+            Image(systemName: open ? "folder" : "folder.fill").font(.system(size: 11)).rowInk(Signal.inkMuted)
             nameField(f.id, f.name) { n in editFolder(f.id) { $0.name = n } }
             Spacer(minLength: 4)
-            if !open { Text("\(f.items.count)").font(Signal.sans(10)).foregroundStyle(Signal.inkSubtle) }
+            if !open { Text("\(f.items.count)").font(Signal.sans(10)).rowInk(Signal.inkSubtle) }
         }
         .contextMenu {
             Button("Rename") { startRename(f.id, f.name) }
@@ -113,11 +113,11 @@ struct PlaylistBin: View {
         let isLive = Live.shared.slide?.playlistID == pl.id || (on && Live.shared.mediaItemIndex(in: pl) != nil)
         return HStack(spacing: 7) {
             Image(systemName: pl.date != nil ? "calendar" : "list.bullet")
-                .font(.system(size: 11)).foregroundStyle(on ? Signal.accent : Signal.inkSubtle).frame(width: 14)
+                .font(.system(size: 11)).rowInk(on ? Signal.ink : Signal.inkSubtle).frame(width: 14)
             nameField(pl.id, pl.date.map(ServiceHeader.dateText) ?? pl.name) { n in rename(pl.id, n) }
-                .foregroundStyle(on ? Signal.accent : Signal.ink)
+                .rowInk(Signal.ink)
             if pl.date != nil, pl.name != longDate(pl.date!) {
-                Text(pl.name).font(Signal.sans(10)).foregroundStyle(Signal.inkSubtle).lineLimit(1)
+                Text(pl.name).font(Signal.sans(10)).rowInk(Signal.inkSubtle).lineLimit(1)
             }
             Spacer(minLength: 4)
             if isLive { Circle().fill(Signal.program).frame(width: 6, height: 6).help("On air") }

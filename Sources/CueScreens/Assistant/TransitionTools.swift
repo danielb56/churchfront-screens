@@ -42,12 +42,15 @@ enum TransitionTools {
                 brightness (-1 to 1, 0 is unchanged), contrast and saturation (1 is unchanged, \
                 saturation 0 is black and white), blur (points), and for video in and out (seconds), \
                 speed, volume (0 to 1), muted, and at_end (loop, hold, clear). Target media in the bin \
-                by name, the media a slide fires (presentation and slide), or a picture or video \
-                placed on a slide (presentation, slide and placed, 1 based). Giving width or height \
+                by name, a picture or video in a service (playlist and item, 1 based), the media a slide \
+                fires (presentation and slide), or a picture or video placed on a slide (presentation, \
+                slide and placed, 1 based). It counts from the next time it goes on; for the video that \
+                is on now, use the live command volume. Giving width or height \
                 without scaling switches to custom; choosing custom when it is not already custom \
                 needs both width and height. reset puts it back as it was.
                 """,
                  ["media": ["type": "string", "description": "A media bin item's name"],
+                  "playlist": str, "item": ["type": "integer", "description": "The picture or video's place in that service, 1 based"],
                   "presentation": str, "slide": slide,
                   "placed": ["type": "integer", "description": "Which placed picture or video on the slide, 1 based"],
                   "scaling": ["type": "string", "enum": MediaAdjust.Scaling.allCases.map(\.rawValue)],
@@ -214,7 +217,20 @@ enum TransitionTools {
             store.editShow { $0.media[i] = m }
             return Outcome(text: "\(m.name): \(describe(m)).", summary: "Adjusted \(m.name)")
         }
-        guard let pv = input["presentation"] else { throw ToolError(message: "Give a media bin name, or a presentation and slide.") }
+        if let list = input["playlist"], input["presentation"] == nil {
+            let pl = try AssistantTools.playlist(list)
+            guard let n = input["item"] as? Int, let item = pl.items[safe: n - 1] else { throw ToolError(message: "\(pl.name) has \(pl.items.count) items. Give the item, 1 based.") }
+            guard case .media(var m) = item.kind, m.kind == .video || m.kind == .image else {
+                throw ToolError(message: "Item \(n) of \(pl.name) is \(store.itemName(item)), which isn't a picture or video.")
+            }
+            try apply(&m, frame: canvasSize)
+            store.editShow { s in
+                guard let a = s.playlists.firstIndex(where: { $0.id == pl.id }), let b = s.playlists[a].items.firstIndex(where: { $0.id == item.id }) else { return }
+                s.playlists[a].items[b].kind = .media(m)
+            }
+            return Outcome(text: "\(store.itemName(item)), item \(n) of \(pl.name): \(describe(m)).", summary: "Adjusted \(store.itemName(item))")
+        }
+        guard let pv = input["presentation"] else { throw ToolError(message: "Give a media bin name, a playlist and item, or a presentation and slide.") }
         var p = try AssistantTools.presentation(pv)
         let (gi, si) = try locate(p, input["slide"])
         var s = p.groups[gi].slides[si]

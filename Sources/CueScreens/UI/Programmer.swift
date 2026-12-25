@@ -500,7 +500,7 @@ struct CanvasSidebar: View {
     }
 }
 
-/// A canvas drawn to scale with its screens on it: drag a screen to move it, drag its corner to resize it.
+/// A canvas drawn to scale with its screens on it: drag a screen to move it, or click it and drag a side or corner to size it.
 /// Under it, what plays across the canvas.
 struct CanvasPage: View {
     @Bindable var ui = UIState.shared
@@ -515,7 +515,7 @@ struct CanvasPage: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 16) {
                 if let c = canvas {
-                    PageHeader(eyebrow: "Canvas", title: c.name, subtitle: "\(c.width) × \(c.height). Drag a screen to move it, drag its corner to resize it.")
+                    PageHeader(eyebrow: "Canvas", title: c.name, subtitle: "\(c.width) × \(c.height). Drag a screen to move it, or click it and drag a side or corner to size it.")
                     CanvasStage(canvasID: c.id)
                         .frame(maxWidth: .infinity)
                         .aspectRatio(CGFloat(c.width) / CGFloat(max(1, c.height)), contentMode: .fit)
@@ -574,7 +574,9 @@ struct CanvasStage: View {
     var canvasID: UUID
     var ui = UIState.shared
     var store = Store.shared
-    @State private var dragStart: [UUID: CanvasPart] = [:]
+    @State private var dragStart: CanvasPart?
+    /// The screen being dragged and its place so far. Saved when the drag ends.
+    @State private var draft: (id: UUID, part: CanvasPart)?
 
     var body: some View {
         GeometryReader { g in
@@ -590,16 +592,42 @@ struct CanvasStage: View {
                         let names = on.filter { ($0.canvasPart ?? CanvasPart()) == (s.canvasPart ?? CanvasPart()) }.map(\.name)
                         box(s, c, w: w, h: h, names: names)
                     }
+                    if let s = on.first(where: { $0.id == ui.canvasScreenID }), w > 0, h > 0, c.width > 0, c.height > 0 {
+                        // In the canvas's own pixels, so sides land on whole ones.
+                        let W = Double(c.width), H = Double(c.height), p = part(s)
+                        AdjustBox(box: Box(x: p.x * W, y: p.y * H, w: p.w * W, h: p.h * H), scale: CGSize(width: w / W, height: h / H), area: g.size,
+                                  tint: tint(s),
+                                  rules: { _ in
+                                      BoxHandle.Rules(keepShape: NSEvent.modifierFlags.contains(.shift), minSize: CGSize(width: W * 0.02, height: H * 0.02),
+                                                      limit: CGRect(x: 0, y: 0, width: W, height: H))
+                                  },
+                                  onResize: { _, r in draft = (s.id, CanvasPart(x: r.box.x / W, y: r.box.y / H, w: r.box.w / W, h: r.box.h / H)) },
+                                  onEnd: { commit() })
+                    }
                 }
             }
         }
     }
 
+    private func part(_ s: ScreenConfig) -> CanvasPart {
+        if let d = draft, d.id == s.id { return d.part }
+        return s.canvasPart ?? CanvasPart()
+    }
+
+    private func tint(_ s: ScreenConfig) -> Color {
+        s.enabled && s.output == .none ? Signal.warning : (ui.canvasScreenID == s.id ? Signal.accent : Signal.accentStrong)
+    }
+
+    private func commit() {
+        if let d = draft { set(d.id, d.part) }
+        dragStart = nil; draft = nil
+    }
+
     private func box(_ s: ScreenConfig, _ c: MediaCanvas, w: CGFloat, h: CGFloat, names: [String]) -> some View {
-        let p = s.canvasPart ?? CanvasPart()
+        let p = part(s)
         let on = ui.canvasScreenID == s.id
         let unpatched = s.enabled && s.output == .none
-        let tint: Color = unpatched ? Signal.warning : (on ? Signal.accent : Signal.accentStrong)
+        let tint = self.tint(s)
         return ZStack(alignment: .topLeading) {
             Rectangle().fill(on ? Signal.accentSoft.opacity(0.75) : Signal.bg.opacity(0.55))
             Rectangle().strokeBorder(tint, style: StrokeStyle(lineWidth: on ? 2 : 1, dash: unpatched ? [5, 4] : []))
@@ -610,30 +638,19 @@ struct CanvasStage: View {
                 if unpatched { StatusChip("Not patched", .warn) }
             }
             .padding(8)
-            // The resize corner.
-            Rectangle().fill(tint).frame(width: 10, height: 10)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .gesture(DragGesture().onChanged { v in
-                    let start = dragStart[s.id] ?? p
-                    if dragStart[s.id] == nil { dragStart[s.id] = p }
-                    var q = start
-                    q.w = min(1 - q.x, max(0.02, start.w + Double(v.translation.width / w)))
-                    q.h = min(1 - q.y, max(0.02, start.h + Double(v.translation.height / h)))
-                    set(s.id, snapped(q, c))
-                }.onEnded { _ in dragStart[s.id] = nil })
         }
         .frame(width: max(8, w * p.w), height: max(8, h * p.h))
         .offset(x: w * p.x, y: h * p.y)
         .onTapGesture { ui.canvasScreenID = s.id }
-        .gesture(DragGesture(minimumDistance: 3).onChanged { v in
-            let start = dragStart[s.id] ?? p
-            if dragStart[s.id] == nil { dragStart[s.id] = p }
+        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global).onChanged { v in
+            let start = dragStart ?? p
+            if dragStart == nil { dragStart = p }
             var q = start
             q.x = min(1 - q.w, max(0, start.x + Double(v.translation.width / w)))
             q.y = min(1 - q.h, max(0, start.y + Double(v.translation.height / h)))
             ui.canvasScreenID = s.id
-            set(s.id, snapped(q, c))
-        }.onEnded { _ in dragStart[s.id] = nil })
+            draft = (s.id, snapped(q, c))
+        }.onEnded { _ in commit() })
     }
 
     /// Whole pixels, so the numbers read cleanly and match what the outputs send.

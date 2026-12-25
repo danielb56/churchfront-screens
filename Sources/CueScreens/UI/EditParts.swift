@@ -113,16 +113,16 @@ struct EditServiceRow: View {
     var body: some View {
         HStack(spacing: 10) {
             if let media, media.kind != .audio { EditThumb(media: media) } else {
-                Image(systemName: icon).font(.system(size: 13)).foregroundStyle(ink ?? (picked ? Signal.accent : Signal.inkSubtle)).frame(width: 18)
+                Image(systemName: icon).font(.system(size: 13)).rowInk(ink ?? (picked ? Signal.accent : Signal.inkSubtle)).frame(width: 18)
             }
-            Text(name).font(Signal.sans(14, picked ? .bold : .regular)).foregroundStyle(Signal.ink).lineLimit(1)
+            Text(name).font(Signal.sans(14, picked ? .bold : .regular)).rowInk(Signal.ink).lineLimit(1)
             Spacer(minLength: 4)
             if mark == .live {
-                Text(count ?? (media?.kind == .audio ? "Playing" : ScreenUse.liveWord)).font(Signal.sans(11, .semibold)).foregroundStyle(ScreenUse.liveInk).fixedSize()
+                Text(count ?? (media?.kind == .audio ? "Playing" : ScreenUse.liveWord)).font(Signal.sans(11, .semibold)).rowInk(ScreenUse.liveInk).fixedSize()
             } else if mark == .next {
-                Text("Next").font(Signal.sans(11, .semibold)).foregroundStyle(Signal.success).fixedSize()
+                Text("Next").font(Signal.sans(11, .semibold)).rowInk(Signal.success).fixedSize()
             } else if let media, let ending = Self.ending(media) {
-                Text(ending).font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle).lineLimit(1).fixedSize()
+                Text(ending).font(Signal.sans(12)).rowInk(Signal.inkSubtle).lineLimit(1).fixedSize()
             }
         }
         .frame(height: media == nil || media?.kind == .audio ? 26 : 32)

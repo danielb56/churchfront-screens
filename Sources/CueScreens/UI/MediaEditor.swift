@@ -13,7 +13,6 @@ struct MediaEditorSheet: View {
     @State private var muted = false
     @State private var preview = PreviewPlayer()
     @State private var dragStart: CGPoint?
-    @State private var sizeStart: CGSize?
 
     private var frameSize: CGSize { placedSize ?? canvasSize }
     private var isVideo: Bool { media.kind == .video }
@@ -45,7 +44,7 @@ struct MediaEditorSheet: View {
                 .frame(width: 330)
             }
             HStack {
-                Text("Drag the picture to move it. Drag the round corner to size it.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
+                Text("Drag the picture to move it, a corner to size it, or a side to stretch it.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
                 Spacer()
                 Button("Cancel") { dismiss() }
                 Button("Done") {
@@ -91,51 +90,41 @@ struct MediaEditorSheet: View {
                 draft.offsetX = (dragStart?.x ?? 0) + v.translation.width / scale
                 draft.offsetY = (dragStart?.y ?? 0) + v.translation.height / scale
             }.onEnded { _ in dragStart = nil })
-            .overlay(alignment: .topLeading) { sizeFrame(scale: scale, previewSize: geo.size) }
+            .overlay(alignment: .topLeading) { sizeFrame(scale: scale) }
         }
         .aspectRatio(aspect, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: Signal.rSM))
         .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.line))
     }
 
-    /// The picture's outline with a corner to drag, shown for every fit so there is always a box to size it by.
-    /// Dragging the corner switches to Custom from the size shown. Width and height change apart (no ratio
-    /// kept); the picture stays centered on its position, so the corner grows it both ways.
-    private func sizeFrame(scale: CGFloat, previewSize: CGSize) -> some View {
+    /// The picture's outline with its handles, shown for every fit so there is always a box to size it by. A corner
+    /// keeps the picture's shape, a side stretches it, and sides land on the screen's edges and middle. Dragging one
+    /// switches to Custom from the size shown.
+    private func sizeFrame(scale: CGFloat) -> some View {
         let z = max(0.05, draft.zoom)
-        let shown = shownSize()
-        let w = shown.width * z * scale, h = shown.height * z * scale
-        let cx = (frameSize.width / 2 + draft.offsetX) * scale, cy = (frameSize.height / 2 + draft.offsetY) * scale
-        // Clamp only the handle's drawn position so the 14 pt circle stays reachable inside the preview.
-        let hx = min(max(0, previewSize.width - 14), max(0, cx + w / 2 - 7))
-        let hy = min(max(0, previewSize.height - 14), max(0, cy + h / 2 - 7))
-        return ZStack(alignment: .topLeading) {
-            Rectangle().strokeBorder(Signal.accent, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                .frame(width: max(1, w), height: max(1, h))
-                .offset(x: cx - w / 2, y: cy - h / 2)
-                .allowsHitTesting(false)
-            Circle().fill(Signal.accent).frame(width: 14, height: 14)
-                .overlay(Circle().stroke(.white, lineWidth: 1.5))
-                .offset(x: hx, y: hy)
-                .highPriorityGesture(DragGesture().onChanged { v in
-                    if sizeStart == nil {
-                        if draft.scaling != .custom {
-                            let start = MediaAdjust.fittedSize(shown, for: frameSize)
-                            draft.width = start.width
-                            draft.height = start.height
-                            draft.scaling = .custom
-                        }
-                        sizeStart = CGSize(width: draft.width, height: draft.height)
-                    }
-                    let s0 = sizeStart ?? CGSize(width: draft.width, height: draft.height)
-                    let rw = (s0.width + 2 * v.translation.width / (scale * z)).rounded()
-                    let rh = (s0.height + 2 * v.translation.height / (scale * z)).rounded()
-                    let clamped = MediaAdjust.clampedSize(CGSize(width: rw, height: rh), for: frameSize)
-                    draft.width = clamped.width
-                    draft.height = clamped.height
-                }.onEnded { _ in sizeStart = nil })
-                .help("Drag to set the width and height")
-        }
+        return AdjustBox(box: shownBox(), scale: CGSize(width: scale, height: scale),
+                         area: CGSize(width: frameSize.width * scale, height: frameSize.height * scale),
+                         rules: { Self.sizeRules($0, frame: frameSize, zoom: z, free: Snapper.off, within: AdjustBox.pull / scale) },
+                         onResize: { _, r in
+                             draft.scaling = .custom
+                             draft.width = r.box.w / z; draft.height = r.box.h / z
+                             draft.offsetX = r.box.x + r.box.w / 2 - frameSize.width / 2
+                             draft.offsetY = r.box.y + r.box.h / 2 - frameSize.height / 2
+                         }, onEnd: {})
+    }
+
+    /// What sizing a picture keeps to: the sizes Custom allows, at the zoom it is shown with.
+    nonisolated static func sizeRules(_ handle: BoxHandle, frame: CGSize, zoom z: Double, free: Bool, within: Double) -> BoxHandle.Rules {
+        let r = MediaAdjust.sizeRange(for: frame)
+        return BoxHandle.Rules(keepShape: handle.isCorner, minSize: CGSize(width: r.width.lowerBound * z, height: r.height.lowerBound * z),
+                               maxSize: CGSize(width: r.width.upperBound * z, height: r.height.upperBound * z),
+                               snapper: free ? nil : Snapper(edgesOf: frame), within: within)
+    }
+
+    /// Where the picture is drawn, in frame points from the top left.
+    private func shownBox() -> Box {
+        let z = max(0.05, draft.zoom), shown = shownSize(), w = shown.width * z, h = shown.height * z
+        return Box(x: frameSize.width / 2 + draft.offsetX - w / 2, y: frameSize.height / 2 + draft.offsetY - h / 2, w: w, h: h)
     }
 
     /// The picture's own shape fitted to the frame, where Custom starts.
@@ -212,7 +201,7 @@ struct MediaEditorSheet: View {
                 let limits = MediaAdjust.sizeRange(for: frameSize)
                 row("Width", $draft.width, limits.width, "%.0f")
                 row("Height", $draft.height, limits.height, "%.0f")
-                Text("Drag the round corner on the picture to set its width and height apart.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
+                Text("Drag a side of the picture to change its width or height by itself.").font(Signal.sans(11)).foregroundStyle(Signal.inkSubtle)
             }
             row("Zoom", $draft.zoom, 0.5...4, "%.2f×")
             row("Left / right", $draft.offsetX, -frameSize.width...frameSize.width, "%.0f")

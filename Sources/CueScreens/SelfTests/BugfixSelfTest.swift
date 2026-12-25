@@ -67,6 +67,10 @@ enum BugfixSelfTest {
             librarySearch(check)
             draftNavigation(check)
             await verseList(check)
+            await dragsStayInApp(check)
+            await sizingBox(check)
+            await screensKeepUp(check)
+            await videoVolume(check)
             DraftExit.testChoice = .discard
             slideSaving(check)
             DraftExit.testChoice = nil
@@ -2764,10 +2768,11 @@ enum BugfixSelfTest {
         let narrowing: Bool = stripWidths.indices.dropFirst().allSatisfy { stripWidths[$0] < stripWidths[$0 - 1] }
         check("fades.strip.steps", narrowing && stripWidths.last == 0)
         // A text box's handles sit just outside its outline, off the words, and stay on the slide.
+        let half = CGSize(width: 0.5, height: 0.5)
         let handleBox = Box(x: 200, y: 100, w: 400, h: 200), handleSlide = CGSize(width: 960, height: 540)
-        let leftHandle: CGPoint = SlideCanvasEditor.Handle.left.place(in: handleBox, scale: 0.5, slide: handleSlide)
-        let cornerHandle: CGPoint = SlideCanvasEditor.Handle.bottomRight.place(in: handleBox, scale: 0.5, slide: handleSlide)
-        let edgeHandle: CGPoint = SlideCanvasEditor.Handle.topLeft.place(in: Box(x: 0, y: 0, w: 400, h: 200), scale: 0.5, slide: handleSlide)
+        let leftHandle: CGPoint = BoxHandle.left.place(in: handleBox, scale: half, area: handleSlide)
+        let cornerHandle: CGPoint = BoxHandle.bottomRight.place(in: handleBox, scale: half, area: handleSlide)
+        let edgeHandle: CGPoint = BoxHandle.topLeft.place(in: Box(x: 0, y: 0, w: 400, h: 200), scale: half, area: handleSlide)
         // The two-second look at the sound devices is asked off the main thread and taken in on it.
         let heard = AudioOutput.gather()
         AudioOutput.shared.take(heard.devices, heard.defaultName, force: false)

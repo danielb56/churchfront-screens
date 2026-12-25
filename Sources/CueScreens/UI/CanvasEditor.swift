@@ -217,23 +217,17 @@ struct SlideCanvasEditor: View {
                 // Selection outlines and handles.
                 ForEach(slide.elements.filter { selection.contains($0.id) }) { e in
                     let b = box(e)
-                    Rectangle()
-                        .stroke(e.locked ? Color.orange : Signal.accent, style: StrokeStyle(lineWidth: 1.5, dash: e.locked ? [4, 3] : []))
-                        .frame(width: b.w * s, height: b.h * s)
-                        .rotationEffect(.degrees(e.rotation))
-                        .position(x: (b.x + b.w / 2) * s, y: (b.y + b.h / 2) * s)
-                        .allowsHitTesting(false)
                     if selection.count == 1, !e.locked, editingText != e.id {
-                        ForEach(Handle.allCases, id: \.self) { hd in
-                            let p = hd.place(in: b, scale: s, slide: CGSize(width: w, height: h))
-                            RoundedRectangle(cornerRadius: 2).fill(Color.white)
-                                .overlay(RoundedRectangle(cornerRadius: 2).stroke(Signal.accent, lineWidth: 1.5))
-                                .frame(width: 9, height: 9)
-                                .contentShape(Rectangle().inset(by: -3))
-                                .gesture(sizeGesture(e.id, handle: hd, scale: s))
-                                .onHover { inside in (inside ? hd.cursor : NSCursor.arrow).set() }
-                                .position(x: p.x, y: p.y)
-                        }
+                        AdjustBox(box: b, scale: CGSize(width: s, height: s), area: CGSize(width: w, height: h), rotation: e.rotation,
+                                  rules: { sizeRules(e.id, $0, scale: s) }, onResize: { size(e.id, $0, $1) },
+                                  onEnd: { guidesX = []; guidesY = []; resizing = nil })
+                    } else {
+                        Rectangle()
+                            .stroke(e.locked ? Color.orange : Signal.accent, style: StrokeStyle(lineWidth: 1.5, dash: e.locked ? [4, 3] : []))
+                            .frame(width: b.w * s, height: b.h * s)
+                            .rotationEffect(.degrees(e.rotation))
+                            .position(x: (b.x + b.w / 2) * s, y: (b.y + b.h / 2) * s)
+                            .allowsHitTesting(false)
                     }
                 }
 
@@ -257,12 +251,7 @@ struct SlideCanvasEditor: View {
                 }
 
                 // Guides while moving, and the selecting box.
-                ForEach(guidesX, id: \.self) { x in
-                    Rectangle().fill(Color.pink).frame(width: 1, height: h).position(x: x * s, y: h / 2).allowsHitTesting(false)
-                }
-                ForEach(guidesY, id: \.self) { y in
-                    Rectangle().fill(Color.pink).frame(width: w, height: 1).position(x: w / 2, y: y * s).allowsHitTesting(false)
-                }
+                SnapGuides(xs: guidesX, ys: guidesY, scale: CGSize(width: s, height: s), area: CGSize(width: w, height: h))
                 if let m = marquee {
                     Rectangle().fill(Signal.accent.opacity(0.12)).overlay(Rectangle().stroke(Signal.accent, lineWidth: 1))
                         .frame(width: m.width * s, height: m.height * s).position(x: m.midX * s, y: m.midY * s).allowsHitTesting(false)
@@ -275,7 +264,9 @@ struct SlideCanvasEditor: View {
             // Keys come from a window key monitor, not SwiftUI focus. A focusable canvas swallowed the
             // second click on a picked box, so click-to-type never started.
             .onAppear { installKeys() }
-            .onDisappear { if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil } }
+            // The handler holds this view, and this view holds the relay: left set, neither would ever be let go,
+            // and a little of each opening of the editor would stay in memory.
+            .onDisappear { if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }; keys.handler = nil }
         }
         .aspectRatio(16 / 9, contentMode: .fit)
         .onChange(of: slide.id) { _, _ in editingText = nil }
@@ -312,7 +303,7 @@ struct SlideCanvasEditor: View {
                 guard let first = starts.first else { return }
                 let bounds = starts.reduce(first) { $0.union($1) }.offsetBy(dx: dx, dy: dy)
                 guidesX = []; guidesY = []
-                if snapping && !NSEvent.modifierFlags.contains(.command) {
+                if snapping && !Snapper.off {
                     let snap = Snapper(others: slide.elements.filter { !selection.contains($0.id) }.map(box))
                     let within = 7 / s
                     if let m = Snapper.nearest([bounds.minX, bounds.midX, bounds.maxX], snap.xs, within: within) { dx += m.delta; guidesX = [m.guide] }
@@ -326,7 +317,9 @@ struct SlideCanvasEditor: View {
             .onEnded { v in
                 dragStart = [:]; guidesX = []; guidesY = []
                 // Click a picked text box again (without moving it) to type in it.
-                let double = (NSApp.currentEvent?.clickCount ?? 1) >= 2
+                // Only a mouse event has a click count: asking any other for one stops the app.
+                let clicks = NSApp.currentEvent.flatMap { [.leftMouseDown, .leftMouseUp, .leftMouseDragged].contains($0.type) ? $0.clickCount : nil }
+                let double = (clicks ?? 1) >= 2
                 if (pressedPicked || double), !pressMoved, let e = slide.elements.first(where: { $0.id == id }), e.kind == .text, !e.locked {
                     let b = box(e)
                     let local = CGPoint(x: v.location.x / s - b.rect.midX, y: v.location.y / s - b.rect.midY)
@@ -339,34 +332,27 @@ struct SlideCanvasEditor: View {
             }
     }
 
-    private func sizeGesture(_ id: UUID, handle: Handle, scale s: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 1, coordinateSpace: .named("slideCanvas"))
-            .onChanged { v in
-                guard let i = slide.elements.firstIndex(where: { $0.id == id }) else { return }
-                if dragStart[id] == nil { dragStart[id] = box(slide.elements[i]) }
-                guard let o = dragStart[id] else { return }
-                // A picture's or video's corners keep its shape; its sides set the width or height apart, and the
-                // picture then stretches to the box. Shift or the lock keeps any shape.
-                let isMedia = slide.elements[i].kind == .media
-                let keep = NSEvent.modifierFlags.contains(.shift) || slide.elements[i].keepsShape || (isMedia && handle.isCorner)
-                var b = handle.resize(o, dx: v.translation.width / s, dy: v.translation.height / s, keepShape: keep)
-                if !keep, isMedia, var m = slide.elements[i].media, (m.adjust?.scaling ?? .fill) == .fill {
-                    var a = m.adjust ?? MediaAdjust(); a.scaling = .stretch; m.adjust = a
-                    slide.elements[i].media = m
-                }
-                guidesX = []; guidesY = []
-                if snapping && !NSEvent.modifierFlags.contains(.command) {
-                    let snap = Snapper(others: slide.elements.filter { $0.id != id }.map(box))
-                    let within = 7 / s
-                    if handle.movesRight, let m = Snapper.nearest([b.x + b.w], snap.xs, within: within) { b.w += m.delta; guidesX = [m.guide] }
-                    if handle.movesLeft, let m = Snapper.nearest([b.x], snap.xs, within: within) { b.x += m.delta; b.w -= m.delta; guidesX = [m.guide] }
-                    if handle.movesBottom, let m = Snapper.nearest([b.y + b.h], snap.ys, within: within) { b.h += m.delta; guidesY = [m.guide] }
-                    if handle.movesTop, let m = Snapper.nearest([b.y], snap.ys, within: within) { b.y += m.delta; b.h -= m.delta; guidesY = [m.guide] }
-                }
-                slide.elements[i].box = b.rounded
-                if isMedia { resizing = slide.elements[i].media?.id }
+    /// A picture's or video's corners keep its shape; its sides set the width or height apart, and the picture then
+    /// stretches to the box. Shift or the lock keeps any shape.
+    private func sizeRules(_ id: UUID, _ handle: BoxHandle, scale s: CGFloat) -> BoxHandle.Rules {
+        guard let e = slide.elements.first(where: { $0.id == id }) else { return .init() }
+        let keep = NSEvent.modifierFlags.contains(.shift) || e.keepsShape || (e.kind == .media && handle.isCorner)
+        return BoxHandle.Rules(keepShape: keep, snapper: snapping && !Snapper.off ? Snapper(others: slide.elements.filter { $0.id != id }.map(box)) : nil,
+                               within: AdjustBox.pull / s)
+    }
+
+    private func size(_ id: UUID, _ handle: BoxHandle, _ r: BoxHandle.Result) {
+        guard let i = slide.elements.firstIndex(where: { $0.id == id }) else { return }
+        if slide.elements[i].kind == .media {
+            let keep = handle.isCorner || slide.elements[i].keepsShape || NSEvent.modifierFlags.contains(.shift)
+            if !keep, var m = slide.elements[i].media, (m.adjust?.scaling ?? .fill) == .fill {
+                var a = m.adjust ?? MediaAdjust(); a.scaling = .stretch; m.adjust = a
+                slide.elements[i].media = m
             }
-            .onEnded { _ in dragStart = [:]; guidesX = []; guidesY = []; resizing = nil }
+            resizing = slide.elements[i].media?.id
+        }
+        guidesX = r.guidesX; guidesY = r.guidesY
+        slide.elements[i].box = r.box
     }
 
     // MARK: Commands
@@ -406,6 +392,7 @@ struct SlideCanvasEditor: View {
     /// whenever objects are picked and nobody is typing in a text field.
     private func installKeys() {
         guard keyMonitor == nil else { return }
+        keys.handler = handleKey     // cleared when the view last went away
         keys.window = NSApp.keyWindow
         let relay = keys
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { ev in
@@ -479,61 +466,7 @@ struct SlideCanvasEditor: View {
         Button("Delete", role: .destructive) { slide.elements.removeAll { ids.contains($0.id) }; selection.subtract(ids) }
     }
 
-    /// The eight sizing handles.
-    enum Handle: CaseIterable {
-        case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
-        var movesLeft: Bool { [.topLeft, .left, .bottomLeft].contains(self) }
-        var movesRight: Bool { [.topRight, .right, .bottomRight].contains(self) }
-        var movesTop: Bool { [.topLeft, .top, .topRight].contains(self) }
-        var movesBottom: Bool { [.bottomLeft, .bottom, .bottomRight].contains(self) }
-
-        func point(in b: Box) -> CGPoint {
-            let x = movesLeft ? b.x : movesRight ? b.x + b.w : b.x + b.w / 2
-            let y = movesTop ? b.y : movesBottom ? b.y + b.h : b.y + b.h / 2
-            return CGPoint(x: x, y: y)
-        }
-
-        /// Where the handle is drawn, in the editor's own points: just outside the box's outline, so it does
-        /// not sit on the words at the box's edge, and never off the slide.
-        func place(in b: Box, scale s: CGFloat, slide: CGSize) -> CGPoint {
-            let p = point(in: b), out: CGFloat = 5, half: CGFloat = 5
-            let dx: CGFloat = movesLeft ? -out : movesRight ? out : 0
-            let dy: CGFloat = movesTop ? -out : movesBottom ? out : 0
-            let x: CGFloat = min(max(p.x * s + dx, half), max(half, slide.width - half))
-            let y: CGFloat = min(max(p.y * s + dy, half), max(half, slide.height - half))
-            return CGPoint(x: x, y: y)
-        }
-
-        var isCorner: Bool { (movesLeft || movesRight) && (movesTop || movesBottom) }
-
-        var cursor: NSCursor {
-            switch self {
-            case .left, .right: .resizeLeftRight
-            case .top, .bottom: .resizeUpDown
-            default: .crosshair
-            }
-        }
-
-        func resize(_ o: Box, dx: Double, dy: Double, keepShape: Bool) -> Box {
-            var b = o
-            if movesLeft { b.x = o.x + dx; b.w = o.w - dx }
-            if movesRight { b.w = o.w + dx }
-            if movesTop { b.y = o.y + dy; b.h = o.h - dy }
-            if movesBottom { b.h = o.h + dy }
-            let minSide = 20.0
-            if b.w < minSide { if movesLeft { b.x = o.x + o.w - minSide }; b.w = minSide }
-            if b.h < minSide { if movesTop { b.y = o.y + o.h - minSide }; b.h = minSide }
-            // Corners keep the shape when asked (and a picture's or video's always do).
-            if keepShape, isCorner, o.h > 0 {
-                let aspect = o.w / o.h
-                if abs(b.w - o.w) / o.w > abs(b.h - o.h) / o.h { let nh = b.w / aspect; if movesTop { b.y += b.h - nh }; b.h = nh }
-                else { let nw = b.h * aspect; if movesLeft { b.x += b.w - nw }; b.w = nw }
-            }
-            return b
-        }
-    }
 }
-
 
 /// Lets a long-lived key monitor reach the editor as it is now, not as it was when the monitor was made.
 final class KeyRelay {

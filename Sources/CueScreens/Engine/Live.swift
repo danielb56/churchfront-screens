@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import Combine
 import Observation
 
 /// What is on the screens right now, and every way of changing it.
@@ -37,6 +38,7 @@ final class Live {
             // The slide that left, for the video outputs' build out.
             leftSlide = oldValue; leftSlideShownAt = slideShownAt; slideLeftAt = Date()
             slideShownAt = Date(); slideClicks = []
+            redrawScreens()
             if slide?.presentationID != oldValue?.presentationID {
                 // Taken off with another opened meanwhile: that one is still what Next starts.
                 if slide == nil, openedWhileOn { openedSince = true }
@@ -76,7 +78,7 @@ final class Live {
     @ObservationIgnored var slideLeftAt = Date.distantPast
     /// Next presses taken by the live slide's On Each Next builds, each with its time.
     var slideClicks: [Date] = []
-    var announcement: Cue? = nil { didSet { if announcement != oldValue { if announcement?.presentationID != oldValue?.presentationID { openedWhileOn = false }; announceShownAt = Date(); ServicePictures.shared.changed() } } }
+    var announcement: Cue? = nil { didSet { if announcement != oldValue { if announcement?.presentationID != oldValue?.presentationID { openedWhileOn = false }; announceShownAt = Date(); redrawScreens(); ServicePictures.shared.changed() } } }
     /// When each layer's slide went live, for text builds.
     @ObservationIgnored var slideShownAt = Date.distantPast
     @ObservationIgnored var announceShownAt = Date.distantPast
@@ -90,6 +92,11 @@ final class Live {
     var logo = false
     var lastMacroID: UUID? = nil          // the macro run last, outlined on its tile
     var momentID: UUID? = nil             // the last moment macro run, lit in Show mode
+
+    /// Sent just after the live slide or announcement changes. Every screen draws again on it, so one that missed the
+    /// change itself (a view drawing while a click is still being handled) can't stay on the last slide's words.
+    @ObservationIgnored let redraw = PassthroughSubject<Void, Never>()
+    private func redrawScreens() { DispatchQueue.main.async { [redraw] in redraw.send() } }
 
     /// How the last change on each layer goes in: set just before the
     /// layer changes, read by the screens and outputs as they draw it.

@@ -410,7 +410,7 @@ final class AudioDeck {
     }
 
     private func update() {
-        updateMeters(music: core.takePeak(), video: VideoAudioMeter.shared.takePeak(), videoGain: MediaDeck.shared.gain,
+        updateMeters(music: core.takePeak(), video: VideoAudioMeter.shared.takePeak(), videoGain: MediaDeck.shared.loudness,
                      guide: InputMeter.guide.takePeak(), vocal: InputMeter.vocal.takePeak())
         if playing != nil, duration > 0, !paused { position = currentPosition() }
     }

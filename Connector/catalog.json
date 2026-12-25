@@ -599,7 +599,7 @@
       "name" : "set_slide_media"
     },
     {
-      "description" : "Control the screens right now. One command per call, in plain words the app understands: next, previous, next item, previous item, back to last (what was on before, where it was up to), clear all, clear slide, clear media, clear props, clear messages, logo, look <name>, macro <name>, prop <name>, message <name> key=value;key=value, hide message, stage <text>, hide stage, timer start|stop|pause|reset|restart [<name>], timer add|subtract <minutes> [<name>] (more or less time on a running countdown), stage layout <name> [on <screen>], outputs on|off|toggle, show mode on|off, edit mode, group <name>, go to <group>, slide <n>, item <n> [slide <m>], playlist <name> item <n> [slide <m>], presentation <name> [<n>], next item, previous item, media <bin item>, music <audio playlist>|next|stop|fade, stop music, clear audio, clear announcements, bible <reference> [<version>] (beside the service, which keeps its place), ndi [source], camera [name], window <app>, pause, play, canvas <canvas> <media name> (media across the screens on a canvas, or one screen's own), canvas <canvas> clear. Which screens show a message, prop or the stage text is set by the look (set_look, or set_object look) and the stage layouts (set_object stage_layout).",
+      "description" : "Control the screens right now. One command per call, in plain words the app understands: next, previous, next item, previous item, back to last (what was on before, where it was up to), clear all, clear slide, clear media, clear props, clear messages, logo, look <name>, macro <name>, prop <name>, message <name> key=value;key=value, hide message, stage <text>, hide stage, timer start|stop|pause|reset|restart [<name>], timer add|subtract <minutes> [<name>] (more or less time on a running countdown), stage layout <name> [on <screen>], outputs on|off|toggle, show mode on|off, edit mode, group <name>, go to <group>, slide <n>, item <n> [slide <m>], playlist <name> item <n> [slide <m>], presentation <name> [<n>], next item, previous item, media <bin item>, music <audio playlist>|next|stop|fade, stop music, clear audio, clear announcements, bible <reference> [<version>] (beside the service, which keeps its place), ndi [source], camera [name], window <app>, pause, play, volume <0 to 100> (the video that is on, this time only; adjust_media sets what it starts at), canvas <canvas> <media name> (media across the screens on a canvas, or one screen's own), canvas <canvas> clear. Which screens show a message, prop or the stage text is set by the look (set_look, or set_object look) and the stage layouts (set_object stage_layout).",
       "inputSchema" : {
         "properties" : {
           "command" : {
@@ -1194,7 +1194,7 @@
       "name" : "dress_service"
     },
     {
-      "description" : "Change how a picture or video is shown: scaling (fill, fit, stretch, or custom with width and height in canvas points before zoom), zoom (1 is the fitted size), offset_x and offset_y in canvas points (1920 by 1080; right and down are positive), flips, brightness (-1 to 1, 0 is unchanged), contrast and saturation (1 is unchanged, saturation 0 is black and white), blur (points), and for video in and out (seconds), speed, volume (0 to 1), muted, and at_end (loop, hold, clear). Target media in the bin by name, the media a slide fires (presentation and slide), or a picture or video placed on a slide (presentation, slide and placed, 1 based). Giving width or height without scaling switches to custom; choosing custom when it is not already custom needs both width and height. reset puts it back as it was.",
+      "description" : "Change how a picture or video is shown: scaling (fill, fit, stretch, or custom with width and height in canvas points before zoom), zoom (1 is the fitted size), offset_x and offset_y in canvas points (1920 by 1080; right and down are positive), flips, brightness (-1 to 1, 0 is unchanged), contrast and saturation (1 is unchanged, saturation 0 is black and white), blur (points), and for video in and out (seconds), speed, volume (0 to 1), muted, and at_end (loop, hold, clear). Target media in the bin by name, a picture or video in a service (playlist and item, 1 based), the media a slide fires (presentation and slide), or a picture or video placed on a slide (presentation, slide and placed, 1 based). It counts from the next time it goes on; for the video that is on now, use the live command volume. Giving width or height without scaling switches to custom; choosing custom when it is not already custom needs both width and height. reset puts it back as it was.",
       "inputSchema" : {
         "properties" : {
           "at_end" : {
@@ -1228,6 +1228,10 @@
           "in" : {
             "type" : "number"
           },
+          "item" : {
+            "description" : "The picture or video's place in that service, 1 based",
+            "type" : "integer"
+          },
           "media" : {
             "description" : "A media bin item's name",
             "type" : "string"
@@ -1247,6 +1251,9 @@
           "placed" : {
             "description" : "Which placed picture or video on the slide, 1 based",
             "type" : "integer"
+          },
+          "playlist" : {
+            "type" : "string"
           },
           "presentation" : {
             "type" : "string"

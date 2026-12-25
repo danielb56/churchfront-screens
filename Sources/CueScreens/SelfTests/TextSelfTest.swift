@@ -136,9 +136,9 @@ enum TextSelfTest {
         r["bring_to_front"] = order.last?.id == es[0].id
         Arrange.order(&order, ids: [es[0].id], .backward)
         r["send_backward"] = order[order.count - 2].id == es[0].id
-        let grown = SlideCanvasEditor.Handle.bottomRight.resize(Box(x: 0, y: 0, w: 400, h: 200), dx: 200, dy: 10, keepShape: true)
+        let grown = BoxHandle.bottomRight.resize(Box(x: 0, y: 0, w: 400, h: 200), dx: 200, dy: 100, rules: .init(keepShape: true)).box
         r["corner_keeps_shape"] = abs(grown.w / grown.h - 2) < 0.01 && grown.w == 600
-        let tiny = SlideCanvasEditor.Handle.left.resize(Box(x: 100, y: 0, w: 100, h: 100), dx: 500, dy: 0, keepShape: false)
+        let tiny = BoxHandle.left.resize(Box(x: 100, y: 0, w: 100, h: 100), dx: 500, dy: 0).box
         r["never_smaller_than_20"] = tiny.w == 20 && tiny.x == 180
         let snap = Snapper.nearest([955, 1100], Snapper(others: []).xs, within: 7)
         r["snaps_to_middle"] = snap?.guide == 960 && snap?.delta == 5

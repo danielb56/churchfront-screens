@@ -74,7 +74,20 @@ enum Brand {
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font { Signal.mono(size, weight) }
 }
 
+/// The colour of words or an icon in a list that shows what is picked. While such a list has the keyboard, macOS fills
+/// the picked row with its strong highlight, and the app's own colours (its blue most of all) can't be read on that. There
+/// they take the colour macOS sets aside for words on it.
+private struct RowInk: ViewModifier {
+    @Environment(\.backgroundProminence) private var ground
+    let color: Color
+    func body(content: Content) -> some View {
+        content.foregroundStyle(ground == .increased ? Color(nsColor: .alternateSelectedControlTextColor) : color)
+    }
+}
+
 extension View {
+    func rowInk(_ color: Color) -> some View { modifier(RowInk(color: color)) }
+
     /// Centres text or an SF Symbol on its cap height. SwiftUI centres the line box, which keeps room
     /// for descenders: in a bar, capitals then sit a point high and symbols a point low.
     func centeredOnCaps(_ size: CGFloat) -> some View {

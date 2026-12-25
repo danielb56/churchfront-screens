@@ -16,6 +16,15 @@ final class MediaDeck {
         var media: MediaRef?
         var endObserver: NSObjectProtocol?
         var ended = false                   // played to its end, and not moved since
+        /// How loud this showing is, 0 to 1, under the mixer's faders. It starts at the video's own volume, and moving it
+        /// lasts until the video is started again: one faded out for the speaker is not silent the next time it is used.
+        fileprivate(set) var level: Float = 1
+        /// What turning its sound on again goes back to.
+        fileprivate var loud: Float = 1
+        fileprivate var metered = false
+
+        /// The file has sound to turn up or down. False until it has loaded far enough to say.
+        var hasSound: Bool { player.currentItem?.tracks.contains { $0.assetTrack?.mediaType == .audio } ?? false }
     }
 
     let slots = [Slot(), Slot()]
@@ -32,7 +41,37 @@ final class MediaDeck {
 
     /// The mixer's slides-and-video fader times its main fader. Applied to the front video now.
     var gain: Float = AudioDeck.storedVideoGain() {
-        didSet { if let m = current.media { current.player.volume = Float(m.adjust?.volume ?? 1) * gain } }
+        // One fading out on its way off is left to finish.
+        didSet { if let m = current.media, !stopping.contains(m.id) { ramp(current.player, to: loudness, over: 0) } }
+    }
+
+    /// How loud the front video comes out: its own level under the mixer's faders.
+    var loudness: Float { current.level * gain }
+
+    /// Turns the front video up or down while it plays, for this showing only.
+    func setLevel(_ v: Float, for m: MediaRef, over seconds: Double = 0) {
+        guard v.isFinite, let s = slotIfShowing(m), s === current, !stopping.contains(m.id) else { return }
+        s.level = max(0, min(1, v))
+        if s.level > 0.005 { s.loud = s.level }
+        if s.level > 0 {
+            s.player.isMuted = ScreensEngineLink.outputsElsewhere       // one set to play without its sound has it now
+            meter(s)
+        }
+        ramp(s.player, to: loudness, over: seconds)
+    }
+
+    /// Silences the front video, or puts its sound back to where it was.
+    func toggleSound(of m: MediaRef) {
+        guard let s = slotIfShowing(m) else { return }
+        setLevel(s.level > 0.005 ? 0 : s.loud, for: m, over: 0.15)      // a short fade, so it doesn't click
+    }
+
+    /// Puts a video's sound on the operator's level meter, with the audio bin's.
+    private func meter(_ s: Slot) {
+        guard !s.metered, let item = s.player.currentItem else { return }
+        s.metered = true
+        VideoAudioMeter.shared.attach(to: item, asset: item.asset)
+        AudioDeck.shared.startMeter()
     }
 
     /// The slot showing `m` (by id), else the one in front.
@@ -63,14 +102,14 @@ final class MediaDeck {
             item.forwardPlaybackEndTime = CMTime(seconds: out, preferredTimescale: 600)
         }
         s.feed.attach(to: item)
-        if !m.muted {
-            // Its sound on the operator's level meter, with the audio bin's.
-            VideoAudioMeter.shared.attach(to: item, asset: asset)
-            AudioDeck.shared.startMeter()
-        }
         s.player.replaceCurrentItem(with: item)
+        s.metered = false
+        if !m.muted { meter(s) }
         s.player.isMuted = m.muted || ScreensEngineLink.outputsElsewhere   // the screens engine plays the sound
-        let volume = Float(m.adjust?.volume ?? 1) * gain
+        let own = Float(m.adjust?.volume ?? 1)
+        s.level = m.muted ? 0 : own
+        s.loud = own > 0.005 ? own : 1
+        let volume = s.level * gain
         s.player.volume = overlap > 0.05 ? 0 : volume
         ramp(s.player, to: volume, over: overlap)      // for a cut too: it ends the fade of what this player had before
         ramp(slots[old].player, to: 0, over: overlap)

@@ -6,8 +6,11 @@ struct ScreenComposite: View {
     var screenID: UUID
     @State private var live = Live.shared
     @State private var store = Store.shared
+    /// Counts `Live.redraw`.
+    @State private var redraws = 0
 
     var body: some View {
+        let _ = redraws
         let screen = store.show.screens.first { $0.id == screenID }
         Group {
             if screen?.content == .scriptureWave {
@@ -28,6 +31,7 @@ struct ScreenComposite: View {
             }
         }
         .environment(\.screenContext, screenID)
+        .onReceive(live.redraw) { _ in redraws &+= 1 }
     }
 
     private var audience: some View {
@@ -194,6 +198,8 @@ struct StageItemView: View {
     var item: StageItem
     @State private var live = Live.shared
     @State private var store = Store.shared
+    /// Counts `Live.redraw`.
+    @State private var redraws = 0
 
     /// Clocks, timers and messages sit centred; everything else reads from the top left (unless the item says).
     private var centredKind: Bool { [.clock, .timer, .stageMessage, .videoCountdown, .screen].contains(item.kind) }
@@ -240,7 +246,9 @@ struct StageItemView: View {
     private func cased(_ s: String) -> String { item.uppercase == true ? s.uppercased() : s }
 
     var body: some View {
+        let _ = redraws
         content
+            .onReceive(live.redraw) { _ in redraws &+= 1 }
             .background {
                 if let f = item.fill { RoundedRectangle(cornerRadius: item.cornerRadius ?? 0).fill(f.color) }
             }

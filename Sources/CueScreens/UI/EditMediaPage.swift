@@ -35,6 +35,18 @@ extension EditItems {
         }
     }
 
+    /// How loud a video starts, 0 to 1. All the way down is its sound off, and On then goes back to what it was.
+    static func setVolume(_ item: UUID, in playlist: UUID, _ v: Double) {
+        guard v.isFinite else { return }
+        setMedia(item, in: playlist) { m in
+            m.muted = VideoVolume.silent(v)
+            guard !m.muted else { return }
+            var a = m.adjust ?? MediaAdjust()
+            a.volume = min(1, (v * 100).rounded() / 100)
+            m.adjust = a.isPlain ? nil : a
+        }
+    }
+
     /// The picture or video whose page is open in the middle, which one pressed on the right takes the place of.
     static var openMedia: (playlist: UUID, item: UUID, name: String)? {
         let ui = UIState.shared
@@ -115,6 +127,10 @@ struct EditMediaPage: View {
                         line("Sound", narrow: size.width < 700) {
                             EditChoice(items: [(true, "On"), (false, "Off")], selection: !media.muted) { on in
                                 EditItems.setMedia(item, in: playlist) { $0.muted = !on }
+                            }
+                            if !media.muted {
+                                VideoVolume(level: media.adjust?.volume ?? 1, width: size.width < 700 ? 90 : 140) { EditItems.setVolume(item, in: playlist, $0) }
+                                    .padding(.leading, 6)
                             }
                             hint("This page never plays its sound")
                         }

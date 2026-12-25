@@ -6,6 +6,10 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 ## Unreleased
 
 ### Added
+- A volume slider for videos. The row of the video that is playing has one, with a speaker to silence it and bring it back.
+  It changes that showing only, so a video faded out under someone speaking is not silent the next time. How loud a video
+  starts is set beside Sound on its page in Edit. A video with no sound has no slider, and the row says so when the mixer
+  has video sound off. Claude can do both: the live command volume <0 to 100>, and adjust_media on an item of a service.
 - A whole list of verses can be pasted into the Bible box in Edit: a reading on each line, each with its own translation
   beside it (Psalm 103:8 NKJV). It shows what every line was read as before anything is added, says what is wrong with one
   it can't read, and adds the rest in one press, in order, an item each. One Undo takes them all out. A line it couldn't
@@ -120,6 +124,11 @@ All notable changes to Churchfront Screens are recorded here. The format follows
   around it. A click on it plays the item. A video's still frame is read off the main thread.
 
 ### Changed
+- One sizing box everywhere: a theme's text box, an object on a slide, a picture in Edit media, a stage item and a screen
+  on a canvas all have the same eight handles. The side or corner being pulled follows the pointer and the opposite one
+  stays exactly where it is, also for a turned object. Themes, stage items, pictures and canvas screens had one corner
+  only. In Edit media a corner keeps the picture's shape and a side stretches it. Hold Shift to keep any box's shape, and
+  Command or Option to place it freely. Themes and canvas screens are saved once, when the drag ends, not at every step.
 - In Edit, what is added goes right under the item that is picked, and what is added next goes under that. It used to go
   to the end of the section, to be found and dragged up. The + beside a heading still adds to the end of its section, and
   Add to the end to the end of the service.
@@ -179,6 +188,17 @@ All notable changes to Churchfront Screens are recorded here. The format follows
   themselves are stored as they were. A lower third keeps the reference with the verse.
 
 ### Fixed
+- Moving the mixer's video or main fader while a video is still fading in is kept. The fade used to carry on to where the
+  fader had been.
+- The level meter follows a video's own volume.
+- The slide editor's key listener is let go when the editor closes. It used to stay in memory until the app quit, about
+  5 KB for each opening.
+- The picked row of the service, library and playlist lists can be read while the list has the keyboard. Its name was the
+  app's blue on the blue macOS fills the row with. It is white now, whichever highlight the row has.
+- A screen always moves to the slide that is live. It takes the live slide in each time it draws, and every screen draws
+  again just after a slide changes, so none can stay on the last slide's words. A stream with a lower third no longer
+  takes every redraw for a change of words.
+- Media, a macro or a song section dragged out of the app and let go over the desktop no longer leaves a file there.
 - Quitting with a panel open (Import, Bible, a question) works. Command-Q and Quit in the Dock used to do nothing, with
   no word why. The question before quitting now says that the open panel will be lost.
 - The operator window's red close button asks before the window goes, and Cancel leaves everything as it was. Cancel used

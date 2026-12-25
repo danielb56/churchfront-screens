@@ -304,15 +304,15 @@ struct Sidebar: View {
         let onAir = live.slide?.playlistID == pl.id || (running && live.mediaItemIndex(in: pl) != nil)
         return HStack(spacing: 8) {
             Circle().fill(onAir ? Signal.program : .clear).frame(width: 6, height: 6)
-            Text("\(store.playlistNumber(pl.id) ?? 0)").font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
+            Text("\(store.playlistNumber(pl.id) ?? 0)").font(Signal.mono(10)).rowInk(Signal.inkSubtle)
                 .frame(minWidth: 14, alignment: .trailing)
                 .help("Playlist number \(store.playlistNumber(pl.id) ?? 0)")
-            Image(systemName: "list.bullet.rectangle").font(.system(size: 11)).foregroundStyle(running ? Signal.accent : Signal.inkSubtle)
+            Image(systemName: "list.bullet.rectangle").font(.system(size: 11)).rowInk(running ? Signal.accent : Signal.inkSubtle)
             Text(pl.name).font(Brand.font(13, running ? .semibold : .medium)).lineLimit(1)
-                .foregroundStyle(running ? Signal.accent : Signal.ink)
+                .rowInk(running ? Signal.accent : Signal.ink)
             Spacer()
-            if let d = pl.date { Text(d, format: .dateTime.month(.abbreviated).day()).font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle) }
-            Text("\(pl.items.filter { !$0.isHeader }.count)").font(Signal.mono(10)).foregroundStyle(Signal.inkSubtle)
+            if let d = pl.date { Text(d, format: .dateTime.month(.abbreviated).day()).font(Signal.mono(10)).rowInk(Signal.inkSubtle) }
+            Text("\(pl.items.filter { !$0.isHeader }.count)").font(Signal.mono(10)).rowInk(Signal.inkSubtle)
         }
         .help(running ? "Running in Service" : "Double-click to run")
     }
@@ -709,7 +709,7 @@ struct Sidebar: View {
         Button(action: action) {
             Image(systemName: "pencil").font(.system(size: 12)).frame(width: 20, height: 18).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).foregroundStyle(on ? Signal.accent : Signal.inkMuted).help(help).accessibilityLabel(help)
+        .buttonStyle(.plain).rowInk(on ? Signal.accent : Signal.inkMuted).help(help).accessibilityLabel(help)
     }
 
     private func hover(_ id: UUID, _ inside: Bool) {
@@ -1007,17 +1007,17 @@ struct Sidebar: View {
             let p = store.presentation(pid)
             HStack(spacing: 9) {
                 Image(systemName: Self.icon(p)).font(.system(size: 12))
-                    .foregroundStyle(on ? ScreenUse.liveInk : next ? Signal.success : Signal.inkSubtle).frame(width: 16)
+                    .rowInk(on ? ScreenUse.liveInk : next ? Signal.success : Signal.inkSubtle).frame(width: 16)
                 Text(store.itemName(item))
                     .font(Signal.sans(13, selected || on ? .semibold : .regular))
-                    .foregroundStyle(selected ? Signal.accent : Signal.ink).lineLimit(1)
+                    .rowInk(Signal.ink).lineLimit(1)     // the list's own highlight marks the picked row
                 Spacer(minLength: 4)
                 if on, ScreenUse.unseen() {
-                    Text(ScreenUse.liveWord).font(Signal.sans(11, .semibold)).foregroundStyle(ScreenUse.liveInk)
+                    Text(ScreenUse.liveWord).font(Signal.sans(11, .semibold)).rowInk(ScreenUse.liveInk)
                 } else if on, let p, let cue = live.slide ?? live.announcement {
-                    Text("\(cue.index + 1)/\(p.ordered().count)").font(Signal.mono(10, .semibold)).foregroundStyle(Self.counterInk(selected: selected))
+                    Text("\(cue.index + 1)/\(p.ordered().count)").font(Signal.mono(10, .semibold)).rowInk(Self.counterInk(selected: selected))
                 } else if next {
-                    Text("Next").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.success)
+                    Text("Next").font(Signal.sans(10, .semibold)).rowInk(Signal.success)
                 }
                 // Under the pointer, in Show mode as in Edit (unless Show mode has both the service and its
                 // slides locked): its panel, to swap it or go on to edit it. It stays while the panel is open.
@@ -1036,14 +1036,14 @@ struct Sidebar: View {
             let panelOpen = ui.itemPanel == item.id
             HStack(spacing: 9) {
                 Image(systemName: Self.icon(m.kind)).font(.system(size: 12))
-                    .foregroundStyle(on ? ScreenUse.liveInk : next ? Signal.success : Signal.inkSubtle).frame(width: 16)
+                    .rowInk(on ? ScreenUse.liveInk : next ? Signal.success : Signal.inkSubtle).frame(width: 16)
                 Text(store.itemName(item)).font(Signal.sans(13, panelOpen || on ? .semibold : .regular))
-                    .foregroundStyle(panelOpen ? Signal.accent : Signal.ink).lineLimit(1)
+                    .rowInk(Signal.ink).lineLimit(1)
                 Spacer(minLength: 4)
                 if on {
-                    Text(m.kind == .audio ? "Playing" : ScreenUse.liveWord).font(Signal.sans(11, .semibold)).foregroundStyle(m.kind == .audio ? Signal.program : ScreenUse.liveInk)
+                    Text(m.kind == .audio ? "Playing" : ScreenUse.liveWord).font(Signal.sans(11, .semibold)).rowInk(m.kind == .audio ? Signal.program : ScreenUse.liveInk)
                 } else if next {
-                    Text("Next").font(Signal.sans(10, .semibold)).foregroundStyle(Signal.success)
+                    Text("Next").font(Signal.sans(10, .semibold)).rowInk(Signal.success)
                 }
                 if hoveredItem == item.id || panelOpen, m.kind == .image || m.kind == .video, ui.gate(.editPlaylist) == .open {
                     pencil("Swap or edit",

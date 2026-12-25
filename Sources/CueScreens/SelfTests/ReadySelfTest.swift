@@ -277,7 +277,8 @@ extension BugfixSelfTest {
         Store.withTestActing { copy = NextWeek.start(week.id, on: on(2026, 12, 30, 15), keep: NextWeek.usual) }
         let now = store.playlist(week.id), kept = copy.flatMap { store.playlist($0) }, folders = store.show.playlistFolders.filter { $0.name == NextWeek.folder }
         check("week.service", now?.name == "Week Test" && now?.date == on(2026, 12, 30) && now?.directorSetlistID == setlist && now?.items.map(\.id) == [week.items[0].id, week.items[2].id, week.items[4].id])
-        check("week.copy", kept?.name.hasPrefix("Week Test 23") == true && kept?.date == week.date && kept?.directorSetlistID == nil && kept?.items.map(\.kind) == week.items.map(\.kind)
+        // Its day is written the way this Mac writes dates: 23 Dec, or Dec 23.
+        check("week.copy", kept?.name.hasPrefix("Week Test ") == true && kept?.name.contains("23") == true && kept?.date == week.date && kept?.directorSetlistID == nil && kept?.items.map(\.kind) == week.items.map(\.kind)
               && Set(kept?.items.map(\.id) ?? []).isDisjoint(with: week.items.map(\.id)))
         check("week.order", store.show.playlists.map(\.id).filter { $0 != copy } == order && order.allSatisfy { numbers()[$0] == count[$0] })
         let closed = (UserDefaults.standard.string(forKey: "playlistFoldersClosed") ?? "").split(separator: ",").map(String.init)

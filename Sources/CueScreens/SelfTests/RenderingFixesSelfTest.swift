@@ -159,15 +159,15 @@ extension BugfixSelfTest {
     // MARK: Resizing on the canvas
 
     private static func canvasResize(_ check: (String, Bool) -> Void) {
-        typealias Handle = SlideCanvasEditor.Handle
         let start = Box(x: 100, y: 100, w: 800, h: 450)
         let shape = start.w / start.h
-        let corners = Handle.allCases.filter(\.isCorner)
+        let corners = BoxHandle.allCases.filter(\.isCorner)
         check("resize.cornersKeepShape", corners.count == 4 && corners.allSatisfy { h in
-            let b = h.resize(start, dx: 90, dy: 10, keepShape: true)
-            return abs(b.w / b.h - shape) < 0.001 && b.w != start.w
+            // Sides land on whole points, so the shape is kept to the nearest point.
+            let b = h.resize(start, dx: 90, dy: 10, rules: .init(keepShape: true)).box
+            return abs(b.w / shape - b.h) <= 1 && b.w != start.w
         })
-        let side = Handle.right.resize(start, dx: 120, dy: 40, keepShape: false)
+        let side = BoxHandle.right.resize(start, dx: 120, dy: 40).box
         check("resize.sidesApart", side.w == 920 && side.h == 450)
     }
 

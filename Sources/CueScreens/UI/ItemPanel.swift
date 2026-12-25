@@ -876,7 +876,8 @@ struct MediaItemPanel: View {
         case .clear: end = "clears when it ends"
         case .next: end = "goes to the next item when it ends"
         }
-        return "Sound \(m.muted ? "off" : "on") · \(end)"
+        let volume = m.adjust?.volume ?? 1
+        return "Sound \(m.muted ? "off" : volume < 0.995 ? "at \(VideoVolume.words(volume))" : "on") · \(end)"
     }
 
     /// The words on the panel, which differ for a picture: it has no sound, trim or ending.

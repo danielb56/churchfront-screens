@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The stage layout, arranged by hand: drag an item to
-/// move it, drag its corner to size it. Edges snap to the canvas, its centre
+/// move it, drag a side or corner to size it. Edges snap to the canvas, its centre
 /// and the other items, with a guide line showing what they lined up with.
 /// The selected item's settings sit beside the canvas.
 struct StageLayoutEditor: View {
@@ -9,6 +9,9 @@ struct StageLayoutEditor: View {
     var store = Store.shared
     @State private var selection: UUID?
     @GestureState private var dragPreview: DragPreview?
+    /// The item being sized and its box so far. The layout takes it when the drag ends.
+    @State private var sizing: DragPreview?
+    private var preview: DragPreview? { sizing ?? dragPreview }
 
     private struct DragPreview {
         var itemID: UUID
@@ -17,6 +20,12 @@ struct StageLayoutEditor: View {
     }
 
     struct Guide: Hashable { var vertical: Bool; var at: Double }
+
+    /// Opens with an item picked when one is given.
+    init(layout: Binding<StageLayout>, selection: UUID? = nil) {
+        _layout = layout
+        _selection = State(initialValue: selection)
+    }
 
     private static let canvasSpace = "stageLayoutCanvas"
     private let snap = 14.0          // canvas pixels
@@ -56,11 +65,20 @@ struct StageLayoutEditor: View {
                 ForEach(layout.items) { item in
                     itemView(item, scale: s)
                 }
-                ForEach(dragPreview?.guides ?? [], id: \.self) { g in
+                ForEach(preview?.guides ?? [], id: \.self) { g in
                     Rectangle().fill(Signal.accent)
                         .frame(width: g.vertical ? 1 : geo.size.width, height: g.vertical ? geo.size.height : 1)
                         .offset(x: g.vertical ? g.at * s : 0, y: g.vertical ? 0 : g.at * s)
                         .allowsHitTesting(false)
+                }
+                if let picked = layout.items.first(where: { $0.id == selection }), geo.size.width > 0 {
+                    AdjustBox(box: shownBox(picked), scale: CGSize(width: s, height: s), area: geo.size,
+                              rules: { _ in sizeRules(picked.id) },
+                              onResize: { _, r in
+                                  sizing = DragPreview(itemID: picked.id, box: r.box, guides: r.guidesX.map { Guide(vertical: true, at: $0) }
+                                                       + r.guidesY.map { Guide(vertical: false, at: $0) })
+                              },
+                              onEnd: { commitSize() })
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -68,90 +86,78 @@ struct StageLayoutEditor: View {
             .clipped()
             .overlay(RoundedRectangle(cornerRadius: Signal.rSM).stroke(Signal.lineStrong))
         }
+        .onChange(of: layout.id) { _, _ in sizing = nil }
     }
 
     private func itemView(_ item: StageItem, scale s: Double) -> some View {
         var previewItem = item
-        if let dragPreview, dragPreview.itemID == item.id {
-            previewItem.box = dragPreview.box
-        }
+        previewItem.box = shownBox(item)
         let box = previewItem.box
         let selected = selection == item.id
-        return ZStack(alignment: .bottomTrailing) {
-            CanvasFit(canvas: CGSize(width: box.w, height: box.h), background: .clear) {
-                StageItemView(item: previewItem)
-            }
-            .frame(width: box.w * s, height: box.h * s)
-            .overlay(alignment: .topLeading) {
-                LabelText(item.kind.title, size: 9)
-                    .foregroundStyle(selected ? Signal.accent : Signal.inkSubtle)
-                    .padding(.horizontal, 4).padding(.vertical, 2)
-                    .background(Signal.surfaceSunken.opacity(0.85))
-            }
-            .overlay(Rectangle().stroke(selected ? Signal.accent : Signal.inkSubtle.opacity(0.5),
-                                        style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: selected ? [] : [5, 4])))
-            .contentShape(Rectangle())
-            .gesture(boxDrag(item, scale: s, resizing: false))
-            .simultaneousGesture(TapGesture().onEnded { selection = item.id })
-
-            if selected {
-                Rectangle().fill(Signal.accent)
-                    .frame(width: 12, height: 12)
-                    .offset(x: 6, y: 6)
-                    .gesture(boxDrag(item, scale: s, resizing: true))
-                    .onHover { inside in if inside { NSCursor.crosshair.push() } else { NSCursor.pop() } }
-            }
+        return CanvasFit(canvas: CGSize(width: box.w, height: box.h), background: .clear) {
+            StageItemView(item: previewItem)
         }
+        .frame(width: box.w * s, height: box.h * s)
+        .overlay(alignment: .topLeading) {
+            LabelText(item.kind.title, size: 9)
+                .foregroundStyle(selected ? Signal.accent : Signal.inkSubtle)
+                .padding(.horizontal, 4).padding(.vertical, 2)
+                .background(Signal.surfaceSunken.opacity(0.85))
+        }
+        // The picked item's outline comes with its handles.
+        .overlay(Rectangle().stroke(selected ? Color.clear : Signal.inkSubtle.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+        .contentShape(Rectangle())
+        .gesture(boxDrag(item, scale: s))
+        .simultaneousGesture(TapGesture().onEnded { selection = item.id })
         .offset(x: box.x * s, y: box.y * s)
     }
 
     // MARK: Moving and sizing
 
-    private var freehand: Bool { NSEvent.modifierFlags.contains(.option) }
+    private func shownBox(_ item: StageItem) -> Box { preview.flatMap { $0.itemID == item.id ? $0.box : nil } ?? item.box }
 
-    private func boxDrag(_ item: StageItem, scale: Double, resizing: Bool) -> some Gesture {
+    private func sizeRules(_ id: UUID) -> BoxHandle.Rules {
+        var lines = Snapper(others: [])
+        lines.xs = targets(vertical: true, excluding: id); lines.ys = targets(vertical: false, excluding: id)
+        return BoxHandle.Rules(keepShape: NSEvent.modifierFlags.contains(.shift), minSize: CGSize(width: 60, height: 40),
+                               snapper: Snapper.off ? nil : lines, within: snap, step: Snapper.off ? 1 : grid)
+    }
+
+    private func commitSize() {
+        if let d = sizing, let i = layout.items.firstIndex(where: { $0.id == d.itemID }), layout.items[i].box != d.box { layout.items[i].box = d.box }
+        sizing = nil
+    }
+
+    private func boxDrag(_ item: StageItem, scale: Double) -> some Gesture {
         // Track the pointer against the fixed canvas and keep show updates for drop.
         DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.canvasSpace))
             .updating($dragPreview) { value, preview, _ in
-                preview = placement(of: item, by: value.translation, scale: scale, resizing: resizing)
+                preview = placement(of: item, by: value.translation, scale: scale)
             }
             .onChanged { _ in
                 if selection != item.id { selection = item.id }
             }
             .onEnded { value in
-                let result = placement(of: item, by: value.translation, scale: scale, resizing: resizing)
+                let result = placement(of: item, by: value.translation, scale: scale)
                 guard let index = layout.items.firstIndex(where: { $0.id == item.id }),
                       layout.items[index].box != result.box else { return }
                 layout.items[index].box = result.box
             }
     }
 
-    private func placement(of item: StageItem, by translation: CGSize, scale: Double, resizing: Bool) -> DragPreview {
+    private func placement(of item: StageItem, by translation: CGSize, scale: Double) -> DragPreview {
         var box = item.box
         var guides: [Guide] = []
         let dx = translation.width / scale
         let dy = translation.height / scale
-        let snapToTargets = !freehand
-
-        if resizing {
-            var right = box.x + box.w + dx
-            var bottom = box.y + box.h + dy
-            if snapToTargets {
-                right = snapEdge(right, vertical: true, id: item.id, guides: &guides)
-                bottom = snapEdge(bottom, vertical: false, id: item.id, guides: &guides)
-            }
-            box.w = max(60, right - box.x)
-            box.h = max(40, bottom - box.y)
-        } else {
-            box.x += dx
-            box.y += dy
-            if snapToTargets {
-                box.x = snapped(box.x, box.w, vertical: true, id: item.id, guides: &guides)
-                box.y = snapped(box.y, box.h, vertical: false, id: item.id, guides: &guides)
-            }
-            box.x = min(max(box.x, -box.w + 40), canvasSize.width - 40)
-            box.y = min(max(box.y, -box.h + 40), canvasSize.height - 40)
+        box.x += dx
+        box.y += dy
+        if !Snapper.off {
+            box.x = snapped(box.x, box.w, vertical: true, id: item.id, guides: &guides)
+            box.y = snapped(box.y, box.h, vertical: false, id: item.id, guides: &guides)
         }
+        box.x = min(max(box.x, -box.w + 40), canvasSize.width - 40)
+        box.y = min(max(box.y, -box.h + 40), canvasSize.height - 40)
         return DragPreview(itemID: item.id, box: box, guides: guides)
     }
 
@@ -179,15 +185,6 @@ struct StageLayoutEditor: View {
         }
         if let best { guides.append(Guide(vertical: vertical, at: best.at)); return start + best.delta }
         return (start / grid).rounded() * grid
-    }
-
-    private func snapEdge(_ edge: Double, vertical: Bool, id: UUID, guides: inout [Guide]) -> Double {
-        let ts = targets(vertical: vertical, excluding: id)
-        if let t = ts.min(by: { abs($0 - edge) < abs($1 - edge) }), abs(t - edge) < snap {
-            guides.append(Guide(vertical: vertical, at: t))
-            return t
-        }
-        return (edge / grid).rounded() * grid
     }
 
     // MARK: Items

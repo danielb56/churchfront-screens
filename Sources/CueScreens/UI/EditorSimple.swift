@@ -552,7 +552,7 @@ struct LayersPanel: View {
         let hidden = e.opacity <= 0.001
         return HStack(spacing: 7) {
             Image(systemName: icon(e)).font(.system(size: 11)).foregroundStyle(Signal.inkSubtle).frame(width: 16)
-            Text(name(e)).font(Signal.sans(11)).lineLimit(1).foregroundStyle(hidden ? Signal.inkSubtle : Signal.ink)
+            Text(name(e)).font(Signal.sans(11)).lineLimit(1).rowInk(hidden ? Signal.inkSubtle : Signal.ink)
             Spacer(minLength: 4)
             Button { edit(e.id) { $0.opacity = hidden ? 1 : 0 } } label: {
                 Image(systemName: hidden ? "eye.slash" : "eye").font(.system(size: 10))

@@ -882,7 +882,12 @@ private struct SlideClick: ViewModifier {
     func body(content: Content) -> some View {
         if firesOnPress {
             content.gesture(DragGesture(minimumDistance: 0)
-                .onChanged { _ in if !pressed { pressed = true; action() } }
+                .onChanged { _ in
+                    guard !pressed else { return }
+                    pressed = true
+                    // Once SwiftUI is done with the click: a slide fired inside its handling could miss some screens.
+                    DispatchQueue.main.async(execute: action)
+                }
                 .onEnded { _ in pressed = false })
         } else if let doubleClick {
             content.onTapGesture(count: 2, perform: doubleClick).onTapGesture(perform: action)

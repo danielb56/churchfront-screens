@@ -30,6 +30,9 @@ struct PlayheadStrip: View {
         let paused: Bool
         /// What happens when it gets to the end, in words. Nil for a sound, and a canvas's own video.
         var then: String? = nil
+        /// How loud a video is, 0 to 1. Nil for one with no sound, a canvas's own (always silent), and the music, which
+        /// has its volume in the audio bin.
+        var volume: Double? = nil
     }
 
     /// What a video does at its end, so nobody has to remember how it was set up.
@@ -124,11 +127,45 @@ struct PlayheadStrip: View {
             }
             .frame(height: 14)
             .help("Drag to seek")
-            if let then = h.then { Text(then).font(Signal.sans(11)).foregroundStyle(Signal.inkMuted).lineLimit(1) }
+            if let v = h.volume {
+                // Beside what happens at the end, or under it where the column is narrow.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) { ending(h); Spacer(minLength: 0); volume(h, v) }
+                    VStack(alignment: .leading, spacing: 4) { ending(h); volume(h, v) }
+                }
+            } else { ending(h) }
+        }
+    }
+
+    @ViewBuilder private func ending(_ h: Head) -> some View {
+        if let then = h.then { Text(then).font(Signal.sans(11)).foregroundStyle(Signal.inkMuted).lineLimit(1) }
+    }
+
+    @ViewBuilder private func volume(_ h: Head, _ v: Double) -> some View {
+        if deck.videoMuted || deck.mainMuted || deck.videoVolume * deck.master < 0.005 {
+            // Its own slider would do nothing, and nobody would know why.
+            Label("Sound is off in the mixer", systemImage: "speaker.slash.fill").font(Signal.sans(11, .semibold)).foregroundStyle(Signal.warning).fixedSize()
+        } else {
+            VideoVolume(level: v, speaker: {
+                guard let m = live.media else { return }
+                MediaDeck.shared.toggleSound(of: m)
+                tick &+= 1
+                live.log("\(h.place): sound \(MediaDeck.shared.current.level > 0 ? "on" : "off") for \(h.name)")
+            }, moving: { Self.setVolume($0); tick &+= 1 }, moved: { v in
+                Self.setVolume(v)
+                tick &+= 1
+                live.log("\(h.place): \(h.name) at \(VideoVolume.words(v)) volume")
+            })
         }
     }
 
     // MARK: Control
+
+    /// Turns the video that is on up or down, for this showing. Its own volume, in Edit, is what it starts at.
+    @MainActor static func setVolume(_ v: Double) {
+        guard let m = Live.shared.media, m.kind == .video else { return }
+        MediaDeck.shared.setLevel(Float(v), for: m)
+    }
 
     /// Pauses a playing row, plays a paused one.
     @MainActor static func togglePlay(_ h: Head) {
@@ -187,7 +224,8 @@ struct PlayheadStrip: View {
            let (t, d) = timing(item, slot.player, m) {
             let names = screens.filter { ownCanvas($0) == nil }.map(\.name)
             out.append(Head(id: "main", target: .main, place: names.isEmpty ? "Background" : list(names), name: m.name, icon: "film",
-                            position: t, duration: d, loops: m.endBehavior == .loop, paused: slot.player.rate == 0, then: ending(m, live)))
+                            position: t, duration: d, loops: m.endBehavior == .loop, paused: slot.player.rate == 0, then: ending(m, live),
+                            volume: slot.hasSound && !ScreensEngineLink.outputsElsewhere ? Double(slot.level) : nil))
         }
         for c in store.show.canvases {
             guard let m = live.canvasMedia[c.id], m.kind == .video, let p = CanvasPlayers.shared.existing(m.path),

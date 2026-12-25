@@ -171,6 +171,7 @@ enum UndoWords {
             if x.label != y.label { return "renamed \(what)" }
             if m.muted != n.muted { return n.muted ? "turned a video’s sound off" : "turned a video’s sound on" }
             if m.endBehavior != n.endBehavior { return "changed how a video ends" }
+            if (m.adjust?.volume ?? 1) != (n.adjust?.volume ?? 1) { return "changed a video’s volume" }
             return "changed how \(what) looks"
         default:
             if x.kind != y.kind { return "swapped \(thing(x, presentations))" }
