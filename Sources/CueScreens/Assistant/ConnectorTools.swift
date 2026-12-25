@@ -95,6 +95,8 @@ enum ConnectorTools {
             d["playlist"] = p
         }
         d["recent"] = Array(Live.shared.activity.suffix(5))
+        // How OBS frames the speaker beside notes, in a library that sends it notes.
+        if store.show.screens.contains(where: { $0.content == .notes }) { d["follow"] = NotesTools.state() }
         // The vocal follower, when it is on.
         if store.show.control.vocalEnabled {
             let v = VocalFollow.shared

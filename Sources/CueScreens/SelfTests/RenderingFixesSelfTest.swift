@@ -82,7 +82,7 @@ extension BugfixSelfTest {
     // MARK: A placed video
 
     /// A white video, a second long.
-    private static func video(_ url: URL, width: Int, height: Int) async -> Bool {
+    static func video(_ url: URL, width: Int, height: Int) async -> Bool {
         guard let writer = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return false }
         let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)

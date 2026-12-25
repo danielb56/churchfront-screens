@@ -367,10 +367,10 @@ enum RemoteAPI {
             return ["id": t.id.uuidString, "name": t.name, "value": Live.format(seconds: v),
                     "seconds": v, "running": live.timers[t.id]?.running ?? false]
         }
-        if let pl = store.playlist(live.slide?.playlistID ?? live.focusPlaylistID) {
+        if let pl = store.playlist(live.place?.playlist ?? live.focusPlaylistID) {
             d["playlist"] = pl.name
             d["playlistID"] = pl.id.uuidString
-            d["itemIndex"] = live.slide?.itemIndex ?? live.focusItemIndex ?? -1
+            d["itemIndex"] = live.place?.index ?? live.focusItemIndex ?? -1
         }
         return d
     }

@@ -401,6 +401,10 @@ struct ScreenSetupView: View {
                 if !store.show.screens.contains(where: { $0.content == .scriptureWave }) {
                     PillButton(title: "Add Scripture Wave for OBS") { ScriptureWave.setUp() }
                 }
+                // And one for notes, which are too long for the bar.
+                if !store.show.screens.contains(where: { $0.content == .notes }) {
+                    PillButton(title: "Add Notes for OBS") { StreamNotes.setUp() }
+                }
             }
             // On screens in the order they sit in the room; turned-off ones folded away below.
             let on = roomOrder(store.show.screens.filter(\.enabled)).map(\.id)
@@ -591,6 +595,7 @@ struct ScreenRow: View {
                     }
                 }
                 if screen.content == .scriptureWave { ScriptureWavePanel(screen: $screen) }
+                if screen.content == .notes { StreamNotesPanel(screen: screen) }
                 // Every screen goes to CueLights on this Mac unless turned off here.
                 if screen.content == nil {
                 HStack(spacing: 8) {
@@ -655,6 +660,7 @@ struct ScreenRow: View {
     private var roleTitle: String {
         if screen.role == .stage { return "Stage" }
         if screen.content == .scriptureWave { return "Scripture feed" }
+        if screen.content == .notes { return "Notes feed" }
         switch screen.output {
         case .decklink(_, _, true), .decklinkFillKey: return "Switcher feed"
         case .ndi: return "Network feed"

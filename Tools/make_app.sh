@@ -33,7 +33,10 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $(date +%Y%m%d.%H%M%S)" "$APP/Contents/Info.plist"
 [[ -f Resources/AppIcon.icns ]] && cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 # The Claude connector rides inside the app for the Add to Claude button.
-[[ -f Connector/CueScreens.mcpb ]] || Tools/make_mcpb.sh
+# Packed again when anything in it has changed, so the app never carries an old connector.
+if [[ ! -f Connector/CueScreens.mcpb || -n $(find Connector/manifest.json Connector/catalog.json Sources/CueScreensMCP Tools/make_mcpb.sh Design/Logo/mark-icon-1024.png -newer Connector/CueScreens.mcpb) ]]; then
+  Tools/make_mcpb.sh
+fi
 cp Connector/CueScreens.mcpb "$APP/Contents/Resources/"
 # Public domain Bibles (the KJV), read by the Bible tool.
 cp -R Resources/Bibles "$APP/Contents/Resources/"

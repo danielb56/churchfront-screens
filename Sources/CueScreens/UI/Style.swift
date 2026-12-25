@@ -136,9 +136,11 @@ final class UIState {
         }
     }
     enum Tool: String, CaseIterable {
-        case timers = "Timers", messages = "Messages", props = "Overlays", macros = "Macros", stage = "Stage", sync = "Sync", record = "Record"
-        /// The tools Show mode leaves.
-        @MainActor static var visible: [Tool] { allCases.filter { UIState.shared.shows($0.gate) } }
+        case timers = "Timers", messages = "Messages", props = "Overlays", macros = "Macros", stage = "Stage", sync = "Sync", record = "Record", follow = "Follow"
+        /// The tools Show mode leaves. Follow is only for a library that sends notes to OBS.
+        @MainActor static var visible: [Tool] {
+            allCases.filter { UIState.shared.shows($0.gate) && ($0 != .follow || Store.shared.show.screens.contains { $0.content == .notes }) }
+        }
         var gate: ShowGate {
             switch self {
             case .timers: .timers
@@ -148,6 +150,7 @@ final class UIState {
             case .stage: .stage
             case .sync: .sync
             case .record: .record
+            case .follow: .follow
             }
         }
         var icon: String {
@@ -159,6 +162,7 @@ final class UIState {
             case .stage: "display"
             case .sync: "arrow.triangle.2.circlepath"
             case .record: "record.circle"
+            case .follow: "person.crop.rectangle"
             }
         }
     }
@@ -369,6 +373,27 @@ final class UIState {
     }
     /// The By the clock panel, opened from the clock strip.
     var clockPanel = false
+    /// A service that partly runs by itself: the strip under the toolbar that says what will, with its drawer tab and
+    /// button, and new announcements that loop and move on by themselves. Off until asked for, so every slide waits for
+    /// the operator. Times already on slides still count, and the strip above the meter still shows them.
+    var clockBar: Bool = UserDefaults.standard.bool(forKey: "clockBar") {
+        didSet {
+            UserDefaults.standard.set(clockBar, forKey: "clockBar")
+            if !clockBar { clockPanel = false; if bottom == .clock { bottom = .macros } }
+        }
+    }
+    /// The parts of the window most services never touch: clearing overlays and messages, the switch for the cue
+    /// lists, each song's settings and Edit in Show mode, and the small buttons for panes the View menu also has.
+    /// Off until asked for. One that is in use shows anyway, so whatever is up can always be taken down.
+    var showExtras: Bool = UserDefaults.standard.bool(forKey: "showExtras") {
+        didSet { UserDefaults.standard.set(showExtras, forKey: "showExtras") }
+    }
+    /// Show mode with only what runs a service.
+    var plainShow: Bool { showMode && !showExtras && !customizingShow }
+    /// The Macros drawer in Show mode. The number keys run macros only while it is open, where each key is shown.
+    var macrosOpen: Bool = UserDefaults.standard.bool(forKey: "multiviewMacrosOpen") {
+        didSet { UserDefaults.standard.set(macrosOpen, forKey: "multiviewMacrosOpen") }
+    }
     /// The screen picked on Programmer's Canvases page, and the look and screen picked on its Looks page.
     var canvasScreenID: UUID?
     var canvasID: UUID?
@@ -417,6 +442,10 @@ final class UIState {
     /// The slide size, set at the foot of the slides and kept between launches.
     var thumbSize: Double = UserDefaults.standard.object(forKey: "thumbSize") as? Double ?? 220 {
         didSet { UserDefaults.standard.set(thumbSize, forKey: "thumbSize") }
+    }
+    /// Service headers whose section is folded in the service list, kept between launches.
+    var foldedHeaders: Set<UUID> = Set((UserDefaults.standard.stringArray(forKey: "foldedHeaders") ?? []).compactMap(UUID.init(uuidString:))) {
+        didSet { if foldedHeaders != oldValue { UserDefaults.standard.set(foldedHeaders.map(\.uuidString), forKey: "foldedHeaders") } }
     }
     /// Presentations whose settings row is open above their slides (closed by default).
     var openSettings: Set<UUID> = []
@@ -473,7 +502,7 @@ final class UIState {
     enum Bottom: String, CaseIterable {
         case macros = "Macros", clock = "By the clock", media = "Media", audio = "Audio"
         @MainActor static var visible: [Bottom] {
-            UIState.shared.mode == .program ? allCases : [.media, .audio]
+            UIState.shared.mode == .program ? allCases.filter { $0 != .clock || UIState.shared.clockBar } : [.media, .audio]
         }
     }
     var showImport = false

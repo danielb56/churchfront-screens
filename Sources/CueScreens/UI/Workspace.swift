@@ -17,8 +17,8 @@ struct MainView: View {
         VStack(spacing: 0) {
             if ui.simpleEditing { EditToolbar() } else { Toolbar() }
             Hairline()
-            // What runs by itself, in reach everywhere but Engineer (which is only the I/O).
-            if !ui.simpleEditing && ui.mode != .engineer && !ui.customizingShow { ClockStrip() }
+            // What runs by itself, for a church that wants it: everywhere but Engineer (which is only the I/O).
+            if ui.clockBar && !ui.simpleEditing && ui.mode != .engineer && !ui.customizingShow { ClockStrip() }
             CustomizeShowBanner()
             if ui.mode == .engineer {
                 EngineerWorkspace()
@@ -140,7 +140,7 @@ struct Toolbar: View {
                     Hairline(vertical: true).frame(height: 16)
                     ModeSwitch()
                 }
-                if ui.mode == .operate { CustomizeShowButton() }
+                if ui.mode == .operate, !ui.plainShow { CustomizeShowButton() }
                 lookMenu(caption: fit.words).showGate(.lookMenu, compact: true)
             }
             .fixedSize()
@@ -148,9 +148,11 @@ struct Toolbar: View {
             transport(clearWords: fit.clearWords)
             Spacer(minLength: fit.words ? 16 : (fit == .tight ? 4 : 8))
             HStack(spacing: fit.gap) {
-                paneButtons
-                Hairline(vertical: true).frame(height: 16)
-                monitorsButton.showGate(.monitors, compact: true)
+                if !ui.plainShow {
+                    paneButtons
+                    Hairline(vertical: true).frame(height: 16)
+                    monitorsButton.showGate(.monitors, compact: true)
+                }
                 screensButton(word: fit.words).showGate(.screensButton, compact: true)
                 outputs(word: fit != .tight).showGate(.outputsSwitch, compact: true)
                 if fit.clock { ToolbarClock() }
@@ -187,7 +189,7 @@ struct Toolbar: View {
             paneButton("list.bullet.rectangle", on: ui.serviceVisible, help: "Service (Command Option 1)") { ui.serviceOff.toggle() }
             if ui.mode == .program {
                 paneButton("square.grid.2x2", on: ui.browserVisible && ui.bottom == .macros, help: "Macros") { ui.toggleBrowser(.macros) }
-                paneButton("clock", on: ui.browserVisible && ui.bottom == .clock, help: "By the clock") { ui.toggleBrowser(.clock) }
+                if ui.clockBar { paneButton("clock", on: ui.browserVisible && ui.bottom == .clock, help: "By the clock") { ui.toggleBrowser(.clock) } }
             }
             if ui.shows(.bottomDock) {
                 paneButton("photo.on.rectangle", on: ui.browserVisible && ui.bottom == .media, help: "Media (Command Option 2)") { ui.toggleBrowser(.media) }
@@ -310,29 +312,36 @@ struct Monitors: View {
                 }
             }
             monitor(title: "Next", detail: nextDetail, isProgram: false) {
-                if let ps = live.slide == nil ? firstFocused : live.nextSlide, let p = presentationForNext {
-                    CanvasFit(transparent: true) { SlideCanvas(slide: ps.slide, theme: store.theme(for: p)) }
-                } else {
+                switch live.upNext {
+                case .slide(let cue)?:
+                    if let ps = live.playSlide(cue), let p = store.presentation(cue.presentationID) {
+                        CanvasFit(transparent: true) { SlideCanvas(slide: ps.slide, theme: store.theme(for: p)) }
+                    } else {
+                        Brand.well
+                    }
+                case .media(let m, _)?:
+                    if MediaThumb.shows(m.kind) {
+                        CanvasFit(transparent: true) { SlideMediaStill(media: m).environment(\.isThumbnail, true) }
+                    } else {
+                        Brand.well.overlay(Image(systemName: "waveform").font(.system(size: 28)).foregroundStyle(Signal.inkSubtle))
+                    }
+                case nil:
                     Brand.well
                 }
             }
         }
     }
 
-    private var onAir: Bool { live.slide != nil || live.media != nil || live.announcement != nil }
+    private var onAir: Bool { live.slide != nil || live.media != nil || live.announcement != nil || live.audio != nil }
 
-    private var firstFocused: PlaySlide? {
-        store.presentation(live.focusPresentationID)?.ordered().first { $0.slide.enabled }
-    }
-    private var presentationForNext: Presentation? {
-        if live.slide == nil { return store.presentation(live.focusPresentationID) }
-        // Next can be the first slide of the next playlist item.
-        if let next = live.step(from: live.slide, by: 1, crossItems: true) { return store.presentation(next.presentationID) }
-        return live.presentation(for: live.slide)
-    }
     private var nextDetail: String {
-        guard let ps = live.slide == nil ? firstFocused : live.nextSlide else { return "Nothing next" }
-        return "\(ps.group.name) · \(ps.index + 1)"
+        switch live.upNext {
+        case .slide(let cue)?:
+            guard let ps = live.playSlide(cue) else { return "Nothing next" }
+            return "\(ps.group.name) · \(ps.index + 1)"
+        case .media(let m, _)?: return m.name
+        case nil: return "Nothing next"
+        }
     }
     private var programDetail: String {
         guard let p = live.presentation(for: live.slide), let s = live.currentSlide else {
@@ -340,7 +349,7 @@ struct Monitors: View {
             if let a = live.presentation(for: live.announcement), let c = live.announcement {
                 return "\(a.name) · \(c.index + 1)/\(a.ordered().count)"
             }
-            return live.media != nil ? "Media" : "Clear"
+            return live.media?.name ?? live.audio?.name ?? "Clear"
         }
         return "\(p.name) · \(s.group.name) · \(s.index + 1)/\(p.ordered().count)"
     }
@@ -458,13 +467,7 @@ struct ServiceStrip: View {
 
     private func liveIndex(_ pl: Playlist) -> Int? { live.slide?.playlistID == pl.id ? live.slide?.itemIndex : nil }
 
-    private func nextIndex(_ pl: Playlist) -> Int? {
-        guard let l = liveIndex(pl) else { return nil }
-        return pl.items.indices.first { j in
-            guard j > l, case .presentation = pl.items[j].kind else { return false }
-            return true
-        }
-    }
+    private func nextIndex(_ pl: Playlist) -> Int? { live.itemAfterLive(in: pl) }
 
     @ViewBuilder private func pill(_ pl: Playlist, _ i: Int, _ item: PlaylistItem) -> some View {
         switch item.kind {
@@ -487,11 +490,13 @@ struct ServiceStrip: View {
                 Image(systemName: m.kind == .audio ? "waveform" : "film").font(.system(size: 10)).foregroundStyle(Signal.inkSubtle)
                 Text(m.name).font(Signal.sans(12)).lineLimit(1)
             }
-            .foregroundStyle(Signal.inkMuted)
+            .foregroundStyle(live.itemOnAir(i, in: pl) ? Signal.ink : Signal.inkMuted)
             .padding(.horizontal, 10).frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(Signal.surfaceRaised))
+            .background(RoundedRectangle(cornerRadius: Signal.rSM).fill(live.itemOnAir(i, in: pl) ? Signal.program.opacity(0.18) : Signal.surfaceRaised))
+            .overlay(RoundedRectangle(cornerRadius: Signal.rSM)
+                .stroke(live.itemOnAir(i, in: pl) ? Signal.program : nextIndex(pl) == i ? Signal.preview.opacity(0.6) : .clear, lineWidth: 1))
             .contentShape(Rectangle())
-            .onTapGesture { live.perform(.playMedia(m)) }
+            .onTapGesture { live.perform(.triggerPlaylistItem(playlist: pl.id, item: i, slide: 0)) }
             .help("Click to play")
         }
     }
@@ -595,7 +600,7 @@ struct ServiceTimeline: View {
                     .overlay(Image(systemName: m.kind == .audio ? "waveform" : "film").font(.system(size: 10)).foregroundStyle(Brand.dim))
             }
             .frame(width: 110)
-            .onTapGesture { live.perform(.playMedia(m)) }
+            .onTapGesture { live.perform(.triggerPlaylistItem(playlist: pl.id, item: i, slide: 0)) }
             .help("Click to play")
         }
     }
@@ -649,7 +654,8 @@ struct ServiceTimeline: View {
     }
 }
 
-/// The clear commands, along the top. Each one lights
+/// The clear commands, along the top: everything, and what sits over the screens until it is taken off. One thing is
+/// on at a time, so a slide, a picture and a sound need no clear of their own. Each one lights
 /// while its layer has something on it. Labels give way to icons when the
 /// window is narrow; the help text names each one either way.
 struct ClearBar: View {
@@ -663,14 +669,17 @@ struct ClearBar: View {
         var title: String, icon: String, key: String?, action: Action, on: Bool
     }
 
-    private var items: [Item] {
+    private var items: [Item] { Self.shown(all, extras: UIState.shared.showExtras) }
+
+    /// To logo always. Overlays and Messages only while one is up, unless every button is asked for.
+    static func shown(_ items: [Item], extras: Bool) -> [Item] {
+        items.filter { extras || $0.on || $0.action == .clearToLogo }
+    }
+
+    private var all: [Item] {
         [
-            Item(title: "Slide", icon: "text.alignleft", key: "F2", action: .clear(.slide), on: live.currentSlide != nil),
-            Item(title: "Media", icon: "film", key: "F3", action: .clear(.media), on: live.media != nil),
-            Item(title: "Audio", icon: "speaker.wave.2", key: nil, action: .stopAudio, on: live.audio != nil),
             Item(title: "Overlays", icon: "square.on.square", key: "F4", action: .clear(.props), on: !live.props.isEmpty),
             Item(title: "Messages", icon: "text.bubble", key: "F5", action: .clear(.messages), on: live.message != nil),
-            Item(title: "Announcements", icon: "megaphone", key: nil, action: .clear(.announcements), on: live.announcement != nil),
             Item(title: "To logo", icon: "seal", key: "F6", action: .clearToLogo, on: live.logo),
         ]
     }

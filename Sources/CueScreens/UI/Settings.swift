@@ -858,7 +858,7 @@ struct GeneralSettings: View {
     @AppStorage(LyricParser.importLinesPerSlideKey) private var importLinesPerSlide = 0
     var body: some View {
         Form {
-            Section("Editing") { EditingToolsToggle() }
+            Section("Editing") { EditingToolsToggle(); ShowExtrasToggle() }
             Section("Service times") { ServiceTimesEditor() }
             Section("Transitions") {
                 ShowTransitions()

@@ -269,7 +269,7 @@ struct MacrosTool: View {
     private var clearSection: some View { ClearPanel() }
 }
 
-/// The clear commands. Full: a heading, Clear all across the top, the layers in a grid.
+/// The clear commands. Full: a heading, Clear all across the top, what sits over the screens in a grid.
 /// Compact (pinned at the top of Show mode's operator panel): Clear all as a tall button beside
 /// the layers. Each layer shows a red dot while it has something on it.
 struct ClearPanel: View {
@@ -295,18 +295,14 @@ struct ClearPanel: View {
         .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, w in width = w } })
     }
 
-    private var columns: Int { compact ? (width < 330 ? 2 : 3) : (width < 330 ? 2 : 3) }
-    private var layerRows: CGFloat { CGFloat((7 + columns - 1) / columns) }
+    private var columns: Int { width < 330 ? 2 : 3 }
+    private var layerRows: CGFloat { CGFloat((3 + columns - 1) / columns) }
 
     private var layers: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
-            clearButton("Slide", "text.alignleft", .clear(.slide), on: live.slide != nil)
-            clearButton("Media", "film", .clear(.media), on: live.media != nil)
-            clearButton("Announce", "megaphone", .clear(.announcements), on: live.announcement != nil)
             clearButton("Overlays", "square.on.square", .clear(.props), on: !live.props.isEmpty)
             clearButton("Messages", "text.bubble", .clear(.messages), on: live.message != nil)
             clearButton("To logo", "seal", .clearToLogo, on: live.logo)
-            clearButton("Audio", "speaker.wave.2", .stopAudio, on: AudioDeck.shared.playing != nil)   // fades the music out
         }
     }
 
@@ -337,7 +333,7 @@ struct ClearPanel: View {
     }
 
     private var anythingLive: Bool {
-        live.slide != nil || live.media != nil || live.announcement != nil || !live.props.isEmpty || live.message != nil
+        live.slide != nil || live.media != nil || live.audio != nil || live.announcement != nil || !live.props.isEmpty || live.message != nil
     }
 
     private func clearButton(_ title: String, _ icon: String, _ action: Action, on: Bool) -> some View {
@@ -359,11 +355,10 @@ struct ClearPanel: View {
     }
 }
 
-/// Show mode's operator panel is macros only. The clear commands pinned at the top, one line
-/// saying which moment is up and any running timer, then each macro collection as a group of big
-/// buttons (Before service, During service, After service), with a collection called "More" (and
-/// any macro in no collection) in a menu at the foot. Looks, themes, timers, stage and MIDI live
-/// inside the macros, set up in Edit mode or by the assistant.
+/// Show mode's macros: a few big buttons that each say what they do, with the number key that runs it. New macro
+/// makes one from what is on now, or from anything in the service. A right-click changes, moves or deletes one. With
+/// many of them there is a search and a slim list, and each macro collection is a group (a collection called "More",
+/// and any macro in no collection, come last). Building a long one step by step is in Edit mode, or for the assistant.
 struct OperatorPanel: View {
     var ui = UIState.shared
     var store = Store.shared
@@ -373,8 +368,13 @@ struct OperatorPanel: View {
     @AppStorage("operatorMacroList") private var listView = false
     @AppStorage("operatorFolded") private var foldedRaw = ""
     @State private var query = ""
+    @State private var editingMacro: UUID?
+    @State private var making = false
 
     struct Section { var name: String; var macros: [Macro] }
+
+    /// Few enough to see at once: no search box and no list.
+    static let few = 8
 
     /// The macros in the order the operator sees them: each collection, then "More" (and any macro in
     /// no collection) last. The number keys follow this order.
@@ -393,10 +393,48 @@ struct OperatorPanel: View {
         return out
     }
 
-    /// Macro for number key n (1...9, then 0 for 10).
-    static func macroForKey(_ n: Int, in s: ShowConfig) -> Macro? {
-        let all = sections(s).flatMap(\.macros)
-        return n >= 1 && n <= all.count && n <= 10 ? all[n - 1] : nil
+    /// The macros that have a number key, in key order. One that takes everything off the screens has none: F1 and
+    /// Clear all do that, and it is the one key nobody should brush by accident.
+    static func keyed(_ s: ShowConfig) -> [Macro] {
+        Array(sections(s).flatMap(\.macros).filter { !$0.blanksScreens }.prefix(10))
+    }
+
+    /// Macro for number key n (1...9, then 10 for 0).
+    static func macroForKey(_ n: Int, in s: ShowConfig) -> Macro? { keyed(s)[safe: n - 1] }
+
+    /// As tall as its buttons need, up to a bit under half the column, so the screens keep their room.
+    static func height(_ s: ShowConfig, room: CGFloat) -> CGFloat {
+        let most = max(220, room * 0.45)
+        guard s.macroCollections.isEmpty, s.macros.count <= few else { return most }
+        return min(most, CGFloat((s.macros.count + 2) / 2) * 70 + 18)
+    }
+
+    /// Makes a macro and gives it the last place, where its number key is the next one free.
+    @discardableResult static func make(_ name: String, _ actions: [Action]) -> UUID {
+        let m = Macro(name: name, actions: actions, stepsBy: "you")
+        Store.shared.editShow { $0.macros.append(m) }
+        return m.id
+    }
+
+    static func delete(_ id: UUID) {
+        Store.shared.editShow { s in
+            s.macros.removeAll { $0.id == id }
+            for i in s.macroCollections.indices { s.macroCollections[i].items.removeAll { $0 == id } }
+        }
+    }
+
+    /// Moves a macro one place earlier or later among the ones it is shown with, which moves its number key too.
+    static func move(_ id: UUID, by step: Int) {
+        Store.shared.editShow { s in
+            if let c = s.macroCollections.firstIndex(where: { $0.items.contains(id) }), let i = s.macroCollections[c].items.firstIndex(of: id) {
+                if s.macroCollections[c].items.indices.contains(i + step) { s.macroCollections[c].items.swapAt(i, i + step) }
+                return
+            }
+            let grouped = Set(s.macroCollections.flatMap(\.items))
+            let free = s.macros.indices.filter { !grouped.contains(s.macros[$0].id) }
+            guard let at = free.firstIndex(where: { s.macros[$0].id == id }), let to = free[safe: at + step] else { return }
+            s.macros.swapAt(free[at], to)
+        }
     }
 
     private var folded: Set<String> { Set(foldedRaw.split(separator: "\n").map(String.init)) }
@@ -408,54 +446,83 @@ struct OperatorPanel: View {
 
     var body: some View {
         let sections = Self.sections(store.show)
-        let numbers = Dictionary(sections.flatMap(\.macros).prefix(10).enumerated().map { ($1.id, $0 + 1) }, uniquingKeysWith: { a, _ in a })
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let numbers = Dictionary(Self.keyed(store.show).enumerated().map { ($1.id, $0 + 1) }, uniquingKeysWith: { a, _ in a })
+        let many = store.show.macros.count > Self.few
+        let q = many ? query.trimmingCharacters(in: .whitespaces).lowercased() : ""
+        let list = many && listView
         let shown = q.isEmpty ? sections : sections.map { Section(name: $0.name, macros: $0.macros.filter { $0.name.lowercased().contains(q) }) }.filter { !$0.macros.isEmpty }
         VStack(spacing: 0) {
-            // Clearing lives in the top bar now (each layer glows red while it's up), so the macros start here.
-            toolbar.padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
+            if many { toolbar.padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 2) }
             ScrollView {
-                VStack(alignment: .leading, spacing: listView ? 10 : 14) {
-                    if store.show.macros.isEmpty {
-                        Text("No macros yet. Switch to Edit mode, or ask Claude to build them.")
-                            .font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle).padding(.top, 8)
-                    } else if shown.isEmpty {
+                VStack(alignment: .leading, spacing: list ? 10 : 14) {
+                    if shown.isEmpty, many {
                         Text("No macro matches “\(query)”.").font(Signal.sans(12)).foregroundStyle(Signal.inkSubtle).padding(.top, 8)
                     }
                     ForEach(shown, id: \.name) { g in
-                        let isFolded = q.isEmpty && folded.contains(g.name)
+                        let isFolded = q.isEmpty && sections.count > 1 && folded.contains(g.name)
                         VStack(alignment: .leading, spacing: 6) {
-                            Button { toggleFold(g.name) } label: {
-                                HStack(spacing: 6) {
-                                    Caps(g.name)
-                                    Spacer(minLength: 4)
-                                    if isFolded { Text("\(g.macros.count)").font(Signal.sans(10)).foregroundStyle(Signal.inkSubtle) }
-                                    Image(systemName: isFolded ? "chevron.right" : "chevron.down")
-                                        .font(.system(size: 9, weight: .bold)).foregroundStyle(Signal.inkSubtle)
+                            // One group needs no heading.
+                            if sections.count > 1 {
+                                Button { toggleFold(g.name) } label: {
+                                    HStack(spacing: 6) {
+                                        Caps(g.name)
+                                        Spacer(minLength: 4)
+                                        if isFolded { Text("\(g.macros.count)").font(Signal.sans(10)).foregroundStyle(Signal.inkSubtle) }
+                                        Image(systemName: isFolded ? "chevron.right" : "chevron.down")
+                                            .font(.system(size: 9, weight: .bold)).foregroundStyle(Signal.inkSubtle)
+                                    }
+                                    .contentShape(Rectangle())
                                 }
-                                .contentShape(Rectangle())
+                                .buttonStyle(.plain).help(isFolded ? "Show" : "Hide")
                             }
-                            .buttonStyle(.plain).help(isFolded ? "Show" : "Hide")
                             if !isFolded {
-                                if listView {
-                                    VStack(spacing: 2) { ForEach(g.macros) { MacroRow(macro: $0, number: numbers[$0.id]) } }
+                                if list {
+                                    VStack(spacing: 2) { ForEach(g.macros) { m in MacroRow(macro: m, number: numbers[m.id]).contextMenu { menu(m) } } }
                                 } else {
-                                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: width < 250 ? 1 : 2), spacing: 6) {
-                                        ForEach(g.macros) { MacroButton(macro: $0, number: numbers[$0.id]) }
+                                    LazyVGrid(columns: columns, spacing: 6) {
+                                        ForEach(g.macros) { m in MacroButton(macro: m, number: numbers[m.id]).contextMenu { menu(m) } }
+                                        if sections.count == 1, q.isEmpty { newButton }
                                     }
                                 }
                             }
                         }
                     }
+                    if sections.count != 1 || list { LazyVGrid(columns: columns, spacing: 6) { newButton } }
                 }
-                .padding(.horizontal, 12).padding(.bottom, 16)
+                .padding(.horizontal, 12).padding(.vertical, 10)
                 .background(GeometryReader { g in Color.clear.onAppear { width = g.size.width }.onChange(of: g.size.width) { _, w in width = w } })
             }
-            .scrollIndicators(.visible)
             .frame(maxHeight: .infinity)
             .disabled(ui.gate(.macros) == .locked)
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        .sheet(item: Binding(get: { editingMacro.map(IDBox.init) }, set: { editingMacro = $0?.id })) { MacroEditorSheet(macroID: $0.id) }
+        .sheet(isPresented: $making) { NewMacroSheet { editingMacro = $0 } }
+    }
+
+    private var columns: [GridItem] { Array(repeating: GridItem(.flexible(), spacing: 6), count: width < 250 ? 1 : 2) }
+
+    private var newButton: some View {
+        Button { making = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).frame(width: 20)
+                Text("New macro").font(Signal.sans(13, .semibold))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Signal.inkMuted)
+            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 64)
+            .overlay(RoundedRectangle(cornerRadius: Signal.rMD).stroke(Signal.lineStrong, style: StrokeStyle(lineWidth: 1, dash: [4])))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help("Make a button for something you do every week")
+    }
+
+    @ViewBuilder private func menu(_ m: Macro) -> some View {
+        Button("Change…") { editingMacro = m.id }
+        Button("Move earlier") { Self.move(m.id, by: -1) }
+        Button("Move later") { Self.move(m.id, by: 1) }
+        Divider()
+        Button("Delete \(m.name)", role: .destructive) { Self.delete(m.id) }     // Edit > Undo puts it back
     }
 
     private var toolbar: some View {
@@ -508,7 +575,7 @@ struct MacroRow: View {
                     .foregroundStyle(lit ? Signal.onAction : macro.color.color).frame(width: 18)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(macro.name).font(Signal.sans(12, .semibold)).lineLimit(1).foregroundStyle(lit ? Signal.onAction : Signal.ink)
-                    Text(MacroTile.summary(macro)).font(Signal.sans(10)).lineLimit(1)
+                    Text(macro.inWords).font(Signal.sans(11)).lineLimit(1)
                         .foregroundStyle(lit ? Signal.onAction.opacity(0.75) : Signal.inkSubtle)
                 }
                 Spacer(minLength: 4)
@@ -525,8 +592,8 @@ struct MacroRow: View {
     }
 }
 
-/// One macro as a big button for Show mode: its icon in its colour and its name. A moment
-/// that's up stays lit.
+/// One macro as a big button for Show mode: its icon in its colour, its name, and what it does in plain words. A
+/// moment that's up stays lit, and the one run last keeps an outline.
 struct MacroButton: View {
     var macro: Macro
     var number: Int? = nil
@@ -539,14 +606,17 @@ struct MacroButton: View {
             HStack(spacing: 8) {
                 Image(systemName: macro.icon ?? "bolt.fill").font(.system(size: 14))
                     .foregroundStyle(lit ? Signal.onAction : macro.color.color).frame(width: 20)
-                Text(macro.name).font(Signal.sans(13, .semibold)).lineLimit(2).multilineTextAlignment(.leading)
-                    .foregroundStyle(lit ? Signal.onAction : Signal.ink)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(macro.name).font(Signal.sans(13, .semibold)).lineLimit(1).foregroundStyle(lit ? Signal.onAction : Signal.ink)
+                    Text(macro.inWords).font(Signal.sans(11)).lineLimit(2).multilineTextAlignment(.leading)
+                        .foregroundStyle(lit ? Signal.onAction.opacity(0.8) : Signal.inkMuted)
+                }
                 Spacer(minLength: 0)
                 if let number { KeyBadge(n: number, lit: lit) }
             }
-            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 46)
+            .padding(.horizontal, 10).padding(.vertical, 6).frame(maxWidth: .infinity, minHeight: 64)
             .background(RoundedRectangle(cornerRadius: Signal.rMD).fill(lit ? Signal.action : (hovering ? Signal.surfaceRaised : Signal.surfaceRaised.opacity(0.6))))
-            .overlay(RoundedRectangle(cornerRadius: Signal.rMD).stroke(lit ? .clear : Signal.line))
+            .overlay(RoundedRectangle(cornerRadius: Signal.rMD).stroke(lit ? .clear : (live.lastMacroID == macro.id ? Signal.accent : Signal.line)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

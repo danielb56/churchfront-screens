@@ -6,6 +6,27 @@ All notable changes to Churchfront Screens are recorded here. The format follows
 ## Unreleased
 
 ### Added
+- Add Notes for OBS, in Screen Setup, sends the live notes slide over NDI as a panel down the left of the picture, for
+  OBS to put beside a camera. It has the slide's heading, its points as large as fits, and each point's opening phrase in
+  gold. A verse that goes live shows in the same panel. Notes still never reach the Scripture Wave bar. Screen Setup lists
+  the services' notes that are too long to read on a phone, and splits them between points.
+- While a Notes screen is going out, the app says on this Mac when notes go live and when they come down
+  (org.hshw.stream-notes, yes or no and nothing else), so a camera follower running beside OBS can bring up the notes
+  layout and frame the speaker at once. Verses, songs and titles of a few words don't count as notes.
+- Follow, a drawer beside Macros in Show mode and a tab in the tools, for a library with a Notes screen. It sets how
+  OBS frames the speaker beside live notes: wide, full body, torso up or face, a zoom on top of it, and how quickly
+  the picture moves. It says whether the follower beside OBS is running and following, and when the camera is enlarged
+  enough to look soft. The settings are kept on this Mac. The camera stays in OBS and never comes into the app.
+- Claude, through the connector (0.2.3), can use what is new: follow_speaker sets the shot, zoom and speed, check_notes
+  finds and splits notes too long for the stream, and edit_playlist moves a whole section or folds it. It is told that one
+  thing is on at a time and how the Scripture Wave and Notes screens reach OBS.
+- Claude has make_notes: given headings and points, the app makes notes slides in one format, splits long ones and says
+  what to look at. The format's rules are in the tool, so every Claude that uses the app follows the same ones.
+- The service list folds a section to its header with the arrow beside its name; Option-click does every section. A
+  folded header shows how many items it holds, or that one of them is on air or next. Folding is kept on this Mac and
+  changes nothing about the service.
+- Dragging a header moves its whole section, and never splits another one. Move section up and Move section down are in
+  its right-click menu. With Option held, a header moves alone, as it used to.
 - Scripture Wave: a screen can show only the live Bible slide, as the Wave bar over a clear picture, for OBS or a
   switcher to lay over a camera. It has a lower third and a left panel layout, sizes the words in five steps by the
   length of the whole verse, and can aim for a number of lines before it makes them smaller.
@@ -33,6 +54,38 @@ All notable changes to Churchfront Screens are recorded here. The format follows
   around it. A click on it plays the item. A video's still frame is read off the main thread.
 
 ### Changed
+- Show mode shows only what runs a service. The toolbar keeps Next, the item arrows, Clear all, To logo, the clock and
+  Settings. Overlays and Messages appear there only while one is up. The switch for the cue lists, each song's settings
+  button and the pane buttons are gone, and Edit shows on the song that is live. "Show every button in Show mode", in the
+  View menu and General settings, brings it all back (preference show_extras). Nothing was taken out of the View menu.
+- The pictures beside the slides in Show mode are of the screens that are working. A display shows while it is connected.
+  A feed for OBS joins it only while something is on it: the Scripture Wave for a verse, Notes for notes. Two pictures
+  are drawn small enough to be seen whole. A display that is unplugged is said in words, with a button to choose another,
+  and is never marked LIVE; a green dot used to show whenever an output had been chosen. "Every screen, all the time", in
+  the column's menu, is how it was.
+- Macros in Show mode are bigger and say what they do. New macro makes one from what is on now, from anything in the
+  service, or from a file, and a right-click changes, moves or deletes one. The search box and the list wait until there
+  are more than eight.
+- The number keys run macros only while the Macros drawer is open, and never one that takes everything off the screens.
+  They used to run with the drawer shut, so a stray 3 could black out every screen.
+- Building the app packs the Claude connector again when it has changed. A copy left from an earlier build used to go in.
+- The By the clock strip under the toolbar, with its drawer tab and button, is off until asked for (preference clock_bar).
+  With it off, a new announcement waits for the operator like any other slide, and Claude is told never to give a slide
+  a time unless asked: both used to make announcements that changed every 8 to 10 seconds. Times already on slides still
+  work, and the strip above the meter still shows them.
+- One thing is on at a time. A song, Bible reading, sermon point, announcement, picture, video or sound takes the place
+  of whatever was on, with a quick fade: words no longer lie over a video, and a sound no longer plays on under what
+  comes after it. A sound clears the screens. Overlays, messages and timers stay up until they are cleared. Media or a
+  sound on a presentation's own slides plays on through that presentation, and a macro can still put several things up
+  together: its first takes the place of what was on and the rest join it.
+- Next and Previous go through every item of a service: slides, announcements, pictures, videos and sounds. They used to
+  pass over pictures, videos and sounds. After a video that isn't in the service, Next goes on from the slide it
+  replaced and Previous brings that slide back. A song opened while a video plays is what Next starts.
+- The service list marks a sound while it plays, and "Next" is always the item after the one that is on. The Next monitor
+  shows a coming picture, video or sound.
+- The Slide, Media, Audio and Announcements clear buttons are gone from the toolbar and the live panel: Clear all does
+  their work. Overlays, Messages and To logo stay, and so do F2, F3 and the clear commands for remotes, MIDI and macros.
+  Clear to logo stops a sound too. Music playlists show only in a library that already has some.
 - Every NDI output with alpha now sends colour that isn't multiplied by the alpha, as NDI defines it. Soft edges no
   longer come out dark in a receiver that follows NDI. A receiver set to treat the source as premultiplied needs that
   setting turned off. NDI outputs without alpha say so, which lets NDI send them faster.
@@ -46,6 +99,14 @@ All notable changes to Churchfront Screens are recorded here. The format follows
   themselves are stored as they were. A lower third keeps the reference with the verse.
 
 ### Fixed
+- Claude no longer opens the app by starting up or beginning a new chat. The connector (0.2.3) lists its tools from
+  the open app, the copy saved last time, or a copy packaged with it; only using a tool opens the app.
+- A slide leaving a display for a picture or video fades out whole. Its background used to vanish at once, a flash of
+  black before the picture came in.
+- The Scripture Wave reaches OBS as the slide changes. OBS's NDI source plays frames by their timecodes and held a still
+  bar until its time came round (0.7 s late with two stills a second, seconds late after any gap). Each frame is now
+  stamped as a break in the timing, so it is shown as it arrives; a still bar goes out once a second, and at once when a
+  receiver joins.
 - The Mac and its displays stay awake while an output is on, media or music plays, or the app is streaming or recording.
   Before, words over a still picture could leave the screens to dim and turn off in the middle of a service.
 - A presentation file that can't be read is reported and never saved over by a new one of the same name. A damaged

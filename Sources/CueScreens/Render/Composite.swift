@@ -16,6 +16,11 @@ struct ScreenComposite: View {
                     Color.black
                     CanvasFit(background: .clear) { ScriptureWaveScreen(screenID: screenID) }
                 }
+            } else if screen?.content == .notes {
+                ZStack {
+                    Color.black
+                    CanvasFit(background: .clear) { StreamNotesScreen(screenID: screenID) }
+                }
             } else if screen?.role == .stage {
                 StageComposite(layoutID: store.stageLayoutID(for: screen))
             } else {
@@ -34,8 +39,9 @@ struct ScreenComposite: View {
         let shownMedia: MediaRef? = !look.layers.contains(.media) ? nil
             : canvas.map { live.media(onCanvas: $0) } ?? (live.media ?? (live.logo ? store.show.logo : nil))
         let ownCanvasMedia = canvas.map { live.canvasMedia[$0.id] != nil } ?? false
-        let slideShown = slideItem(look)
-        let announce = announcementItem(look)
+        var slideShown = slideItem(look), announce = announcementItem(look)
+        slideShown?.background = shownMedia == nil
+        announce?.background = shownMedia == nil
         return ZStack {
             Color.black
             // The media layer covers the whole screen whatever its shape; the
@@ -61,7 +67,7 @@ struct ScreenComposite: View {
                         if let lt = s.lowerThird {
                             LowerThirdView(design: lt, words: s.slide.plainText).environment(\.buildStart, s.start)
                         } else {
-                            SlideCanvas(slide: s.slide, theme: s.theme, drawThemeBackground: shownMedia == nil, live: true)
+                            SlideCanvas(slide: s.slide, theme: s.theme, drawThemeBackground: s.background, live: true)
                                 .environment(\.buildStart, s.start)
                                 .environment(\.buildClicks, s.clicks)
                         }
@@ -71,7 +77,7 @@ struct ScreenComposite: View {
                 }
                 LayerTransition(key: announce?.key, item: announce, transition: ownWords ?? live.announceTransitionNow, opaque: false,
                                 exitLength: { $0.outLength }) { s in
-                    SlideCanvas(slide: s.slide, theme: s.theme, drawThemeBackground: shownMedia == nil, live: true)
+                    SlideCanvas(slide: s.slide, theme: s.theme, drawThemeBackground: s.background, live: true)
                         .environment(\.buildStart, s.start)
                 }
                 if look.layers.contains(.props) {
@@ -147,6 +153,9 @@ struct ShownSlide: Equatable {
     var lowerThird: LowerThird? = nil
     /// The song's credit, on the slides that carry it.
     var credit: CreditLine? = nil
+    /// Its theme's background is drawn: no media behind it. Kept with the slide, so one leaving for a picture or
+    /// video fades out whole instead of dropping its background first.
+    var background = true
     var key: AnyHashable { AnyHashable([AnyHashable(slide.id), AnyHashable(theme.id), AnyHashable(lowerThird?.id)]) }
 
     /// Seconds its words take to build out, the longest of its text boxes; 0 when none do.

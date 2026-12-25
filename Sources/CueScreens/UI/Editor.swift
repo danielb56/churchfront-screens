@@ -307,7 +307,7 @@ struct EditorView: View {
         return Menu {
             Picker("Type", selection: Binding(get: { pr.kind }, set: { k in
                 p.wrappedValue.kind = k
-                if k == .announcement { p.wrappedValue.loops = true }
+                if k == .announcement, UIState.shared.clockBar { p.wrappedValue.loops = true }
             })) {
                 ForEach(PresentationKind.allCases, id: \.self) { Label($0.title, systemImage: $0.icon).tag($0) }
             }
@@ -336,7 +336,7 @@ struct EditorView: View {
     @ViewBuilder private var headerPickers: some View {
         Picker("", selection: Binding(get: { p.wrappedValue.kind }, set: { k in
             p.wrappedValue.kind = k
-            if k == .announcement { p.wrappedValue.loops = true }
+            if k == .announcement, UIState.shared.clockBar { p.wrappedValue.loops = true }
         })) {
             ForEach(PresentationKind.allCases, id: \.self) { Label($0.title, systemImage: $0.icon).tag($0) }
         }.labelsHidden().frame(width: 150)

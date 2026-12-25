@@ -5,6 +5,7 @@ import SwiftUI
 import CoreImage
 import CoreVideo
 import ImageIO
+import NDIBridge
 import UniformTypeIdentifiers
 
 /// Checks for the Scripture Wave feed (`ScriptureWave`, `ScriptureWaveLayout`, `ScriptureWaveRenderer` and the
@@ -367,7 +368,7 @@ extension BugfixSelfTest {
 
         // A song, media, an overlay and a message: none of it reaches the feed.
         live.perform(.triggerSlide(presentation: song.id, index: 0), source: "test")
-        live.perform(.playMedia(MediaRef(path: "#C02020", kind: .color)), source: "test")
+        live.perform(.playMedia(MediaRef(path: "#C02020", kind: .color)), source: "test", joining: true)
         if let prop = store.show.props.first { live.props = [prop.id] }
         if let msg = store.show.messages.first { live.message = Live.LiveMessage(id: msg.id, text: "Car park") }
         TestPatterns.shared.set(id, .grid)
@@ -407,6 +408,16 @@ extension BugfixSelfTest {
         comp.flushClear()
         check("wave.close.clearFramesLast", sink.frames.count == 2 && sink.frames.allSatisfy(Self.isClear))
         comp.remove(sink)
+
+        // The NDI feed sends its still bar once a second, and at once for a receiver that has just joined. Each
+        // frame is stamped at least five seconds after the last, so OBS shows it as it arrives.
+        check("wave.feed.cadence", NDISink.cadence(receivers: 0, before: 0, idle: 1) == 1 && NDISink.cadence(receivers: 1, before: 0, idle: 1) == 0
+              && NDISink.cadence(receivers: 1, before: 1, idle: 1) == 1 && NDISink.cadence(receivers: 0, before: 1, idle: 1) == 1
+              && NDISink.cadence(receivers: -1, before: 0, idle: 1) == 1)
+        let t0 = ndi_now()
+        check("wave.feed.cutTimecodes", t0 > 17_000_000_000_000_000 && NDISink.cutTimecode(now: t0, last: 0) == t0
+              && NDISink.cutTimecode(now: t0 + 10_000_000, last: t0) == t0 + NDISink.cutStep
+              && NDISink.cutTimecode(now: t0 + 90_000_000, last: t0) == t0 + 90_000_000 && NDISink.cutStep > 20_000_000)
 
         // Pictures to lay beside the design, when asked for.
         if let pictures { Self.drawFixtures(in: pictures) }

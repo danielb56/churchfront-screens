@@ -311,7 +311,8 @@ final class AudioDeck {
     private func start(_ m: MediaRef, fade: Double, loop: Bool) {
         guard let f = try? AVAudioFile(forReading: m.url) else {
             Live.shared.log("Couldn't play \(m.name).")
-            if playlistID != nil { next() }
+            // The sound before it stops all the same: it isn't what is on any more.
+            if playlistID != nil { next() } else { stop(fade: fade) }
             return
         }
         generation += 1

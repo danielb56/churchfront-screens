@@ -73,6 +73,10 @@ enum BugfixSelfTest {
             operatorDisplaySpared(check)
             scriptureReference(check)
             scriptureWave(check)
+            await scriptureOverMedia(check)
+            serviceSections(check)
+            await showWindow(check)
+            await streamNotes(check)
             await outputLifecycle(check)
             await renderingFixes(check)
             await serviceReady(check)
@@ -403,7 +407,17 @@ enum BugfixSelfTest {
         check("15.update.changed.spansFollow", e3?.spans?.first?.italic == true && e3?.spans?.first?.text == "Old"
               && e3?.spans.map { $0.map(\.text).joined() } == "Old words changed here")
 
-        // create_presentation: an announcement loop with no times steps every 8 seconds.
+        // create_presentation: a slide only has a time if one was given. Where a service partly runs by itself, an
+        // announcement with no times steps every 8 seconds.
+        let keepClock = UIState.shared.clockBar
+        UIState.shared.clockBar = false
+        let still = await AssistantTools.run("create_presentation", ["name": "Usage 1018 Still", "kind": "announcement",
+            "groups": [["name": "Cards", "slides": [["text": ""], ["text": "", "auto_advance_seconds": 12.0]]]]], confirm: { _ in true })
+        let byHand = store.presentations.first { $0.name == "Usage 1018 Still" }
+        check("15.create.byHand", !still.isError && byHand?.loops == false && byHand?.groups.first?.slides.map(\.autoAdvance) == [nil, 12])
+        if let byHand { store.delete(byHand.id) }
+        UIState.shared.clockBar = true
+        defer { UIState.shared.clockBar = keepClock }
         let made = await AssistantTools.run("create_presentation", ["name": "Usage 1018 Announcements", "kind": "announcement",
             "groups": [["name": "Cards", "slides": [["text": ""], ["text": ""], ["text": "", "auto_advance_seconds": 12.0]]]]],
             confirm: { _ in true })
@@ -806,6 +820,16 @@ enum BugfixSelfTest {
         _ = await AssistantTools.run("read_document", ["path": "~/.ssh/notes.txt"]) { _ in readAsked = true; return false }
         check("sec.hiddenFileAsked", readAsked)
         check("sec.documentsFree", DocumentText.isUsualPlace("~/Documents/Sermon.docx") && !DocumentText.isUsualPlace("~/Library/Keychains/x.txt"))
+        // The connector's packaged tool list matches the app's. CUESCREENS_WRITE_CATALOG=1 rewrites it.
+        let catalogFile = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../Connector/catalog.json").standardizedFileURL
+        let catalog: [String: Any] = ["tools": MCPBridge.mcpTools(), "instructions": Connector.instructions]
+        if ProcessInfo.processInfo.environment["CUESCREENS_WRITE_CATALOG"] != nil,
+           let d = try? JSONSerialization.data(withJSONObject: catalog, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+            try? d.write(to: catalogFile, options: .atomic)
+        }
+        let packaged = (try? Data(contentsOf: catalogFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? NSDictionary }
+        check("connector.catalogCurrent", packaged?.isEqual(to: catalog) == true)
         let keep = store.show.control
         store.editShow { $0.control.allowRemoteControl = false; $0.control.allowedHosts = [] }
         // The real call (a setting named control), with a harmless port change alongside, so the check proves the
@@ -1679,7 +1703,10 @@ enum BugfixSelfTest {
               && store.show.macroCollections.contains { $0.name == "Group Test" && $0.items.isEmpty })
         store.editShow { $0.macros = keepMacros; $0.macroCollections = keepGroups }
 
-        // A presentation made an announcement loops, unless told not to.
+        // Where a service partly runs by itself, a presentation made an announcement loops, unless told not to.
+        let keepClock = UIState.shared.clockBar
+        defer { UIState.shared.clockBar = keepClock }
+        UIState.shared.clockBar = true
         let notices = Presentation(name: "Loop Test Notices", kind: .other, groups: [SlideGroup(name: "Slides", color: .white, slides: [.text("one")])])
         store.update(notices)
         let made = await AssistantTools.run("update_presentation", ["presentation": notices.name, "kind": "announcement"]) { _ in true }
@@ -1687,6 +1714,10 @@ enum BugfixSelfTest {
         _ = await AssistantTools.run("update_presentation", ["presentation": notices.name, "kind": "other"]) { _ in true }
         let quiet = await AssistantTools.run("update_presentation", ["presentation": notices.name, "kind": "announcement", "loop": false]) { _ in true }
         check("more.announcement.loopOff", !quiet.isError && store.presentation(notices.id)?.loops == false)
+        UIState.shared.clockBar = false
+        _ = await AssistantTools.run("update_presentation", ["presentation": notices.name, "kind": "other"]) { _ in true }
+        let byHand = await AssistantTools.run("update_presentation", ["presentation": notices.name, "kind": "announcement"]) { _ in true }
+        check("more.announcement.byHand", !byHand.isError && store.presentation(notices.id)?.kind == .announcement && store.presentation(notices.id)?.loops == false)
         store.delete(notices.id)
     }
 
@@ -2654,7 +2685,13 @@ enum BugfixSelfTest {
         let captions: [String] = message.ordered().map(\.caption)
         let plainStart = message.groups.count == 1 && NewItems.blank(.other).groups.first?.slides.count == 1
         check("new.slides.plain", plainStart && captions == ["Slide 1", "Slide 2", "Offering"])
+        let keepClock = UIState.shared.clockBar
+        UIState.shared.clockBar = false
+        let byHand = NewItems.blank(.announcement)
+        check("new.slides.byHand", !byHand.loops && byHand.groups.first?.slides.first?.autoAdvance == nil)
+        UIState.shared.clockBar = true
         let notices = NewItems.blank(.announcement)
+        UIState.shared.clockBar = keepClock
         let loops = notices.loops && notices.groups.first?.slides.first?.autoAdvance == 8 && notices.ordered().first?.caption == "Slide 1"
         let verse = Presentation(name: "Plain Words Song", kind: .song, groups: [SlideGroup(name: "Verse 1", color: .white, slides: [.text("one")])])
         check("new.slides.named", loops && verse.ordered().first?.caption == "Verse 1" && SlideGroup.isPlain("Slides") && !SlideGroup.isPlain("Title"))

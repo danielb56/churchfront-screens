@@ -33,7 +33,7 @@ enum ShowGate: String, Codable, CaseIterable, Identifiable {
     // Center
     case monitors, fireSlides, editSlides, bottomDock
     // Inspector
-    case outputPreviews, timers, messages, overlays, macros, stage, sync, record
+    case outputPreviews, timers, messages, overlays, macros, stage, sync, record, follow
 
     var id: String { rawValue }
 
@@ -61,6 +61,7 @@ enum ShowGate: String, Codable, CaseIterable, Identifiable {
         case .stage: "Stage"
         case .sync: "Sync"
         case .record: "Record"
+        case .follow: "Follow"
         }
     }
 
@@ -101,7 +102,7 @@ enum ShowGate: String, Codable, CaseIterable, Identifiable {
 }
 
 /// Names shared with `UIState.Tool`, so a tool finds its gate.
-enum UIToolName: String { case timers, messages, overlays, macros, stage, sync, record }
+enum UIToolName: String { case timers, messages, overlays, macros, stage, sync, record, follow }
 
 /// The church's Show mode, saved in the library's show file: one
 /// profile, any operator can switch back to Edit mode.

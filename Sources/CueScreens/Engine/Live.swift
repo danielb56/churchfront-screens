@@ -37,11 +37,18 @@ final class Live {
             // The slide that left, for the video outputs' build out.
             leftSlide = oldValue; leftSlideShownAt = slideShownAt; slideLeftAt = Date()
             slideShownAt = Date(); slideClicks = []
+            if slide != nil { replacedSlide = nil; playedAt = nil }
             // The next slide's pictures are read now, so Next never waits for a file.
             if slide != nil, let next = nextSlide { PicturesAhead.shared.open(presentation(for: step(from: slide, by: 1, crossItems: true)), first: next.slide) }
             if slide?.playlistID != oldValue?.playlistID || slide?.presentationID != oldValue?.presentationID { ServicePictures.shared.changed() }
         }
     }
+    /// The service item whose picture, video or sound went on last, with no slide live since. Next goes on from it.
+    private(set) var playedAt: Place? = nil
+    /// The slide replaced by media that is in no service (played from the media bin). Next goes on from it.
+    private(set) var replacedSlide: Cue? = nil
+    /// The operator opened a presentation after the media went on: Next starts that one.
+    private var openedSince = false
     @ObservationIgnored var leftSlide: Cue? = nil
     @ObservationIgnored var leftSlideShownAt = Date.distantPast
     @ObservationIgnored var slideLeftAt = Date.distantPast
@@ -69,7 +76,7 @@ final class Live {
     var announceTransitionNow = Transition(kind: .dissolve, duration: 0.4)
 
     // What the operator is looking at, so Next with nothing live starts it.
-    var focusPresentationID: UUID? = nil
+    var focusPresentationID: UUID? = nil { didSet { if slide == nil, announcement == nil { openedSince = focusPresentationID != nil } } }
     var focusPlaylistID: UUID? = nil
     var focusItemIndex: Int? = nil
 
@@ -145,10 +152,45 @@ final class Live {
         }.max() ?? 0
     }
 
-    /// The slide Next would show, for stage displays.
-    var nextSlide: PlaySlide? {
-        guard let target = step(from: slide, by: 1, crossItems: true) else { return nil }
-        return playSlide(target)
+    /// The slide Next would show, for stage displays. Nil when that is a picture, a video or a sound.
+    var nextSlide: PlaySlide? { announcement == nil ? playSlide(nextCue) : nil }
+
+    /// The slide Next would show, while something is on or a service is under way.
+    var nextCue: Cue? {
+        guard slide != nil || announcement != nil || playedAt != nil || replacedSlide != nil, case .slide(let c)? = upNext else { return nil }
+        return c
+    }
+
+    /// A place in a service.
+    struct Place: Hashable { var playlist: UUID; var index: Int }
+
+    /// What Next and Previous put on: a slide, or a service's picture, video or sound.
+    enum Stop: Equatable {
+        case slide(Cue), media(MediaRef, Place)
+        /// The service item it is in.
+        var item: Int? { switch self { case .slide(let c): c.itemIndex; case .media(_, let at): at.index } }
+    }
+
+    /// Where the service is: the item that is on, or was on last with nothing live since.
+    var place: Place? {
+        let cue = slide ?? announcement ?? (playedAt == nil ? replacedSlide : nil)
+        guard let cue else { return playedAt }
+        guard let pl = cue.playlistID, let i = cue.itemIndex else { return nil }
+        return Place(playlist: pl, index: i)
+    }
+
+    /// What Next puts on, builds on the live slide aside.
+    var upNext: Stop? {
+        if let cue = slide ?? announcement { return stop(from: cue, by: 1) }
+        if !openedSince {
+            if let at = playedAt, store.playlist(at.playlist) != nil { return neighbour(of: at, dir: 1, atEnd: false) }
+            // Under media from the bin, Next goes on from the slide it replaced.
+            if let was = replacedSlide, playSlide(was) != nil { return stop(from: was, by: 1) }
+        }
+        // Nothing live: Next starts what the operator has selected.
+        guard var c = focusCue() else { return nil }
+        c.index = firstEnabled(in: c.presentationID, from: 0, dir: 1) ?? 0
+        return .slide(c)
     }
 
     func timerValue(_ id: UUID?) -> Double {
@@ -183,8 +225,19 @@ final class Live {
         return pl.items.indices.first(where: holds)
     }
 
-    func perform(_ action: Action, source: String = "operator") {
-        log("\(source): \(action.title)")
+    /// What the control log calls an action. A service's picture, video or sound goes by its own name.
+    private func title(of action: Action) -> String {
+        if case .triggerPlaylistItem(let id, let i, _) = action, let pl = store.playlist(id), pl.items.indices.contains(i),
+           case .media(let m) = pl.items[i].kind { return Action.playMedia(m).title }
+        return action.title
+    }
+
+    /// `joining` is an action that puts something on together with what is already up: a slide's own actions, and
+    /// everything in a macro after the first thing it puts on. Anything else that goes on replaces what was on.
+    func perform(_ action: Action, source: String = "operator", joining: Bool = false) {
+        log("\(source): \(title(of: action))")
+        self.joining = joining
+        defer { self.joining = false }
         // Changes that don't come from a slide use the show's transitions.
         mediaTransitionNow = store.show.mediaTransition
         slideTransitionNow = presentation(for: slide)?.slideTransition ?? store.show.slideTransition
@@ -206,16 +259,16 @@ final class Live {
             guard let pl = store.playlist(plid), pl.items.indices.contains(item),
                   case .presentation(let pid) = pl.items[item].kind else {
                 if let pl = store.playlist(plid), pl.items.indices.contains(item), case .media(let m) = pl.items[item].kind {
-                    playMedia(m)
+                    play(m, at: Place(playlist: plid, index: item))
                 }
                 return
             }
             applyArrangement(pl.items[item], to: pid)
             trigger(Cue(presentationID: pid, index: s, playlistID: plid, itemIndex: item))
         case .triggerGroup(let name):
-            guard let cue = slide ?? focusCue(), let p = presentation(for: cue) else { return }
+            guard let cue = slide ?? announcement ?? replacedSlide ?? focusCue(), let p = presentation(for: cue) else { return }
             let o = p.ordered()
-            let from = slide?.index ?? -1
+            let from = (slide ?? announcement ?? replacedSlide)?.index ?? -1
             // Exact name first ("Verse 2"), then the next group that starts
             // with it ("verse" finds the next verse).
             let exact: (PlaySlide) -> Bool = { $0.group.name.caseInsensitiveCompare(name) == .orderedSame }
@@ -229,7 +282,7 @@ final class Live {
         case .clearAll:
             runGeneration += 1                  // macros and slide actions already running stop
             mediaTransitionNow = clearFade
-            clearSlide(); clearAnnouncement(); stopMedia(); stopAudio()
+            clearSlide(); clearAnnouncement(); stopMedia(); stopAudio(); playedAt = nil
             props = []; message = nil; logo = false; canvasMedia = [:]
             TestPatterns.shared.clear()
         case .clear(let layer):
@@ -243,7 +296,7 @@ final class Live {
         case .clearToLogo:
             runGeneration += 1
             mediaTransitionNow = clearFade
-            clearSlide(); clearAnnouncement(); stopMedia(); props = []; message = nil
+            clearSlide(); clearAnnouncement(); stopMedia(); stopAudio(); props = []; message = nil; playedAt = nil
             logo = store.show.logo != nil
         case .setLook(let id):
             // A look sets the stage layouts again: a slide's stage layout lasts until the next look.
@@ -252,7 +305,7 @@ final class Live {
             guard store.show.stageLayouts.contains(where: { $0.id == layout }) else { break }
             for s in store.show.screens where s.role == .stage && (screen == nil || s.id == screen) { stageLayouts[s.id] = layout }
         case .macro(let id):
-            if let m = store.show.macros.first(where: { $0.id == id }) { lastMacroID = id; if m.moment { momentID = id }; run(m.actions) }
+            if let m = store.show.macros.first(where: { $0.id == id }) { lastMacroID = id; if m.moment { momentID = id }; run(m.actions, joining: joining) }
         case .toggleProp(let id):
             if props.contains(id) { props.remove(id) } else {
                 props.insert(id)
@@ -286,7 +339,7 @@ final class Live {
         case .resetTimer(let id):
             let wasRunning = timers[id]?.running ?? false
             timers[id] = TimerRun(running: wasRunning, startedAt: wasRunning ? Date() : nil, banked: 0, target: wasRunning ? nextServiceTarget(id) : nil)
-        case .playMedia(let m): playMedia(m)
+        case .playMedia(let m): play(m, at: servicePlace(of: m))
         case .canvasMedia(let c, let m): playOnCanvas(c, m)
         case .spanCanvas(let c, let on):
             Store.shared.editShow { s in
@@ -297,7 +350,9 @@ final class Live {
         case .resumeMedia:
             if media?.kind == .video { MediaDeck.shared.resume() }
             if audio != nil { AudioDeck.shared.resume() }
-        case .playAudioPlaylist(let id): AudioDeck.shared.play(playlist: id)
+        case .playAudioPlaylist(let id):
+            if let first = store.show.audioPlaylists.first(where: { $0.id == id })?.tracks.first { makeWay(for: first, at: nil) }
+            AudioDeck.shared.play(playlist: id)
         case .nextTrack: AudioDeck.shared.next()
         case .stopAudio: stopAudio()
         case .wait: break                       // only meaningful inside `run`
@@ -320,22 +375,32 @@ final class Live {
     /// Runs actions in order; `.wait` pauses the rest. Clear all and Clear to
     /// logo stop every run already going (a macro still waiting would otherwise
     /// put things back up after the operator cleared the screens).
-    func run(_ actions: [Action]) {
-        var gen = runGeneration
+    ///
+    /// What a run puts on after its first goes with it, for as long as that is still on. Once something else has
+    /// taken its place, the rest of a macro takes the place of that, and the rest of a slide's own actions
+    /// (`joining`) leaves it alone.
+    func run(_ actions: [Action], joining: Bool = false) {
+        var gen = runGeneration, with = joining ? takeovers : nil
         Task { @MainActor in
             for a in actions {
                 guard gen == self.runGeneration else { return }
                 if case .wait(let s) = a {
                     try? await Task.sleep(nanoseconds: UInt64(max(0, s) * 1_000_000_000))
                 } else {
-                    perform(a, source: "macro")
+                    let puts = a.putsSomethingOn
+                    if puts, joining, with != self.takeovers { continue }
+                    perform(a, source: "macro", joining: with == self.takeovers)
+                    if puts { with = self.takeovers }
                     // A run that clears goes on with the rest of its own actions.
-                    if a == .clearAll || a == .clearToLogo { gen = self.runGeneration }
+                    if a == .clearAll || a == .clearToLogo { gen = self.runGeneration; if !joining { with = nil } }
                 }
             }
         }
     }
     @ObservationIgnored private(set) var runGeneration = 0
+    @ObservationIgnored private var joining = false
+    /// How many times something has taken the place of what was on, so a run can tell whether what it put on still is.
+    @ObservationIgnored private var takeovers = 0
 
     func log(_ s: String) {
         let f = DateFormatter()
@@ -346,49 +411,104 @@ final class Live {
 
     // MARK: Slides
 
+    /// Puts a slide live. One thing is on at a time: it takes off whatever else was on (`makeWay`). Moving within
+    /// one presentation leaves the media and sound that are up, since those came with it.
     func trigger(_ cue: Cue) {
         guard let p = store.presentation(cue.presentationID) else { return }
         let o = p.ordered()
         guard o.indices.contains(cue.index) else { return }
         let ps = o[cue.index]
+        let was = slide ?? announcement
+        let follows = operatorFollows(was)
+        let isNotice = p.kind == .announcement
+        let fade = ps.slide.transition ?? p.slideTransition ?? store.show.slideTransition
         mediaTransitionNow = ps.slide.mediaTransition ?? p.mediaTransition ?? store.show.mediaTransition
         logo = false
-        if p.kind == .announcement {
-            announceTransitionNow = ps.slide.transition ?? p.slideTransition ?? store.show.slideTransition
-            announcement = cue
-            if let m = ps.slide.media { announcementMedia = m }
-            scheduleAdvance(ps.slide, announcements: true)
+        if isNotice {
+            announceTransitionNow = fade
+            if slide != nil { slideTransitionNow = fade; clearSlide() }
         } else {
-            slideTransitionNow = ps.slide.transition ?? p.slideTransition ?? store.show.slideTransition
-            // A slide of another kind takes the screens from the announcements, and the
-            // announcement's card on the media layer leaves with it unless the new slide brings its own (test
-            // report). An announcement fired after this one keeps the layer as before.
-            if announcement != nil {
-                let card = announcementMedia
-                clearAnnouncement()
-                if ps.slide.media == nil, let card, card.showsSame(as: media) {
-                    mediaTransitionNow = ps.slide.transition ?? p.slideTransition ?? store.show.slideTransition
-                    stopMedia()
-                }
-            }
-            // The center follows the live presentation when the operator was
-            // watching the live one (Next into the next service item, a remote,
-            // a Stream Deck), but never while editing or looking at another.
-            let ui = UIState.shared
-            if !ui.editing, !(ui.simpleEditing && store.heldSlides != nil), ui.presentationID != cue.presentationID,
-               ui.presentationID == nil || ui.presentationID == slide?.presentationID {
-                ui.presentationID = cue.presentationID
-                if let pl = cue.playlistID { ui.playlistID = pl; ui.itemIndex = cue.itemIndex }
-            }
-            slide = cue
-            focusPresentationID = cue.presentationID
-            if let pl = cue.playlistID { focusPlaylistID = pl; focusItemIndex = cue.itemIndex }
-            scheduleAdvance(ps.slide, announcements: false)
+            slideTransitionNow = fade
+            if announcement != nil { clearAnnouncement() }
         }
+        if !joining, was?.presentationID != p.id {
+            takeovers += 1
+            if ps.slide.media == nil, let up = media, !brings(p, up) { mediaTransitionNow = fade; stopMedia() }
+            if let a = audio, !brings(p, a) { stopAudio(fade: Self.handOver) }
+        }
+        // The center follows the live presentation when the operator was
+        // watching the live one (Next into the next service item, a remote,
+        // a Stream Deck), but never while editing or looking at another.
+        let ui = UIState.shared
+        if follows, ui.presentationID != cue.presentationID {
+            ui.presentationID = cue.presentationID
+            if let pl = cue.playlistID { ui.playlistID = pl; ui.itemIndex = cue.itemIndex }
+        }
+        if isNotice { announcement = cue; playedAt = nil; replacedSlide = nil } else { slide = cue }
+        focusPresentationID = cue.presentationID
+        if let pl = cue.playlistID { focusPlaylistID = pl; focusItemIndex = cue.itemIndex }
+        scheduleAdvance(ps.slide, announcements: isNotice)
         if let m = ps.slide.media { playMedia(m, transition: mediaTransitionNow) }
         if let a = ps.slide.audio, !a.showsSame(as: AudioDeck.shared.playing) { playMedia(a) }
-        if !ps.slide.actions.isEmpty { run(ps.slide.actions) }
+        if !ps.slide.actions.isEmpty { run(ps.slide.actions, joining: true) }
         PlaybackSync.shared.slideWentLive(cue)
+    }
+
+    /// The window is on what is live (or on what was, under media), so it moves along with it.
+    private func operatorFollows(_ was: Cue?) -> Bool {
+        let ui = UIState.shared
+        guard !ui.editing, !(ui.simpleEditing && store.heldSlides != nil) else { return false }
+        if ui.presentationID == nil || ui.presentationID == was?.presentationID { return true }
+        return was == nil && (playedAt != nil || replacedSlide != nil) && !openedSince
+    }
+
+    // MARK: One thing at a time
+
+    /// Seconds a sound takes to fade out for whatever goes on after it.
+    static let handOver = 0.5
+
+    /// Media or a sound that belongs to this presentation: one of its slides carries it or starts it.
+    private func brings(_ p: Presentation, _ m: MediaRef) -> Bool {
+        p.groups.contains { $0.slides.contains { s in
+            s.media?.showsSame(as: m) == true || s.audio?.showsSame(as: m) == true
+                || s.actions.contains { if case .playMedia(let own) = $0 { own.showsSame(as: m) } else { false } }
+        } }
+    }
+
+    /// Puts a picture, a video or a sound on, in place of whatever was on.
+    private func play(_ m: MediaRef, at place: Place?) {
+        makeWay(for: m, at: place)
+        playMedia(m)
+    }
+
+    /// Takes everything else off for media going on: the words with the media's own fade, the picture or video for
+    /// a sound, the sound for a picture or video. Overlays, messages and timers sit over whatever is on and stay.
+    private func makeWay(for m: MediaRef, at place: Place?) {
+        guard !joining else { return }
+        takeovers += 1
+        let was = slide ?? announcement ?? replacedSlide
+        if slide != nil { slideTransitionNow = mediaTransitionNow; clearSlide() }
+        if announcement != nil { announceTransitionNow = mediaTransitionNow; clearAnnouncement() }
+        if m.kind == .audio { if media != nil { stopMedia() } } else if audio != nil { stopAudio(fade: Self.handOver) }
+        logo = false
+        playedAt = place
+        replacedSlide = place == nil ? was : nil
+        openedSince = false
+    }
+
+    /// The item of the service in use that holds this file: from where the service is on, when it is in there twice.
+    private func servicePlace(of m: MediaRef) -> Place? {
+        guard let id = place?.playlist ?? focusPlaylistID, let pl = store.playlist(id) else { return nil }
+        return itemIndex(of: m, in: pl).map { Place(playlist: id, index: $0) }
+    }
+
+    private func itemIndex(of m: MediaRef, in pl: Playlist) -> Int? {
+        func isIt(_ i: Int) -> Bool {
+            if case .media(let x) = pl.items[i].kind { return x.id == m.id || x.path == m.path }
+            return false
+        }
+        let near = place.flatMap { $0.playlist == pl.id ? $0.index : nil } ?? 0
+        return pl.items.indices.first(where: { $0 >= near && isIt($0) }) ?? pl.items.indices.first(where: isIt)
     }
 
     private func focusCue() -> Cue? {
@@ -397,97 +517,98 @@ final class Live {
     }
 
     private func go(by delta: Int) {
-        guard slide != nil else {
-            // Nothing live: Next starts what the operator has selected.
-            if delta > 0, var c = focusCue() {
-                c.index = firstEnabled(in: c.presentationID, from: 0, dir: 1) ?? 0
-                trigger(c)
+        if delta > 0 { if let next = upNext { put(next) }; return }
+        if let cue = slide ?? announcement { if let back = stop(from: cue, by: delta) { put(back) }; return }
+        if let at = playedAt { if let back = neighbour(of: at, dir: -1, atEnd: true) { put(back) }; return }
+        // Previous brings back the slide that media from the bin replaced.
+        if let was = replacedSlide, playSlide(was) != nil { trigger(was) }
+    }
+
+    private func put(_ stop: Stop) {
+        switch stop {
+        case .slide(let c): trigger(c)
+        case .media(let m, let at):
+            log("on to \(m.name)")
+            let ui = UIState.shared
+            if ui.playlistID == at.playlist, !ui.editing, let pl = store.playlist(at.playlist), pl.items.indices.contains(at.index) {
+                ui.playlistScroll = pl.items[at.index].id
             }
-            return
+            play(m, at: at)
         }
-        if let target = step(from: slide, by: delta, crossItems: true) { trigger(target) }
     }
 
     /// The cue `delta` slides away, skipping disabled slides, looping or
-    /// moving into the next playlist item at the ends.
+    /// moving into the next playlist item at the ends. Nil when that is a picture, a video or a sound.
     func step(from cue: Cue?, by delta: Int, crossItems: Bool) -> Cue? {
-        guard let cue, let p = store.presentation(cue.presentationID) else { return nil }
+        guard let cue, case .slide(let c)? = stop(from: cue, by: delta, crossItems: crossItems) else { return nil }
+        return c
+    }
+
+    private func stop(from cue: Cue, by delta: Int, crossItems: Bool = true) -> Stop? {
+        guard let p = store.presentation(cue.presentationID) else { return nil }
         let o = p.ordered()
         var i = cue.index + delta
         while o.indices.contains(i) && !o[i].slide.enabled { i += delta }
-        if o.indices.contains(i) { var c = cue; c.index = i; return c }
+        if o.indices.contains(i) { var c = cue; c.index = i; return .slide(c) }
         if p.loops, delta > 0, let first = firstEnabled(in: p.id, from: 0, dir: 1) {
-            var c = cue; c.index = first; return c
+            var c = cue; c.index = first; return .slide(c)
         }
         guard crossItems, let plid = cue.playlistID, let item = cue.itemIndex else { return nil }
-        return neighbourItem(playlist: plid, from: item, dir: delta > 0 ? 1 : -1, atEnd: delta < 0)
+        return neighbour(of: Place(playlist: plid, index: item), dir: delta > 0 ? 1 : -1, atEnd: delta < 0)
     }
 
-    private func neighbourItem(playlist plid: UUID, from item: Int, dir: Int, atEnd: Bool) -> Cue? {
-        guard let pl = store.playlist(plid) else { return nil }
-        var j = item + dir
+    /// The service item before or after a place, whatever it is: slides, a picture, a video or a sound. Headers,
+    /// placeholders and presentations with no slides are passed over.
+    func neighbour(of at: Place, dir: Int, atEnd: Bool) -> Stop? {
+        guard let pl = store.playlist(at.playlist) else { return nil }
+        var j = at.index + dir
         while pl.items.indices.contains(j) {
-            if case .presentation(let pid) = pl.items[j].kind, let p = store.presentation(pid), p.kind != .announcement {
-                let count = p.ordered().count
-                if count > 0 {
+            switch pl.items[j].kind {
+            case .presentation(let pid):
+                if let count = store.presentation(pid)?.ordered().count, count > 0 {
                     let start = atEnd ? (firstEnabled(in: pid, from: count - 1, dir: -1) ?? count - 1)
                                       : (firstEnabled(in: pid, from: 0, dir: 1) ?? 0)
-                    return Cue(presentationID: pid, index: start, playlistID: plid, itemIndex: j)
+                    return .slide(Cue(presentationID: pid, index: start, playlistID: at.playlist, itemIndex: j))
                 }
+            case .media(let m): return .media(m, Place(playlist: at.playlist, index: j))
+            case .header, .placeholder: break
             }
             j += dir
         }
         return nil
     }
 
-    /// Where a video that has ended is in a service, and the item after it that can go live: the next
-    /// presentation with slides or the next picture or video, past headers and placeholders. The video is
-    /// looked for in the service the operator is in, from the live item on when it is in there twice; a
-    /// video that isn't an item (a slide's background) counts from the live slide's item.
-    func itemAfter(_ m: MediaRef) -> (playlist: UUID, index: Int)? {
-        guard let plid = slide?.playlistID ?? focusPlaylistID, let pl = store.playlist(plid) else { return nil }
-        func isIt(_ i: Int) -> Bool {
-            if case .media(let x) = pl.items[i].kind { return x.id == m.id || x.path == m.path }
-            return false
-        }
-        let near = slide?.playlistID == plid ? slide?.itemIndex : nil
-        let ahead = pl.items.indices.first(where: { $0 >= (near ?? 0) && isIt($0) })
-        guard let from = ahead ?? pl.items.indices.first(where: isIt) ?? near else { return nil }
-        for j in pl.items.indices where j > from {
-            switch pl.items[j].kind {
-            case .presentation(let pid):
-                if let p = store.presentation(pid), p.kind != .announcement, firstEnabled(in: pid, from: 0, dir: 1) != nil { return (plid, j) }
-            case .media(let x):
-                if x.kind != .audio { return (plid, j) }
-            case .header, .placeholder:
-                continue
-            }
-        }
-        return nil
+    /// The item of this service that comes after the one that is on, for the mark in its list.
+    func itemAfterLive(in pl: Playlist) -> Int? {
+        guard let at = place, at.playlist == pl.id else { return nil }
+        // Under media, a song opened since is what Next starts.
+        if slide == nil, announcement == nil, openedSince { return nextCue.flatMap { $0.playlistID == pl.id ? $0.itemIndex : nil } }
+        return neighbour(of: at, dir: 1, atEnd: false)?.item
     }
 
-    /// The item of this service whose picture or video is on the media layer, when it is one of its items:
-    /// from the live item on when the file is in there twice. Nil for media no item holds (a slide's own).
+    /// Where a video that has ended goes on to: the item after it in the service the operator is in. A video that
+    /// isn't an item (a slide's background) counts from the item that is on.
+    func itemAfter(_ m: MediaRef) -> Place? {
+        guard let id = place?.playlist ?? focusPlaylistID, let pl = store.playlist(id) else { return nil }
+        guard let from = itemIndex(of: m, in: pl) ?? place?.index else { return nil }
+        return neighbour(of: Place(playlist: id, index: from), dir: 1, atEnd: false)?.item.map { Place(playlist: id, index: $0) }
+    }
+
+    /// The item of this service whose picture, video or sound is on. Nil for media no item holds (a slide's own).
     func mediaItemIndex(in pl: Playlist) -> Int? {
-        guard let m = media else { return nil }
-        func isIt(_ i: Int) -> Bool {
-            if case .media(let x) = pl.items[i].kind { return x.id == m.id || x.path == m.path }
-            return false
-        }
-        let near: Int = slide?.playlistID == pl.id ? (slide?.itemIndex ?? 0) : 0
-        let ahead: Int? = pl.items.indices.first(where: { $0 >= near && isIt($0) })
-        return ahead ?? pl.items.indices.first(where: { isIt($0) })
+        // A sound that goes with a slide is the slide's.
+        guard let m = media ?? (slide == nil && announcement == nil ? audio : nil) else { return nil }
+        return itemIndex(of: m, in: pl)
     }
 
-    /// True for a service item that is on the screens: its slide is live, or its picture or video is showing.
+    /// True for a service item that is on: its slide is live, or its picture, video or sound is playing.
     func itemOnAir(_ index: Int, in pl: Playlist) -> Bool {
-        if slide?.playlistID == pl.id, slide?.itemIndex == index { return true }
+        if let cue = slide ?? announcement, cue.playlistID == pl.id, cue.itemIndex == index { return true }
         return mediaItemIndex(in: pl) == index
     }
 
-    /// Goes on from a video that has ended to the service's next item. A presentation goes live on its first
-    /// slide and the video leaves the media layer unless that slide brought media of its own; a picture or
-    /// video takes its place. False when there is nothing to go on to.
+    /// Goes on from a video that has ended to the service's next item, in its place. False when there is nothing
+    /// to go on to.
     @discardableResult
     func goOn(after m: MediaRef) -> Bool {
         guard let next = itemAfter(m), let pl = store.playlist(next.playlist), pl.items.indices.contains(next.index) else { return false }
@@ -496,15 +617,11 @@ final class Live {
         case .presentation(let pid):
             guard let first = firstEnabled(in: pid, from: 0, dir: 1) else { return false }
             applyArrangement(item, to: pid)
-            trigger(Cue(presentationID: pid, index: first, playlistID: next.playlist, itemIndex: next.index))
-            if media?.id == m.id {
-                mediaTransitionNow = store.show.mediaTransition
-                stopMedia()
-            }
             log("\(m.name) ended: on to \(store.presentation(pid)?.name ?? "the next item")")
+            trigger(Cue(presentationID: pid, index: first, playlistID: next.playlist, itemIndex: next.index))
         case .media(let x):
-            playMedia(x)
             log("\(m.name) ended: on to \(x.name)")
+            play(x, at: next)
         case .header, .placeholder:
             return false
         }
@@ -512,10 +629,11 @@ final class Live {
     }
 
     private func goItem(by dir: Int) {
-        let base = slide ?? focusCue()
-        guard let plid = base?.playlistID ?? focusPlaylistID else { return }
-        let from = base?.itemIndex ?? (dir > 0 ? -1 : (store.playlist(plid)?.items.count ?? 0))
-        if let c = neighbourItem(playlist: plid, from: from, dir: dir, atEnd: false) { trigger(c) }
+        let selected = focusCue().flatMap { c in c.playlistID.flatMap { pl in c.itemIndex.map { Place(playlist: pl, index: $0) } } }
+        let on = slide == nil && announcement == nil && openedSince ? nil : place
+        guard let plid = (on ?? selected)?.playlist ?? focusPlaylistID else { return }
+        let from = on ?? selected ?? Place(playlist: plid, index: dir > 0 ? -1 : (store.playlist(plid)?.items.count ?? 0))
+        if let next = neighbour(of: from, dir: dir, atEnd: false) { put(next) }
     }
 
     private func firstEnabled(in pid: UUID, from: Int, dir: Int) -> Int? {
@@ -553,10 +671,8 @@ final class Live {
         if s.autoAdvance == nil { t.invalidate() }
     }
 
-    private func clearSlide() { slide = nil; slideAdvance?.invalidate() }
-    private func clearAnnouncement() { announcement = nil; announcementMedia = nil; announceAdvance?.invalidate() }
-    /// The picture the live announcement put on the media layer, which leaves with it.
-    @ObservationIgnored private var announcementMedia: MediaRef? = nil
+    private func clearSlide() { slide = nil; replacedSlide = nil; slideAdvance?.invalidate() }
+    private func clearAnnouncement() { announcement = nil; announceAdvance?.invalidate() }
 
     // MARK: Media
 
@@ -634,8 +750,8 @@ final class Live {
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds + 0.15) { MainActor.assumeIsolated { body() } }
     }
 
-    func stopAudio() {
-        if AudioDeck.shared.playing != nil { AudioDeck.shared.stop() }
+    func stopAudio(fade: Double = 1.5) {
+        if AudioDeck.shared.playing != nil { AudioDeck.shared.stop(fade: fade) }
         audio = nil
     }
 
@@ -705,6 +821,11 @@ final class Live {
             c.itemIndex = fix(c.playlistID, c.itemIndex, presentation: c.presentationID)
             if c != slide { let shown = slideShownAt; slide = c; slideShownAt = shown }
         }
+        if var c = replacedSlide, c.itemIndex != nil {
+            c.itemIndex = fix(c.playlistID, c.itemIndex, presentation: c.presentationID)
+            if c != replacedSlide { replacedSlide = c }
+        }
+        if let at = playedAt, let i = fix(at.playlist, at.index, presentation: nil), i != at.index { playedAt?.index = i }
         if var c = announcement, c.itemIndex != nil {
             c.itemIndex = fix(c.playlistID, c.itemIndex, presentation: c.presentationID)
             if c != announcement { let shown = announceShownAt; announcement = c; announceShownAt = shown }

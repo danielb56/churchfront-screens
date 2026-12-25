@@ -227,10 +227,7 @@ final class KeyControl {
         case 123, 126, 116: live.perform(.previous, source: "key"); return true      // left, up, page up
         default: break
         }
-        // In Show mode the number keys run the macros, in the order the operator panel numbers them.
-        if UIState.shared.showMode, e.modifierFlags.intersection([.shift, .option, .control]).isEmpty,
-           let ch = e.charactersIgnoringModifiers, ch.count == 1, let d = Int(ch),
-           let m = OperatorPanel.macroForKey(d == 0 ? 10 : d, in: Store.shared.show) {
+        if e.modifierFlags.intersection([.shift, .option, .control]).isEmpty, let m = Self.macro(for: e.charactersIgnoringModifiers ?? "") {
             live.perform(.macro(m.id), source: "key")
             return true
         }
@@ -243,13 +240,20 @@ final class KeyControl {
         return false
     }
 
+    /// In Show mode the number keys run the macros, in the order the Macros drawer numbers them, and only while it
+    /// is open: a number brushed by accident does nothing the operator can't see coming.
+    static func macro(for key: String) -> Macro? {
+        guard UIState.shared.showMode, UIState.shared.macrosOpen, key.count == 1, let d = Int(key) else { return nil }
+        return OperatorPanel.macroForKey(d == 0 ? 10 : d, in: Store.shared.show)
+    }
+
     /// Next, from the keyboard: the presentation that is open.
     /// When another one is live, Next starts the open one at
     /// its first slide instead of stepping the live one.
     private func next() {
         let live = Live.shared, ui = UIState.shared, store = Store.shared
-        if let id = ui.presentationID, live.slide?.presentationID != id, live.slide != nil,
-           let p = store.presentation(id), p.kind != .announcement,
+        if let id = ui.presentationID, let on = live.slide ?? live.announcement, on.presentationID != id,
+           let p = store.presentation(id),
            let first = p.ordered().first(where: { $0.slide.enabled })?.index {
             if let pl = ui.playlistID, let item = live.itemIndex(of: id, in: pl, near: ui.itemIndex) {
                 live.perform(.triggerPlaylistItem(playlist: pl, item: item, slide: first), source: "key")
@@ -363,6 +367,7 @@ struct CueScreensCommands: Commands {
         CommandGroup(after: .sidebar) {
             ShowModeMenuItem()
             EditingToolsToggle()
+            ShowExtrasToggle()
             Button("Customize Show Mode...") { UIState.shared.customizeShowMode() }
             Button("Looks, Themes and Stage...") { DesignWindow.open() }
                 .keyboardShortcut("l", modifiers: [.command, .shift])

@@ -57,7 +57,7 @@ enum AppTools {
                 "folder": ["type": "string", "description": "For reload_media"],
                 "quality": ["type": "string", "enum": qualities, "description": "For stream_settings"],
                 "bitrate_kbps": ["type": "integer", "description": "For stream_settings: 500 to 20000"],
-                "set": ["type": "object", "description": "For media_view or preferences: all_editing_tools, cue_stack, disabled_screens, key_help, slide_options, items_tab (timers/messages/overlays), collapsed_sections (array of presentation kinds or playlists), bible_translation (a short name from the bible tool's translations), slides_import_as (pictures or text), import_lines_per_slide (0 keeps an imported song's stanzas as written, 1 to 6 splits them), show_program_and_next, show_playlists, show_service_panel (true or false)"],
+                "set": ["type": "object", "description": "For media_view or preferences: all_editing_tools, cue_stack, clock_bar (the By the clock strip, and announcements that change by themselves; off by default), show_extras (every button in Show mode: Overlays, Messages, cue lists, song settings, pane buttons; off by default), disabled_screens, key_help, slide_options, items_tab (timers/messages/overlays), collapsed_sections (array of presentation kinds or playlists), bible_translation (a short name from the bible tool's translations), slides_import_as (pictures or text), import_lines_per_slide (0 keeps an imported song's stanzas as written, 1 to 6 splits them), show_program_and_next, show_playlists, show_service_panel (true or false)"],
             ] as [String: Any],
             "required": ["action"],
         ] as [String: Any],
@@ -310,7 +310,7 @@ enum AppTools {
         let ui = UIState.shared
         return ["disabled_screens": ui.showDisabledScreens, "key_help": ui.showKeyHelp, "slide_options": ui.slideOptions,
                 "items_tab": ["timers", "messages", "overlays"][ui.itemsTab], "collapsed_sections": ui.collapsed.sorted(),
-                "all_editing_tools": ui.allEditingTools, "cue_stack": ui.cueStackPanel, "bible_translation": Bible.chosen, "slides_import_as": SlideDeckImport.mode.rawValue,
+                "all_editing_tools": ui.allEditingTools, "cue_stack": ui.cueStackPanel, "clock_bar": ui.clockBar, "show_extras": ui.showExtras, "bible_translation": Bible.chosen, "slides_import_as": SlideDeckImport.mode.rawValue,
                 "import_lines_per_slide": LyricParser.importLinesPerSlide,
                 "show_program_and_next": !ui.monitorsOff, "show_playlists": ui.playlistBinOpen, "show_service_panel": !ui.serviceOff]
     }
@@ -352,9 +352,11 @@ enum AppTools {
                     else if key == "key_help" { ui.showKeyHelp = on }
                     else { ui.slideOptions = on }
                 }
-            case "all_editing_tools", "cue_stack":
+            case "all_editing_tools", "cue_stack", "clock_bar", "show_extras":
                 guard let on = value as? Bool else { throw ToolError(message: "Expected a boolean.") }
                 if key == "cue_stack" { apply.append { ui.cueStackPanel = on } }
+                else if key == "clock_bar" { apply.append { ui.clockBar = on } }
+                else if key == "show_extras" { apply.append { ui.showExtras = on } }
                 else if on != ui.allEditingTools {
                     guard Store.shared.heldSlides == nil else { throw ToolError(message: "Save or discard drafts first.") }
                     apply.append { ui.simpleMediaOpen = false; ui.allEditingTools = on }

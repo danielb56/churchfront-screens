@@ -208,6 +208,7 @@ enum ScriptureWave {
         case fault(String)              // scripture is live but can't be shown: the picture stays clear
 
         var content: Content? { if case .show(let c) = self { return c }; return nil }
+        var isClear: Bool { if case .clear = self { return true }; return false }
     }
 
     static func fitted(_ r: Reading, opacity: Double, lines: Int?, left: Bool = false) -> Content {
